@@ -35,13 +35,14 @@ Tessera 是 Minecraft 基岩版的客户端模组（Windows、LeviLamina）。�
 - Java 模型用到的贴图，资源包只有基岩版版本时（`block/stone` → `textures/blocks/stone.png`），会用那张基岩版贴图，不必另外复制一份到 Java 文件夹。
 
 ### 给玩家和作者
+- **Tessera 资源包文件夹** `mods/Tessera/resourcepacks/`：放给 Tessera 用的 `.mcpack`（或解开的基岩版资源包文件夹）。Tessera 自己读取里面的 Java 格式文件，排在“全局资源”的资源包之上；其他基岩版内容不会从这里加载。纯 Java 资源包（没有 `manifest.json`）不收：Tessera 是给作者为基岩版做的资源包用的。新放进去的会启用。在世界里按 **F3+P** 打开 Tessera 的资源包窗口（排法和 Java 版一样：左边是可用的、右边是已启用的，上面的优先，显示每个包的 `pack_icon.png`，以及 `manifest.json` 里的名称和说明）；按“完成”把选择保存到 `mods/Tessera/data/resourcepacks.json` 并重新加载。第二个页签“全局资源”用同样的方式列出游戏的全局资源（含有给 Tessera 读取的文件的会标上“Tessera 效果”），也能在世界里直接开关、排顺序。装了 [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) 的话，它的 Tessera“设置”按钮也会打开同一个窗口。
 - **F3+R**：不离开世界重新加载资源包（实验性）。
 - **示例资源包：**[发布页面](https://github.com/AFAlimru/Tessera/releases/latest)的 `TesseraRedstoneInfo.mcpack`，用像素数字显示红石信号、音高、各种等级、附魔与药水等级，加上液体流向箭头、无缝玻璃、3D 工作台和灯笼。内容全部由 Tessera 自己的脚本（`tools/make_info_pack.py`）画出。
 - **tessera-tool**：不用开游戏就能检查、预览、打包资源包（[见下方](#tessera-tool)）。
 
 ## 怎么运作
 
-1. **读取。** Tessera 通过游戏自己的资源读取器读 Java 文件，所以看到的就是“全局资源”里启用的资源包和它们的顺序。资源包依赖的原版 Java 模型和贴图，从玩家自己电脑上的 Java 版客户端 jar 读取（`%APPDATA%\.minecraft\versions`，只读取、不复制）。
+1. **读取。** Tessera 从两个地方读 Java 文件：先是自己的文件夹 `mods/Tessera/resourcepacks/` 里启用的 `.mcpack`（Tessera 自己读取，上面的优先），再是“全局资源”里启用的资源包，按它们的顺序（通过游戏自己的资源读取器）。不需要安装 Java 版。资源包常用的原版模型（方块、按钮、红石粉、中继器、比较器、压力板、阳光探测器、漏斗、活塞、侦测器、脚手架、炼药锅、堆肥桶、药水……）Tessera 都有自己写的替代模型，用游戏本身的基岩版贴图绘制。玩家装了 Java 版（`%APPDATA%\.minecraft\versions`）时，改用它的原版模型和贴图（只读取、不复制）；资源包自己带齐所有模型的话，两者都不需要。
 2. **烘焙。** 资源包动到的每个方块，它的每个 Java 方块状态，都会对应到基岩版的方块和状态（用 Chunker 的 Java→基岩版对照表）。每个状态的模型会被“烘焙”：
    - 普通的方块变成六个面的图；
    - 其他形状变成一组带自己图片的四边形。
@@ -99,7 +100,7 @@ tessera-tool preview MyPack     → tessera-preview/preview.html
 报告会列出哪些地方不会生效、为什么；预览会画出每个方块状态、连接纹理的示例墙、物品图标，和 Tessera 在游戏里显示的一样。
 
 ### 4. 进游戏试
-把资源包文件夹放进 `resource_packs`，在“全局资源”启用，进入世界。改了文件后，在世界里按 **F3+R** 重新加载。
+把资源包文件夹放进 `resource_packs`，在“全局资源”启用，进入世界。给 Tessera 的部分全是 Java 格式文件的资源包，也可以打包成 `.mcpack` 放进 `mods/Tessera/resourcepacks/`。改了文件后，在世界里按 **F3+R** 重新加载。
 
 ### 5. 发布
 ```

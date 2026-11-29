@@ -1,5 +1,6 @@
 #include "game/Items.h"
 #include "game/Engine.h"
+#include "game/FolderPacks.h"
 #include "game/JavaPacks.h"
 
 #include "core/item/Cit.h"
@@ -986,6 +987,8 @@ void collectDefinitions(ResourcePackManager& packs, javapacks::ItemSession& sess
     } catch (...) {
         if (gLog) gLog->warn("item definitions: listing pack files failed");
     }
+    for (auto const& path : folderpacks::current()->list("assets/minecraft/items/"))
+        if (path.ends_with(".json")) files.insert(path);
     int drawn = 0, used = 0, vanillaUsed = 0;
     std::map<std::string, std::optional<java::Image>> icons; // model spec -> icon (cached)
     auto add = [&](std::string const& path, std::string const& textOf, bool vanilla) {
@@ -1112,6 +1115,10 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
     } catch (...) {
         if (gLog) gLog->warn("CIT: listing pack files failed");
     }
+    for (auto const& path : folderpacks::current()->list("assets/minecraft/optifine/cit/"))
+        if (path.ends_with(".properties")) files.insert(path);
+    for (auto const& path : folderpacks::current()->list("assets/minecraft/mcpatcher/cit/"))
+        if (path.ends_with(".properties")) files.insert(path);
 
     auto                     snap = std::make_shared<Snapshot>();
     std::vector<ctm::Sprite> sprites;

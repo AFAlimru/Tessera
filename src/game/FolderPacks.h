@@ -1,0 +1,65 @@
+// Tessera - resource packs in Tessera's own folder (mods/Tessera/resourcepacks/).
+//
+// Bedrock packs (.mcpack, or a folder with manifest.json) whose Java-format files Tessera reads
+// itself, without a place in the game's pack stack. Plain Java packs are not taken. The packs
+// sit above the Java assets of the game's global packs. Which are on, and in what order,
+// is kept in data/resourcepacks.json (the F3+P menu edits it; F3+R reloads).
+#pragma once
+
+#include "core/java/JavaPack.h"
+
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace ll::io {
+class Logger;
+}
+
+namespace tessera::game::folderpacks {
+
+// modDir: mods/Tessera (the folder holds resourcepacks/, the list goes to data/).
+void init(ll::io::Logger& logger, std::filesystem::path const& modDir);
+
+// The switched-on packs, top (highest priority) first, as one source.
+class Stack {
+public:
+    bool empty() const { return mPacks.empty(); }
+    // From the highest pack holding it.
+    std::optional<std::string> read(std::string const& path) const;
+    // Every pack's copy, highest first (same text once).
+    std::vector<std::string> readAll(std::string const& path) const;
+    // Every file whose path starts with prefix, in any pack (sorted, no duplicates).
+    std::vector<std::string> list(std::string const& prefix) const;
+    std::vector<std::string> const& names() const { return mNames; }
+
+private:
+    friend std::shared_ptr<Stack const> current();
+    std::vector<std::shared_ptr<java::Assets>> mPacks;
+    std::vector<std::string>                   mNames;
+};
+
+// The packs as they are now: the folder is looked at again on every call (cheap; opened zips
+// are kept while their size and time stay the same). Never null.
+std::shared_ptr<Stack const> current();
+
+// For the menu: every pack in the folder, the switched-on ones first in their order.
+struct Entry {
+    std::string name; // file or folder name
+    bool        on = true;
+};
+std::vector<Entry> all();
+// Saves the choice (on packs top first, then off packs).
+bool save(std::vector<Entry> const& packs);
+
+std::filesystem::path folder();
+
+// Files and folders in the folder that are not Bedrock packs (no manifest.json): left out.
+std::vector<std::string> skipped();
+
+// A file of one pack in the folder (manifest.json, pack_icon.png...), switched on or not.
+std::optional<std::string> readFrom(std::string const& pack, std::string const& path);
+
+} // namespace tessera::game::folderpacks

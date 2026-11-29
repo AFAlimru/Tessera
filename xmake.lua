@@ -5,6 +5,8 @@ add_repositories("levimc-repo https://github.com/LiteLDev/xmake-repo.git")
 add_requires("levilamina 26.60.0", {configs = {target_type = "client"}})
 add_requires("levibuildscript")
 add_requires("nlohmann_json v3.12.0", "stb 2025.03.14", "zlib v1.3.2")
+-- The pack screen (Tessera's own window over the game).
+add_requires("imgui v1.91.9", {configs = {shared = false, win32 = true, dx11 = true, dx12 = true, freetype = false}})
 
 if not has_config("vs_runtime") then
     set_runtimes("MD")
@@ -19,7 +21,7 @@ set_toolchains("clang-cl")
 
 target("Tessera")
     add_rules("@levibuildscript/linkrule")
-    add_rules("@levibuildscript/modpacker", {modVersion = "1.0.0"})
+    add_rules("@levibuildscript/modpacker", {modVersion = "1.1.0"})
     add_cxflags("/utf-8", "/W4", "/EHs")
     add_cxflags(
         "-Wno-microsoft-cast",
@@ -34,13 +36,13 @@ target("Tessera")
         {tools = {"clang_cl"}}
     )
     add_defines("NOMINMAX", "UNICODE")
-    add_packages("levilamina", "nlohmann_json", "stb", "zlib")
-    add_syslinks("user32") -- hot-reload key (GetAsyncKeyState)
+    add_packages("levilamina", "nlohmann_json", "stb", "zlib", "imgui")
+    add_syslinks("user32", "shell32", "imm32", "d3d11", "d3d12", "dxgi") -- keys, the pack screen's overlay
     set_kind("shared")
     set_languages("c++20")
     set_symbols("debug")
     add_files("src/**.cpp")
-    add_includedirs("src", "include")
+    add_includedirs("src", "include", "third_party")
 
 -- Offline check of the Java-pack baker (src/core/java) against tools/convert_java_pack.py.
 -- Build: xmake build bake_test

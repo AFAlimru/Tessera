@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-29
+
+Guide: [English](docs/guide/en.md) · [简体中文](docs/guide/zh-Hans.md) · [繁體中文](docs/guide/zh-Hant.md)
+
+### Added
+
+- **Pack screen** (F3+P in a world): Tessera's own window, laid out like Java's resource pack screen.
+  - **Tessera Folder** tab: the packs of `mods/Tessera/resourcepacks/` with `pack_icon.png`, name and description from `manifest.json`; switch them on and off and order them with the arrows or by dragging; an open-folder button.
+  - **Global Resources** tab: the game's global resource packs (the same list as Settings > Global Resources), switched and ordered in the world too. Packs with files for Tessera are tagged.
+  - **Done** applies and reloads the resources; **Cancel** or Esc keeps everything. **Tab** switches tabs; **?** shows a help sheet.
+  - Follows the game language: Traditional Chinese, Simplified Chinese, English otherwise.
+  - With [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) installed, Tessera's Config button there opens it.
+- **Tessera pack folder** `mods/Tessera/resourcepacks/`: `.mcpack` files (or Bedrock pack folders) whose files for Tessera are read by Tessera itself, above Global Resources, without a place in the game's pack stack. Plain Java packs (no `manifest.json`) are not loaded. The choice is kept in `data/resourcepacks.json`; the folder survives upgrades through lip.
+- **No Java Edition needed**: stand-ins written for Tessera for the vanilla models packs commonly build on (redstone dust, repeaters, comparators, weighted pressure plates, daylight detectors, composter and its contents, hoppers, pistons, observers, dispensers and droppers, note blocks, jukeboxes, targets, respawn anchors, scaffolding, water cauldrons, potions), drawn with the game's own Bedrock textures. A Java client jar is still preferred when there is one. `TesseraRedstoneInfo` now works fully without it.
+
+### Fixed
+
+- Switching global resource packs in a world now takes effect (the game kept serving the stack it composed when the world loaded) and is kept after leaving the world.
+
 ## [1.0.0] - 2026-11-25
 
 First stable release. Guide: [English](docs/guide/en.md) · [简体中文](docs/guide/zh-Hans.md) · [繁體中文](docs/guide/zh-Hant.md)

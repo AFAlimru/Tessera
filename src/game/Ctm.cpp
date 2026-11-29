@@ -1,5 +1,6 @@
 #include "game/Ctm.h"
 #include "game/Engine.h"
+#include "game/FolderPacks.h"
 #include "game/JavaPacks.h"
 
 #include "core/Remap.h"
@@ -60,6 +61,7 @@ uint64_t fnv(std::string_view s) {
 ResourceLocation userPath(std::string const& path) { return ResourceLocation{Core::PathView{path}, ResourceFileSystem::UserPackage}; }
 
 std::optional<std::string> readPack(ResourcePackManager& packs, std::string const& path) {
+    if (auto r = folderpacks::current()->read(path)) return r; // Tessera's pack folder first
     std::string out;
     try {
         if (static_cast<ResourceLoader const&>(packs).load(userPath(path), out)) return out;
@@ -606,6 +608,8 @@ std::vector<Sprite> collect(ResourcePackManager& packs) {
     } catch (...) {
         if (gLog) gLog->warn("CTM: listing pack files failed");
     }
+    for (auto const& path : folderpacks::current()->list(std::string(kCtmDir)))
+        if (path.ends_with(".properties")) files.insert(path);
 
     auto loaded = std::make_shared<Loaded>();
     std::vector<Sprite> sprites;

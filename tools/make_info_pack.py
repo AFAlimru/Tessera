@@ -905,6 +905,7 @@ def main():
     draw_text(big, '15', 4, 6, RED)
     icon.alpha_composite(big.resize((64, 64), Image.NEAREST))
     icon.save(os.path.join(ROOT, 'pack_icon.png'))
+
     n = sum(len(fs) for _, _, fs in os.walk(ROOT))
     print('written', os.path.abspath(ROOT), n, 'files')
 

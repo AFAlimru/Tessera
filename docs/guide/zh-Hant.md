@@ -35,13 +35,14 @@ Tessera 是 Minecraft 基岩版的用戶端模組（Windows、LeviLamina）。�
 - Java 模型用到的貼圖，材質包只有基岩版版本時（`block/stone` → `textures/blocks/stone.png`），會用那張基岩版貼圖，不必另外複製一份到 Java 資料夾。
 
 ### 給玩家和作者
+- **Tessera 材質包資料夾** `mods/Tessera/resourcepacks/`：放給 Tessera 用的 `.mcpack`（或解開的基岩版材質包資料夾）。Tessera 自己讀裡面的 Java 格式檔案，排在「全域資源」的材質包之上；其他基岩版內容不會從這裡載入。純 Java 材質包（沒有 `manifest.json`）不收：Tessera 是給作者為基岩版做的材質包用的。新放進去的會啟用。在世界裡按 **F3+P** 打開 Tessera 的材質包視窗（排法跟 Java 版一樣：左邊是可用的、右邊是已啟用的，上面的優先，顯示每個包的 `pack_icon.png`，以及 `manifest.json` 裡的名稱和說明）；按「完成」把選擇存到 `mods/Tessera/data/resourcepacks.json` 並重新載入。第二個分頁「全域資源」用同樣的方式列出遊戲的全域資源（含有給 Tessera 讀的檔案的會標上「Tessera 效果」），也能在世界裡直接開關、排順序。有裝 [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) 的話，在它的 Tessera「設定」按鈕也會打開同一個視窗。
 - **F3+R**：不離開世界重新載入材質包（實驗性）。
 - **範例材質包：**[發布頁面](https://github.com/AFAlimru/Tessera/releases/latest)的 `TesseraRedstoneInfo.mcpack`，用像素數字顯示紅石訊號、音高、各種等級、附魔與藥水等級，加上液體流向箭頭、無縫玻璃、3D 工作台和燈籠。內容全部由 Tessera 自己的腳本（`tools/make_info_pack.py`）畫出。
 - **tessera-tool**：不用開遊戲就能檢查、預覽、打包材質包（[見下方](#tessera-tool)）。
 
 ## 怎麼運作
 
-1. **讀取。** Tessera 透過遊戲自己的資源讀取器讀 Java 檔案，所以看到的就是「全域資源」裡啟用的材質包和它們的順序。材質包依賴的原版 Java 模型和貼圖，從玩家自己電腦上的 Java 版客戶端 jar 讀（`%APPDATA%\.minecraft\versions`，只讀取、不複製）。
+1. **讀取。** Tessera 從兩個地方讀 Java 檔案：先是自己的資料夾 `mods/Tessera/resourcepacks/` 裡啟用的 `.mcpack`（Tessera 自己讀，上面的優先），再來是「全域資源」裡啟用的材質包，照它們的順序（透過遊戲自己的資源讀取器）。不需要安裝 Java 版。材質包常用的原版模型（方塊、按鈕、紅石線、中繼器、比較器、壓力板、陽光感測器、漏斗、活塞、觀察者、鷹架、鍋釜、堆肥桶、藥水……）Tessera 都有自己寫的替代模型，用遊戲本身的基岩版貼圖畫。玩家有裝 Java 版（`%APPDATA%\.minecraft\versions`）時，改用它的原版模型和貼圖（只讀取、不複製）；材質包自己帶齊所有模型的話，兩者都不需要。
 2. **烘焙。** 材質包動到的每個方塊，它的每個 Java 方塊狀態，都會對應到基岩版的方塊和狀態（用 Chunker 的 Java→基岩版對照表）。每個狀態的模型會被「烘焙」：
    - 普通的方塊變成六面的圖；
    - 其他形狀變成一組帶自己圖片的四邊形。
@@ -99,7 +100,7 @@ tessera-tool preview MyPack     → tessera-preview/preview.html
 報告會列出哪些地方不會生效、為什麼；預覽會畫出每個方塊狀態、連接材質的範例牆、物品圖示，和 Tessera 在遊戲裡顯示的一樣。
 
 ### 4. 進遊戲試
-把材質包資料夾放進 `resource_packs`，在「全域資源」啟用，進入世界。改了檔案後，在世界裡按 **F3+R** 重新載入。
+把材質包資料夾放進 `resource_packs`，在「全域資源」啟用，進入世界。給 Tessera 的部分全是 Java 格式檔案的材質包，也可以打包成 `.mcpack` 放進 `mods/Tessera/resourcepacks/`。改了檔案後，在世界裡按 **F3+R** 重新載入。
 
 ### 5. 發布
 ```

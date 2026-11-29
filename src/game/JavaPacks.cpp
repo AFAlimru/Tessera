@@ -3,6 +3,7 @@
 
 #include "core/java/JavaPack.h"
 #include "game/Ctm.h"
+#include "game/FolderPacks.h"
 #include "game/Items.h"
 
 #include "ll/api/io/Logger.h"
@@ -82,15 +83,22 @@ uint64_t fnv(void const* data, size_t size, uint64_t h = 1469598103934665603ull)
 
 constexpr std::string_view kBlockstates = "assets/minecraft/blockstates/";
 
-// The active pack stack, seen as one Java pack (the highest pack holding a file wins).
+// Tessera's own pack folder on top of the active pack stack, seen as one Java pack (the
+// highest pack holding a file wins).
 // Diagnostics: when data/dump_fallback.txt exists, stand-in textures are written to data/fallback/.
 std::filesystem::path gDumpDir;
 
 class StackAssets : public java::Assets {
 public:
-    explicit StackAssets(ResourcePackManager& packs) : mPacks(packs) {}
+    explicit StackAssets(ResourcePackManager& packs) : mPacks(packs), mFolder(folderpacks::current()) {}
 
     std::optional<std::string> read(std::string const& path) const override {
+        if (auto r = mFolder->read(path)) return r;
+        return gameRead(path);
+    }
+
+    // The game's pack stack only.
+    std::optional<std::string> gameRead(std::string const& path) const {
         std::string out;
         try {
             if (static_cast<ResourceLoader const&>(mPacks).load(userPath(path), out)) return out;
@@ -101,10 +109,10 @@ public:
     // Every pack's copy of a blockstate file, highest pack first. Only files that list()
     // saw in more than one pack are looked up pack by pack.
     std::vector<std::string> readAll(std::string const& path) const override {
-        std::vector<std::string> out;
-        auto const               top = read(path);
+        std::vector<std::string> out = mFolder->readAll(path);
+        auto const               top = gameRead(path);
         if (!top) return out;
-        out.push_back(*top);
+        if (std::find(out.begin(), out.end(), *top) == out.end()) out.push_back(*top);
         if (!path.starts_with(kBlockstates)) return out;
         (void)list(std::string(kBlockstates));
         {
@@ -160,9 +168,16 @@ public:
         } catch (...) {
             if (gLog) gLog->warn("Java packs: listing pack files failed");
         }
+        for (auto const& path : mFolder->list(prefix)) {
+            std::string const name = path.substr(prefix.size());
+            if (flat && name.find('/') != std::string::npos) continue;
+            if (name.ends_with(".json") || name.ends_with(".png")) names.insert(name);
+        }
         std::vector<std::string> out;
         for (auto const& n : names) out.push_back(prefix + n);
-        if (gLog && flat && !out.empty()) gLog->info("Java packs: {} blockstate file(s) in {} pack(s)", out.size(), packs);
+        if (gLog && flat && !out.empty())
+            gLog->info("Java packs: {} blockstate file(s) in {} pack(s) and {} pack(s) of Tessera's pack folder", out.size(), packs,
+                       mFolder->names().size());
         std::lock_guard lock(mListMutex);
         mListed[prefix] = out;
         if (flat) mCopies = std::move(copies);
@@ -172,6 +187,14 @@ public:
     // A Bedrock texture for a Java name that a player-installed pack (not the game's own)
     // holds: the pack's pictures win over the vanilla Java ones.
     std::optional<java::Image> userBedrockTexture(std::string const& javaName) const {
+        // Packs of Tessera's own folder first: the game does not load their Bedrock textures,
+        // Tessera reads the PNGs itself.
+        if (!mFolder->empty()) {
+            std::string const dir = javaName.starts_with("item/") ? "textures/items/" : "textures/blocks/";
+            for (auto const& name : java::bedrockTextureNames(javaName))
+                if (auto png = mFolder->read(dir + name + ".png"))
+                    if (auto image = java::decodePng(*png); image && !image->empty()) return turnDust(javaName, name, std::move(*image));
+        }
         {
             std::lock_guard lock(mListMutex);
             if (!mUserTextures) {
@@ -226,15 +249,7 @@ public:
                 out.height = int(image.mHeight);
                 out.pixels.resize(n);
                 std::memcpy(out.pixels.data(), image.mImageBytes.data(), n * 4);
-                // Bedrock's dust line runs east-west; Java's line0/line1 run north-south.
-                if ((javaName.ends_with("redstone_dust_line0") || javaName.ends_with("redstone_dust_line1"))
-                    && name == "redstone_dust_line" && out.width == out.height) {
-                    java::Image turned = out;
-                    int const   w      = out.width;
-                    for (int y = 0; y < w; ++y)
-                        for (int x = 0; x < w; ++x) turned.pixels[size_t(y) * size_t(w) + size_t(x)] = out.pixels[size_t(x) * size_t(w) + size_t(w - 1 - y)];
-                    out = std::move(turned);
-                }
+                out = turnDust(javaName, name, std::move(out));
                 if (!gDumpDir.empty()) {
                     std::string file = javaName;
                     std::replace(file.begin(), file.end(), '/', '_');
@@ -247,7 +262,21 @@ public:
     }
 
 private:
+    // Bedrock's dust line runs east-west; Java's line0/line1 run north-south.
+    static java::Image turnDust(std::string const& javaName, std::string const& name, java::Image out) {
+        if ((javaName.ends_with("redstone_dust_line0") || javaName.ends_with("redstone_dust_line1")) && name == "redstone_dust_line"
+            && out.width == out.height) {
+            java::Image turned = out;
+            int const   w      = out.width;
+            for (int y = 0; y < w; ++y)
+                for (int x = 0; x < w; ++x) turned.pixels[size_t(y) * size_t(w) + size_t(x)] = out.pixels[size_t(x) * size_t(w) + size_t(w - 1 - y)];
+            out = std::move(turned);
+        }
+        return out;
+    }
+
     ResourcePackManager&                            mPacks;
+    std::shared_ptr<folderpacks::Stack const>       mFolder;
     mutable std::mutex                                        mListMutex;
     mutable std::map<std::string, std::vector<std::string>> mListed;
     mutable std::map<std::string, int>                      mCopies;
@@ -697,8 +726,14 @@ std::optional<std::string> fluidTexture(ResourceLoader const& loader, FluidTextu
     std::string       source, meta;
     try {
         if (fluid.flow) gFlowSidesMiddle[fluid.java == "block/lava_flow"].store(false, std::memory_order_release);
-        if (!loader.load(userPath(base), source) || source.empty()) return std::nullopt;
-        (void)loader.load(userPath(base + ".mcmeta"), meta);
+        auto const folder = folderpacks::current();
+        if (auto r = folder->read(base)) { // Tessera's pack folder first, as for blocks
+            source = std::move(*r);
+            meta   = folder->read(base + ".mcmeta").value_or(std::string{});
+        } else {
+            if (!loader.load(userPath(base), source) || source.empty()) return std::nullopt;
+            (void)loader.load(userPath(base + ".mcmeta"), meta);
+        }
     } catch (...) {
         return std::nullopt;
     }

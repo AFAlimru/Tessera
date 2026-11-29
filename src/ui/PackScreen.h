@@ -1,0 +1,50 @@
+// Tessera - the Java pack screen: Tessera's own window (ImGui overlay) for the packs of
+// mods/Tessera/resourcepacks/, laid out like Java's resource pack screen.
+#pragma once
+
+#include <string>
+#include <vector>
+
+namespace tessera::ui::packscreen {
+
+// A pack of the game's global resource packs, as the window shows it (read only there).
+struct GlobalPack {
+    std::string id;             // pack UUID
+    std::string name, description;
+    std::string iconPng;        // pack_icon.png, may be empty
+    bool        on   = false;   // in the global stack
+    bool        java = false;   // has Java-format files (assets/minecraft) Tessera reads
+};
+// The game's language code ("zh_TW", "zh_CN", "en_US"...): the window speaks Traditional or
+// Simplified Chinese, or English for anything else.
+void setLanguage(std::string const& code);
+// Main thread, before open(): the global packs, switched-on ones top first.
+void setGlobalPacks(std::vector<GlobalPack> packs);
+// Main thread: true once after Done changed the global packs (ids of the switched-on ones, top
+// first). Handed over only after the window let go of the game's graphics; the caller applies
+// the stack, which reloads the resources.
+bool takeGlobalOrder(std::vector<std::string>& ids);
+// Testing aid: switch the first global pack on (or the first on one off) and press Done.
+void testToggleGlobalAndApply(std::string const& nameContains = {});
+
+// Main thread. Opens the window, setting up the overlay the first time it is wanted (nothing of
+// it is hooked before); false when it cannot draw, so the caller can fall back to the form.
+bool open();
+// Any thread (ModMenuBE's button calls on the render thread): open on the next main-thread frame.
+void requestOpen();
+// Main thread: true once after requestOpen.
+bool takeOpenRequest();
+// Any thread. Closes without applying.
+void close();
+bool isOpen();
+
+// Testing aid: switch the first switched-on pack off (or the first other one on) and press Done.
+void testToggleAndApply();
+void testShowTab(int tab);
+
+// Show the "global resource packs (experimental)" button.
+void setGlobalPacksButton(bool show);
+// Main thread: true once after that button was pressed (open the global pack form then).
+bool takeGlobalFormRequest();
+
+} // namespace tessera::ui::packscreen

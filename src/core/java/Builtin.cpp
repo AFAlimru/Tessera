@@ -8,6 +8,12 @@
 #include <string_view>
 
 namespace tessera::java {
+namespace detail {
+void addBlockStandIns(std::map<std::string, std::string>& m); // BuiltinBlocks.cpp
+std::string blocksStamp();
+}
+
+std::string builtinStamp() { return std::string(__DATE__ " " __TIME__ " ") + detail::blocksStamp(); }
 namespace {
 
 std::string cube(std::string_view down, std::string_view up, std::string_view north, std::string_view south,
@@ -76,6 +82,7 @@ std::map<std::string, std::string> const& templates() {
                 m[std::format("block/{}_{}", kind, fill)] = cube(bottom, top, front, side, side, side, side);
             }
         }
+        detail::addBlockStandIns(m);
         return m;
     }();
     return t;
@@ -137,6 +144,11 @@ std::vector<std::string> bedrockTextureNames(std::string const& javaTexture) {
         {"sunflower_back", "double_plant_sunflower_back"},
         {"tripwire_hook", "trip_wire_source"},
         {"tripwire", "trip_wire"},
+        {"composter_compost", "compost"},
+        {"composter_ready", "compost_ready"},
+        {"potion", "potion_bottle_empty"},
+        {"splash_potion", "potion_bottle_splash"},
+        {"lingering_potion", "potion_bottle_lingering_empty"},
     };
     std::string base = javaTexture;
     if (auto slash = base.rfind('/'); slash != std::string::npos) base = base.substr(slash + 1);

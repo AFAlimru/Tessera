@@ -2,6 +2,7 @@
 #include "game/ApiSelfTest.h"
 #include "game/Providers.h"
 #include "game/Ctm.h"
+#include "game/FolderPacks.h"
 #include "game/Items.h"
 #include "game/JavaPacks.h"
 #include "game/PackMenu.h"
@@ -1758,8 +1759,13 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& dataDir) {
     failures += CreateAtlasHook::hook() != 0;
     failures += UploadTextureHook::hook() != 0;
     failures += UnloadTextureHook::hook() != 0;
-    // The in-world pack menu (F3+P) cannot switch packs yet: only with data/pack_menu.txt.
-    if (std::error_code ec; std::filesystem::exists(dataDir / "pack_menu.txt", ec)) failures += !packmenu::install(logger);
+    folderpacks::init(logger, dataDir.parent_path());
+    // The in-world pack menu (F3+P): the Java packs of Tessera's folder; the global packs too
+    // only with data/pack_menu.txt (switching those in a world is not reliable yet).
+    {
+        std::error_code ec;
+        failures += !packmenu::install(logger, std::filesystem::exists(dataDir / "pack_menu.txt", ec));
+    }
     failures += !javapacks::install(logger, dataDir);
     failures += !items::install(logger, dataDir);
     if (failures) logger.error("{} hook(s) failed to install", failures);

@@ -2259,7 +2259,8 @@ BakeResult Baker::run() {
 
 } // namespace
 
-std::string bakerVersion() { return std::string("java-bake ") + __DATE__ + " " + __TIME__; }
+std::string builtinStamp(); // Builtin.cpp: the stand-ins are part of a bake too
+std::string bakerVersion() { return std::string("java-bake ") + __DATE__ + " " + __TIME__ + " / " + builtinStamp(); }
 
 struct ItemIcons::Impl {
     explicit Impl(BakeOptions const& options) : baker(options) {}

@@ -1,6 +1,6 @@
 format = 4
 id = "github.com/AFAlimru/Tessera"
-version = "1.0.0"
+version = "1.1.0"
 
 [info]
 name = "Tessera"
@@ -12,7 +12,7 @@ tags = ["library", "visual"]
 [[variants.""]]
 side = "client"
 platform = "win-x64"
-preserve = ["mods/Tessera/data/"]
+preserve = ["mods/Tessera/data/", "mods/Tessera/resourcepacks/"]
 
 [variants."".deps]
 "github.com/LiteLDev/LeviLamina" = ">26.60.6 <26.61.0"

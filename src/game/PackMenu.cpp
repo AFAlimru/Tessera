@@ -1,5 +1,10 @@
 #include "game/PackMenu.h"
 #include "game/Engine.h"
+#include "game/FolderPacks.h"
+#include "ui/ModMenuLink.h"
+#include "ui/Overlay.h"
+#include "ui/PackScreen.h"
+#include "ui/UiCommon.h"
 
 #include "ll/api/io/Logger.h"
 #include "ll/api/memory/Hook.h"
@@ -10,6 +15,7 @@
 #include "mc/client/network/ClientNetworkHandler.h"
 #include "mc/deps/core/resource/PackType.h"
 #include "mc/deps/core/resource/ResourcePackStackType.h"
+#include "mc/deps/core/file/Path.h"
 #include "mc/deps/core/file/PathView.h"
 #include "mc/deps/core/resource/ResourceLocation.h"
 #include "mc/deps/json/Value.h"
@@ -32,6 +38,7 @@
 #include "mc/scripting/modules/PackManifest.h"
 
 #include <algorithm>
+#include <shared_mutex>
 #include <cstring>
 #include <atomic>
 #include <cmath>
@@ -57,6 +64,7 @@ namespace tessera::game::packmenu {
 namespace {
 
 ll::io::Logger* gLog = nullptr;
+bool            gGlobalPacks = false; // also the global stack (experimental: data/pack_menu.txt)
 
 // ---------------------------------------------------------------------------
 // Packs
@@ -66,9 +74,11 @@ struct Entry {
     int         version[3] = {0, 0, 0};
     std::string subpack;   // as stored in global_resource_packs.json
     std::string name;      // shown in the menu
+    ResourcePack const* pack = nullptr; // the user's pack, when the repository has it
 };
 
 std::vector<Entry> gActive;    // pending global stack, top (highest priority) first
+std::vector<Entry> gAllEntries; // every global pack the pack screen listed
 std::vector<Entry> gInactive;  // the user's other resource packs
 std::string        gOriginal;  // global_resource_packs.json as it was when the menu opened
 std::vector<std::string> gOriginalOrder; // pack ids in that file, top first
@@ -124,13 +134,11 @@ bool loadPacks(IMinecraftGame& game) {
     while (!skins.empty() && (skins.back() == '/' || skins.back() == '\\')) skins.pop_back();
     std::filesystem::path base{std::u8string(skins.begin(), skins.end())};
     gStackFile = base.parent_path() / "minecraftpe" / "global_resource_packs.json";
-    std::ifstream in(gStackFile, std::ios::binary);
-    if (!in) {
-        if (gLog) gLog->warn("pack menu: cannot read {}", gStackFile.string());
-        return false;
-    }
+    // No file: no global pack is on (the game writes it once one is); the user's packs are still listed.
+    std::ifstream     in(gStackFile, std::ios::binary);
     std::stringstream text;
-    text << in.rdbuf();
+    if (in) text << in.rdbuf();
+    else if (gLog) gLog->info("pack menu: no {} (no global pack on)", gStackFile.string());
     gOriginal = text.str();
 
     std::regex const object(R"(\{[^{}]*\})");
@@ -163,8 +171,9 @@ bool loadPacks(IMinecraftGame& game) {
         e.version[1]  = v.mMinor;
         e.version[2]  = v.mPatch;
         e.name        = displayName(*m);
+        e.pack        = pack;
         auto active   = std::find_if(gActive.begin(), gActive.end(), [&](Entry const& a) { return a.id == e.id; });
-        if (active != gActive.end()) active->name = e.name;
+        if (active != gActive.end()) active->name = e.name, active->pack = pack;
         else if (std::none_of(gInactive.begin(), gInactive.end(), [&](Entry const& a) { return a.id == e.id; }))
             gInactive.push_back(std::move(e));
     }
@@ -197,11 +206,26 @@ void logStacks(ResourcePackManager& mgr, char const* when) {
     } catch (...) {
         full = "(failed)";
     }
+    // The loader's own stack (what load() serves): its first member, a unique_ptr<ResourcePackStack>.
+    std::string served;
+    try {
+        auto const* holder = reinterpret_cast<std::unique_ptr<ResourcePackStack> const*>(
+            std::addressof(static_cast<ResourcePackLoader&>(mgr).mUnkf914db)
+        );
+        served = describe(holder->get());
+    } catch (...) {
+        served = "(failed)";
+    }
     gLog->info(
-        "pack stacks [{}]: global=[{}] level=[{}] useGlobal={} pendingRestack={} full=[{}]", when,
+        "pack stacks [{}]: global=[{}] level=[{}] useGlobal={} pendingRestack={} full=[{}] served=[{}]", when,
         describe(mgr.mGlobalStack.get()), describe(mgr.mLevelStack.get()), bool(mgr.mUseGlobalPackStack),
-        bool(mgr.mPendingRestack), full
+        bool(mgr.mPendingRestack), full, served
     );
+    std::string server = "(none)";
+    try {
+        if (auto client = ll::service::getClientInstance()) server = describe(client->getMinecraftGame().getServerResourcePackManager().mGlobalStack.get());
+    } catch (...) {}
+    ui::log::info("pack stacks [{}]: global=[{}] served=[{}] serverGlobal=[{}]", when, describe(mgr.mGlobalStack.get()), served, server);
 }
 
 // What ResourcePackManager::load serves for the rules file right now: the stack the
@@ -210,6 +234,16 @@ long long probe(ResourcePackManager& mgr, char const* when) {
     std::string            text;
     ResourceLocation const where{Core::PathView{"state_textures.json"}, ResourceFileSystem::UserPackage};
     bool const             found = mgr.load(where, text);
+    // Also files nearly every pack has (the top pack's copy is served): a stack change shows in them.
+    uint64_t h = 1469598103934665603ull;
+    for (char const* f : {"pack_icon.png", "manifest.json", "textures/terrain_texture.json", "textures/item_texture.json"}) {
+        std::string t;
+        try {
+            if (mgr.load(ResourceLocation{Core::PathView{std::string(f)}, ResourceFileSystem::UserPackage}, t))
+                for (unsigned char c : t) h = (h ^ c) * 1099511628211ull;
+        } catch (...) {}
+        h = (h ^ 0xFF) * 1099511628211ull;
+    }
     void* const            first = *reinterpret_cast<void* const*>(std::addressof(static_cast<ResourcePackLoader&>(mgr).mUnkf914db));
     if (gLog)
         gLog->info(
@@ -217,7 +251,7 @@ long long probe(ResourcePackManager& mgr, char const* when) {
             when, found ? "found" : "not found", text.size(), bool(mgr.mInitializing), bool(mgr.mGameplayResourcesLoaded),
             bool(mgr.mPendingRestack), first
         );
-    return found ? (long long)text.size() : -1;
+    return (long long)(h ^ (found ? text.size() : 0));
 }
 
 bool apply(IMinecraftGame& game) {
@@ -235,45 +269,41 @@ bool apply(IMinecraftGame& game) {
     size_t const    count  = stack->mStack->size();
     logStacks(mgr, "before");
     long long const served = probe(mgr, "before");
-    // With a world open the game only marks the change as pending and keeps serving
-    // the stack it composed before. Try, in turn, ways of getting it composed now;
-    // stop at the first after which the served rules file changes.
-    auto changed = [&](char const* when) { return probe(mgr, when) != served; };
-    auto fresh   = [&] { return ResourcePackStack::deserialize(json, repoPtr, std::nullopt); };
-    bool const loaded       = mgr.mGameplayResourcesLoaded;
-    bool const initializing = mgr.mInitializing;
-    bool const set          = mgr.setStack(std::move(stack), ResourcePackStackType::Global);
-    if (gLog) gLog->info("pack menu: setStack returned {} ({} pack(s) chosen, {} resolved)", set, gActive.size(), count);
-    logStacks(mgr, "after setStack");
-    int way = 0;
-    if (changed("1 setStack")) way = 1;
-    if (!way) {
-        mgr.mGameplayResourcesLoaded = false;
-        mgr.mInitializing            = false;
-        if (auto again = fresh()) mgr.setStack(std::move(again), ResourcePackStackType::Global);
-        mgr.mGameplayResourcesLoaded = loaded;
-        mgr.mInitializing            = initializing;
-        if (changed("2 setStack, gameplay off")) way = 2;
+    // setStack changes the global stack, but in a world the loader keeps serving the full stack it
+    // composed when the world loaded (_composeFullStack does not touch it there). So the full stack
+    // is composed the game's own way into a fresh stack, whose packs then replace the loader's;
+    // the reload that follows reads through it.
+    bool const set = mgr.setStack(std::move(stack), ResourcePackStackType::Global);
+    ui::log::info("pack menu: setStack returned {} ({} pack(s) chosen, {} resolved)", set, gActive.size(), count);
+    try { // the local server's manager keeps a global stack of its own (a world composes from it)
+        auto& serverMgr = game.getServerResourcePackManager();
+        if (&serverMgr != &mgr)
+            if (auto forServer = ResourcePackStack::deserialize(json, repoPtr, std::nullopt))
+                ui::log::info("pack menu: server setStack returned {}", serverMgr.setStack(std::move(forServer), ResourcePackStackType::Global));
+    } catch (...) {
+        ui::log::error("pack menu: setting the server's global stack threw");
     }
-    if (!way) {
-        mgr.mGameplayResourcesLoaded = false;
-        mgr.mInitializing            = false;
-        mgr.mPendingRestack          = false;
-        mgr._composeFullStack();
-        mgr.mGameplayResourcesLoaded = loaded;
-        mgr.mInitializing            = initializing;
-        if (changed("3 compose, gameplay off, not pending")) way = 3;
+    bool swapped = false;
+    try {
+        auto  composed = ResourcePackStack::deserialize("[]", repoPtr, std::nullopt);
+        auto* holder   = reinterpret_cast<std::unique_ptr<ResourcePackStack>*>(
+            std::addressof(static_cast<ResourcePackLoader&>(mgr).mUnkf914db)
+        );
+        if (composed && *holder && mgr.mGlobalStack.get() && mgr.mLevelStack.get()) {
+            int const r = mgr.composeFullStack(*composed, *mgr.mGlobalStack, *mgr.mLevelStack);
+            ui::log::info("pack menu: composeFullStack returned {}, {} pack(s)", r, composed->mStack->size());
+            if (!composed->mStack->empty()) {
+                std::unique_lock lock(*mgr.mFullStackAccess);
+                (*holder)->mStack->swap(*composed->mStack);
+                swapped = true;
+            }
+        }
+    } catch (...) {
+        ui::log::error("pack menu: composing the served stack threw");
     }
-    if (!way) {
-        mgr.mGameplayResourcesLoaded = false;
-        mgr.mInitializing            = false;
-        mgr.mPendingRestack          = true;
-        mgr._composeFullStack();
-        mgr.mGameplayResourcesLoaded = loaded;
-        mgr.mInitializing            = initializing;
-        if (changed("4 compose, gameplay off, pending")) way = 4;
-    }
-    if (gLog) gLog->info("pack menu: served stack {}", way ? std::format("changed by way {}", way) : std::string("did not change"));
+    logStacks(mgr, "after");
+    bool const changed = probe(mgr, "after") != served;
+    ui::log::info("pack menu: served stack {}{}", swapped ? "replaced" : "NOT replaced", changed ? "" : " (its files look the same)");
     try { // keep it for the next start, as the settings screen would
         std::ofstream out(gStackFile, std::ios::binary | std::ios::trunc);
         out << json;
@@ -282,6 +312,80 @@ bool apply(IMinecraftGame& game) {
     }
     requestHotReload();
     return true;
+}
+
+// The global packs for the pack screen's second tab (main thread: reads the repository).
+void collectGlobalPacks() {
+    std::vector<ui::packscreen::GlobalPack> out;
+    auto client = ll::service::getClientInstance();
+    if (!client || !loadPacks(client->getMinecraftGame())) {
+        ui::packscreen::setGlobalPacks({});
+        return;
+    }
+    logStacks(client->getMinecraftGame().getResourcePackManager(), "window opened");
+    auto add = [&](Entry const& e, bool on) {
+        ui::packscreen::GlobalPack g;
+        g.id   = e.id;
+        g.name = e.name;
+        g.on   = on;
+        if (e.pack) {
+            if (auto const* m = manifestOf(*e.pack)) {
+                std::string const d = *m->mDescription;
+                if (!d.starts_with("pack.")) g.description = d;
+            }
+            try {
+                std::string png;
+                if (e.pack->getResource(Core::PathView{std::string("pack_icon.png")}, png, 0)) g.iconPng = std::move(png);
+            } catch (...) {}
+            try {
+                e.pack->forEachIn(Core::Path{std::string("assets/minecraft")}, [&](Core::Path const&) { g.java = true; }, 0, false);
+            } catch (...) {}
+        }
+        out.push_back(std::move(g));
+    };
+    for (auto const& e : gActive) add(e, true);
+    for (auto const& e : gInactive) add(e, false);
+    gAllEntries.clear();
+    for (auto const& e : gActive) gAllEntries.push_back(e);
+    for (auto const& e : gInactive) gAllEntries.push_back(e);
+    ui::packscreen::setGlobalPacks(std::move(out));
+}
+
+// Done in the pack screen changed the global packs: set the stack (and reload).
+void applyGlobalOrder(std::vector<std::string> const& ids) {
+    auto client = ll::service::getClientInstance();
+    if (!client) return;
+    gActive.clear();
+    gInactive.clear();
+    for (auto const& id : ids)
+        for (auto const& e : gAllEntries)
+            if (e.id == id) gActive.push_back(e);
+    for (auto const& e : gAllEntries)
+        if (std::find(ids.begin(), ids.end(), e.id) == ids.end()) gInactive.push_back(e);
+    if (gLog) gLog->info("pack screen: setting the global stack ({} pack(s))", gActive.size());
+    ui::log::info("pack menu: setting the global stack ({} pack(s))", gActive.size());
+    apply(client->getMinecraftGame());
+}
+
+// Opens the pack screen (main thread); false when it cannot draw.
+bool openScreen() {
+    try {
+        collectGlobalPacks();
+    } catch (...) {
+        if (gLog) gLog->warn("pack screen: could not list the global packs");
+    }
+    try { // the game's language, from its options (game_language:zh_TW)
+        std::ifstream in(gStackFile.parent_path() / "options.txt");
+        std::string   line, lang = "en_US";
+        while (std::getline(in, line))
+            if (line.starts_with("game_language:")) {
+                lang = line.substr(14);
+                while (!lang.empty() && (lang.back() == '\r' || lang.back() == ' ')) lang.pop_back();
+                break;
+            }
+        ui::packscreen::setLanguage(lang);
+    } catch (...) {}
+    return ui::packscreen::open();
 }
 
 // ---------------------------------------------------------------------------
@@ -337,59 +441,91 @@ void show(std::string const& json, std::function<void(Json::Value const*)> onAns
     handler->handle(*reinterpret_cast<NetworkIdentifier const*>(gSource), packet);
 }
 
-// One window: a switch per pack and, with more than one pack, an order slider
-// (1 = top). Ties keep newly switched-on packs above the ones already on, as Java
-// puts a newly enabled pack on top.
+// One window: a switch per pack and, with more than one pack in its part, an order slider
+// (1 = top). Ties keep newly switched-on packs above the ones already on, as Java puts a
+// newly enabled pack on top. First the Java packs of Tessera's own folder, then (with
+// data/pack_menu.txt) the game's global resource packs.
 struct Row {
     Entry entry;
     bool  wasOn;
-    int   shownAt; // its place in the window
+    int   shownAt; // its place in its part
+    bool  folder;  // a Java pack of Tessera's folder
 };
-std::vector<Row> gRows;
+std::vector<Row>                gRows;
+std::vector<folderpacks::Entry> gFolderBefore; // the folder's list when the menu opened
+
+struct Pick {
+    Entry entry;
+    int   order;
+    bool  wasOn;
+    int   shownAt;
+};
+// The chosen order of one part: by slider; ties put newly switched-on packs first.
+void orderPicks(std::vector<Pick>& on) {
+    std::stable_sort(on.begin(), on.end(), [](Pick const& a, Pick const& b) {
+        if (a.order != b.order) return a.order < b.order;
+        if (a.wasOn != b.wasOn) return !a.wasOn;
+        return a.shownAt < b.shownAt;
+    });
+}
+
+std::string folderText() {
+    auto const u = folderpacks::folder().u8string();
+    return std::string(u.begin(), u.end());
+}
 
 void showMain() {
     gRows.clear();
-    for (auto const& e : gActive) gRows.push_back({e, true, int(gRows.size())});
-    for (auto const& e : gInactive) gRows.push_back({e, false, int(gRows.size())});
-    int const total = int(gRows.size());
+    gFolderBefore = folderpacks::all();
+    for (auto const& e : gFolderBefore) {
+        Entry entry;
+        entry.id = entry.name = e.name;
+        gRows.push_back({entry, e.on, int(gRows.size()), true});
+    }
+    int const folderCount = int(gRows.size());
+    if (gGlobalPacks) {
+        for (auto const& e : gActive) gRows.push_back({e, true, int(gRows.size()) - folderCount, false});
+        for (auto const& e : gInactive) gRows.push_back({e, false, int(gRows.size()) - folderCount, false});
+    }
+    int const globalCount = int(gRows.size()) - folderCount;
 
     std::string json = std::format(
         R"({{"type":"custom_form","title":"{}","content":[{{"type":"label","text":"{}"}})", escape("Tessera 材質包"),
         escape("打開開關就會啟用。「順序」1 是最優先，數字相同時，剛打開的排在前面。\n"
                "按「送出」套用並重新載入，關閉視窗則不變更。")
     );
+    json += std::format(
+        R"(,{{"type":"label","text":"{}"}})",
+        escape(std::format("§lJava 材質包§r：Java 材質包的 .zip 或資料夾直接放進 {}，排在全域資源之上。{}", folderText(),
+                           folderCount ? "" : "\n（資料夾裡還沒有材質包）"))
+    );
     for (size_t i = 0; i < gRows.size(); ++i) {
         auto const& r = gRows[i];
+        if (!r.folder && int(i) == folderCount)
+            json += std::format(R"(,{{"type":"label","text":"{}"}})", escape("§l全域資源§r（基岩版材質包）"));
+        int const count = r.folder ? folderCount : globalCount;
         json += std::format(
             R"(,{{"type":"toggle","text":"{}","default":{}}})", escape(std::format("§l{}§r", r.entry.name)),
             r.wasOn ? "true" : "false"
         );
-        if (total > 1)
+        if (count > 1)
             json += std::format(
-                R"(,{{"type":"slider","text":"{}","min":1,"max":{},"step":1,"default":{}}})", escape("順序"), total,
-                r.wasOn ? int(i) + 1 : 1
+                R"(,{{"type":"slider","text":"{}","min":1,"max":{},"step":1,"default":{}}})", escape("順序"), count,
+                r.wasOn ? r.shownAt + 1 : 1
             );
     }
     json += "]}";
 
-    show(json, [total](Json::Value const* answer) {
+    show(json, [folderCount, globalCount](Json::Value const* answer) {
         if (gLog) gLog->info("pack menu answer: {}", answer ? answer->toStyledString() : std::string("(closed)"));
         if (!answer) return; // closed: nothing changes
-        struct Pick {
-            Entry entry;
-            int   order;
-            bool  wasOn;
-            int   shownAt;
-        };
-        std::vector<Pick>  on;
-        std::vector<Entry> off;
         // The answer holds only nulls (labels), booleans (switches) and numbers
         // (sliders). Read them by kind, in order, so it does not matter whether the
-        // label is counted.
-        std::vector<bool>  switches;
-        std::vector<int>   numbers;
-        std::string const  text = answer->toStyledString();
-        std::regex const   token(R"(true|false|-?\d+(?:\.\d+)?)");
+        // labels are counted.
+        std::vector<bool> switches;
+        std::vector<int>  numbers;
+        std::string const text = answer->toStyledString();
+        std::regex const  token(R"(true|false|-?\d+(?:\.\d+)?)");
         for (auto it = std::sregex_iterator(text.begin(), text.end(), token); it != std::sregex_iterator(); ++it) {
             std::string const t = it->str();
             if (t == "true" || t == "false") switches.push_back(t == "true");
@@ -400,38 +536,54 @@ void showMain() {
             chat("Tessera: could not read the menu answer");
             return;
         }
+        std::vector<Pick>  folderOn, globalOn;
+        std::vector<Entry> folderOff, globalOff;
+        size_t             next = 0; // next slider value
         for (size_t i = 0; i < gRows.size(); ++i) {
-            bool const enabled = switches[i];
-            int const  order   = i < numbers.size() ? numbers[i] : int(i) + 1;
-            if (enabled) on.push_back({gRows[i].entry, order, gRows[i].wasOn, gRows[i].shownAt});
-            else off.push_back(gRows[i].entry);
+            auto const& r     = gRows[i];
+            int const   count = r.folder ? folderCount : globalCount;
+            int const   order = count > 1 && next < numbers.size() ? numbers[next++] : r.shownAt + 1;
+            if (switches[i]) (r.folder ? folderOn : globalOn).push_back({r.entry, order, r.wasOn, r.shownAt});
+            else (r.folder ? folderOff : globalOff).push_back(r.entry);
         }
-        std::stable_sort(on.begin(), on.end(), [](Pick const& a, Pick const& b) {
-            if (a.order != b.order) return a.order < b.order;
-            if (a.wasOn != b.wasOn) return !a.wasOn; // newly enabled first
-            return a.shownAt < b.shownAt;
-        });
-        gActive.clear();
-        for (auto& p : on) gActive.push_back(std::move(p.entry));
-        gInactive = std::move(off);
-        std::vector<std::string> order;
-        for (auto const& e : gActive) order.push_back(e.id);
-        if (order == gOriginalOrder) {
+        orderPicks(folderOn);
+        orderPicks(globalOn);
+
+        std::vector<folderpacks::Entry> folder;
+        for (auto const& p : folderOn) folder.push_back({p.entry.name, true});
+        for (auto const& e : folderOff) folder.push_back({e.name, false});
+        auto same = [](folderpacks::Entry const& a, folderpacks::Entry const& b) { return a.name == b.name && a.on == b.on; };
+        bool const folderChanged = !std::equal(folder.begin(), folder.end(), gFolderBefore.begin(), gFolderBefore.end(), same);
+        if (folderChanged && !folderpacks::save(folder)) chat("Tessera: could not save the Java pack list");
+
+        bool globalChanged = false;
+        if (gGlobalPacks) {
+            gActive.clear();
+            for (auto& p : globalOn) gActive.push_back(std::move(p.entry));
+            gInactive = std::move(globalOff);
+            std::vector<std::string> order;
+            for (auto const& e : gActive) order.push_back(e.id);
+            globalChanged = order != gOriginalOrder;
+        }
+        if (!folderChanged && !globalChanged) {
             chat("Tessera: no changes");
             return;
         }
-        if (auto client = ll::service::getClientInstance()) apply(client->getMinecraftGame());
+        if (globalChanged) {
+            if (auto client = ll::service::getClientInstance()) apply(client->getMinecraftGame()); // reloads too
+        } else requestHotReload();
     });
 }
 
 void open() {
     auto client = ll::service::getClientInstance();
     if (!client || !client->getLevel()) return;
-    if (!loadPacks(client->getMinecraftGame())) {
-        chat("Tessera: could not read the resource pack list");
-        return;
-    }
-    if (gLog) gLog->info("pack menu: {} active, {} inactive pack(s)", gActive.size(), gInactive.size());
+    gActive.clear();
+    gInactive.clear();
+    if (gGlobalPacks && !loadPacks(client->getMinecraftGame())) chat("Tessera: could not read the resource pack list");
+    if (gLog)
+        gLog->info("pack menu: {} Java folder pack(s), {} active and {} inactive global pack(s)", folderpacks::all().size(),
+                   gActive.size(), gInactive.size());
     showMain();
 }
 
@@ -525,6 +677,50 @@ void logStacks(char const* when) {
 }
 
 void frame() {
+    // The pack screen (Tessera's own window) is drawn over the game. Its overlay is set up the
+    // first time the window is opened, not before: nothing is hooked for players who never open
+    // it, and other overlays (ModMenuBE) have patched the same DXGI functions by then (a patch
+    // made before theirs can be skipped by theirs).
+    static bool buttonSet = false;
+    if (!buttonSet) buttonSet = true, ui::packscreen::setGlobalPacksButton(gGlobalPacks);
+    ui::modmenulink::poll();
+    if (std::vector<std::string> ids; ui::packscreen::takeGlobalOrder(ids)) {
+        try {
+            applyGlobalOrder(ids);
+        } catch (...) {
+            if (gLog) gLog->error("pack screen: setting the global stack threw");
+        }
+    }
+    if (ui::packscreen::takeOpenRequest()) {
+        auto client = ll::service::getClientInstance();
+        if (client && client->getLevel() && !openScreen()) open(); // the form when the window cannot draw
+    }
+    // Testing aid: data/open_pack_screen.txt opens the pack screen once in a world (and is removed).
+    if (static int n = 0; ++n % 60 == 0) {
+        auto const      trigger = game::folderpacks::folder().parent_path() / "data" / "open_pack_screen.txt";
+        std::error_code ec;
+        auto            client = ll::service::getClientInstance();
+        if (client && client->getLevel() && std::filesystem::exists(trigger, ec)) {
+            std::string action;
+            std::ifstream(trigger) >> action;
+            std::filesystem::remove(trigger, ec);
+            if (gLog) gLog->info("test trigger: {}", action.empty() ? "open" : action);
+            if (action == "close") ui::packscreen::close();
+            else if (action == "apply") ui::packscreen::testToggleAndApply();
+            else if (action == "global") ui::packscreen::testShowTab(1);
+            else if (action == "help") ui::packscreen::testShowTab(2);
+            else if (action.starts_with("gapply")) ui::packscreen::testToggleGlobalAndApply(action.size() > 7 ? action.substr(7) : std::string());
+            else if (action == "reload") requestHotReload();
+            else if (!openScreen()) open();
+        }
+    }
+    if (ui::packscreen::takeGlobalFormRequest()) {
+        try {
+            open();
+        } catch (...) {
+            if (gLog) gLog->error("pack menu: opening threw");
+        }
+    }
     if (gPending && --gPendingDelay <= 0) {
         auto form = std::move(gPending);
         gPending  = nullptr;
@@ -544,7 +740,9 @@ void frame() {
     wasDown            = down;
     if (pressed) {
         try {
-            open();
+            auto client = ll::service::getClientInstance();
+            if (ui::packscreen::isOpen()) ui::packscreen::close();
+            else if (client && client->getLevel() && !openScreen()) open(); // the form when the window cannot draw
         } catch (...) {
             if (gLog) gLog->error("pack menu: opening threw");
         }
@@ -552,9 +750,15 @@ void frame() {
 #endif
 }
 
-bool install(ll::io::Logger& logger) {
+bool install(ll::io::Logger& logger, bool globalPacks) {
     if (gInstalled) return true;
     gLog         = &logger;
+    gGlobalPacks = globalPacks;
+    ui::setLogger(&logger);
+    {
+        auto const p = (game::folderpacks::folder().parent_path() / "data" / "pack_screen.log").u8string();
+        ui::setTraceFile(std::string(p.begin(), p.end()));
+    }
     int failures = 0;
     failures += CaptureByCommands::hook() != 0;
     failures += CaptureByLevelEvent::hook() != 0;
@@ -568,6 +772,9 @@ bool install(ll::io::Logger& logger) {
 
 void uninstall() {
     if (!gInstalled) return;
+    ui::modmenulink::unregister();
+    ui::packscreen::close();
+    ui::overlay::uninstall();
     SendToServerHook::unhook();
     SendHook::unhook();
     CaptureByActorEvent::unhook();
