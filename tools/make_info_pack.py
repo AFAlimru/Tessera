@@ -893,6 +893,9 @@ def main():
     # dropped, books() already covers every enchantment and level.
     subprocess.run([sys.executable, '-I', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'make_showcase_pack.py')],
                    env=dict(os.environ, TESSERA_SHOWCASE_ROOT=ROOT), check=True)
+    # labPBR maps for the piston, dispenser and dropper (Vibrant Visuals, shader mods)
+    subprocess.run([sys.executable, '-I', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'make_pbr_maps.py')],
+                   check=True)
     with open(os.path.join(ROOT, 'manifest.json'), 'w', encoding='utf-8') as f:
         json.dump({'format_version': 2,
                    'header': {'name': 'Tessera Redstone Info + 3D',
