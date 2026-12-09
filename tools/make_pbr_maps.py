@@ -1,14 +1,21 @@
-"""Draw labPBR maps (x_n.png, x_s.png) for the example pack's redstone blocks.
+"""Draw labPBR maps (x_n.png, x_s.png) for the example pack's blocks.
 
     python -I tools/make_pbr_maps.py            (make_info_pack.py runs it too)
 
 Tessera turns these into Bedrock texture sets, so with Vibrant Visuals (or a shader mod) the
 piston's planks, iron studs and stone, and the dispenser's and dropper's carved faces, catch the
-light. Only the maps are written; the colour pictures stay the player's own vanilla ones.
+light.
 
-Each texture is described below by hand as two 16x16 grids: heights (0-9) and materials. The
-grids follow the layout of the vanilla pictures (where the plank seams, studs, stones and holes
-are) so the light lines up with them; no vanilla file is read or copied.
+Vanilla textures (piston, furnace, dispenser, dropper): only the maps are written; the colour
+pictures stay the player's own vanilla ones. Each is described below by hand as two 16x16 grids:
+heights (0-9) and materials. The grids follow the layout of the vanilla pictures (where the
+plank seams, studs, stones and holes are) so the light lines up with them; no vanilla file is
+read or copied.
+
+The pack's own pictures (3D crafting table, lantern, the redstone marks) are
+read and their maps worked out from their colours. The lantern's warm glass and the marks of
+powered blocks (repeater delay, dust power, arrows, triggered dispensers and droppers, piston
+and button dots, a locked hopper) glow.
 
 labPBR: _n  R,G normal (OpenGL, green up), B ambient occlusion, A height.
         _s  R smoothness, G F0 (230+ = metal), B porosity, A emission (255 = none).
@@ -266,6 +273,150 @@ def write(name, heights, mats):
     s.save(os.path.join(TEX, name + '_s.png'))
 
 
+# ---------------------------------------------------------------------------
+# The pack's own pictures (3D crafting table, lantern, the info marks): drawn by
+# make_showcase_pack.py and make_info_pack.py from a few known colours, so the maps are worked
+# out from those pictures here.
+
+def lum(p):
+    return (p[0] * 0.299 + p[1] * 0.587 + p[2] * 0.114) / 255.0
+
+
+def save_maps(path_base, h, mats, emit=None, flat=False):
+    """Write <path_base>_n.png / _s.png from per-pixel heights (0-1, None = see-through),
+    materials (MAT keys) and emission (0-254, 0 = none)."""
+    w, ht = len(h[0]), len(h)
+    def at(x, y, cx, cy):  # a see-through neighbour counts as level with the pixel itself
+        v = h[min(ht - 1, max(0, y))][min(w - 1, max(0, x))]
+        return h[cy][cx] if v is None else v
+    n = Image.new('RGBA', (w, ht))
+    s = Image.new('RGBA', (w, ht))
+    for y in range(ht):
+        for x in range(w):
+            if h[y][x] is None:
+                n.putpixel((x, y), (128, 128, 255, 255))
+                s.putpixel((x, y), (0, 0, 0, 255))
+                continue
+            if flat:
+                nx = ny = 0.0
+                ao = 1.0
+            else:
+                dx = (at(x + 1, y, x, y) - at(x - 1, y, x, y)) * 0.5 * STRENGTH
+                dup = (at(x, y - 1, x, y) - at(x, y + 1, x, y)) * 0.5 * STRENGTH
+                l = math.sqrt(dx * dx + dup * dup + 1.0)
+                nx, ny = -dx / l, -dup / l
+                around = sum(at(x + i, y + j, x, y) for i in (-1, 0, 1) for j in (-1, 0, 1)) / 9.0
+                ao = max(0.55, min(1.0, 1.0 - (around - h[y][x]) * 1.2))
+            n.putpixel((x, y), (round((nx * 0.5 + 0.5) * 255), round((ny * 0.5 + 0.5) * 255),
+                                round(ao * 255), round(h[y][x] * 254) + 1))
+            sm, f0, por = MAT[mats[y][x]]
+            e = emit[y][x] if emit else 0
+            s.putpixel((x, y), (sm, f0, por, min(254, e) if e else 255))
+    n.save(path_base + '_n.png')
+    s.save(path_base + '_s.png')
+
+
+def from_picture(rel, classify, flat=False):
+    """Maps for textures/block/<rel>.png; classify(x, y, rgba, picture) -> (height, material,
+    emission) or None for a see-through pixel."""
+    pic = Image.open(os.path.join(TEX, rel + '.png')).convert('RGBA')
+    _light.clear()  # per-picture values kept by id(), which a later picture may reuse
+    w, ht = pic.size
+    h, mats, emit = [], [], []
+    for y in range(ht):
+        hr, mr, er = [], [], []
+        for x in range(w):
+            r = classify(x, y, pic.getpixel((x, y)), pic)
+            hr.append(None if r is None else r[0])
+            mr.append('m' if r is None else r[1])
+            er.append(0 if r is None else r[2])
+        h.append(hr); mats.append(mr); emit.append(er)
+    save_maps(os.path.join(TEX, rel), h, mats, emit, flat)
+
+
+MAT.update({
+    'o': (75, 10, 40),    # oak / dark-oak plank (crafting table)
+    'k': (170, 45, 0),    # iron plate, lantern cage: glossy, not a metal (see 'i')
+    'e': (190, 10, 0),    # lantern's warm glass: shiny, and it glows
+    'l': (150, 12, 0),    # info marks: painted, a little glossy
+})
+
+
+def wood(x, y, p, pic):
+    """Planks: the darker lines (seams, border, the work grid) sit lower; grain barely shows."""
+    if p[3] == 0:
+        return None
+    base = plank_light(pic)
+    k = lum(p) / base if base else 1.0
+    if k < 0.62:  # seam, border, carved grid (the planks themselves stay above 0.66)
+        return (0.25, 'g', 0)
+    return (0.7 + (k - 1.0) * 0.25, 'o', 0)
+
+
+_light = {}
+
+
+def plank_light(pic):
+    """The lightest plank colour: the brightest colour that fills at least 8 pixels."""
+    key = id(pic)
+    if key not in _light:
+        counts = {}
+        for c in pic.getdata():
+            counts[c] = counts.get(c, 0) + 1
+        _light[key] = max(lum(c) for c, k in counts.items() if k >= 8 and c[3])
+    return _light[key]
+
+
+def iron_plate(x, y, p, pic):
+    return (0.6 + (lum(p) - 0.7) * 0.8, 'k', 0)
+
+
+def lantern(x, y, p, pic):
+    if p[3] == 0:
+        return None
+    r, g, b = p[:3]
+    if r > 230 and g > 150:  # warm glass: glows, the lighter panes most
+        return (0.5, 'e', 200 + int((g - 182) * 54 / (236 - 182)))
+    return (0.85 if lum(p) > 0.35 else 0.75, 'k', 0)  # cage; its highlight a little higher
+
+
+def lit_mark(x, y, p, pic):
+    """Powered marks (repeater delay, arrows, the dispenser's and dropper's triggered strips,
+    piston and button dots, a locked hopper's cross): the lit red / orange glows."""
+    if p[3] == 0:
+        return None
+    r, g, b = p[:3]
+    return (0.5, 'l', 254 if (r >= 230 and b <= 80) else 0)
+
+
+def dust_number(power):
+    def f(x, y, p, pic):
+        if p[3] == 0:
+            return None
+        return (0.5, 'l', 70 + power * 12 if lum(p) > 0.9 else 0)  # the white digits, by power
+    return f
+
+
+def showcase_and_marks():
+    sc = 'tessera_showcase/'
+    from_picture(sc + 'crafting_table_top', wood)
+    from_picture(sc + 'crafting_table_side', wood)
+    from_picture(sc + 'crafting_table_leg', wood)
+    from_picture(sc + 'crafting_table_iron', iron_plate)
+    from_picture(sc + 'lantern', lantern)
+    # No maps for the seamless glass: with Vibrant Visuals a see-through picture that has a
+    # texture set is drawn solid and glowing (seen 2026-12-09, whatever the smoothness).
+    ti = 'tessera_info/'
+    marks = [ti + f'repeater/delay_{d}_on' for d in range(1, 5)] + [
+        ti + 'arrows/on', ti + 'dispenser/triggered', ti + 'dropper/triggered',
+        ti + 'piston/extended_dot', ti + 'button/pressed', ti + 'hopper/disabled']
+    for m in marks:
+        from_picture(m, lit_mark, flat=True)
+    for p in range(1, 16):
+        from_picture(ti + f'redstone_wire/power_{p}', dust_number(p), flat=True)
+    return len(marks) + 15
+
+
 def main():
     os.makedirs(TEX, exist_ok=True)
     top = grid(PISTON_TOP_MAT)
@@ -278,8 +429,10 @@ def main():
                                   ('dropper_front', DROPPER_FRONT_H, (3, 13, 2, 13), 2)):
         hs = grid(text)
         write(name, hs, stone(hs, face, gap))
+    marks = showcase_and_marks()
     print('pbr maps: piston_top, piston_side, piston_bottom, furnace_top, furnace_side, '
-          'dispenser_front, dropper_front')
+          'dispenser_front, dropper_front; crafting table, lantern; '
+          f'{marks} powered marks')
 
 
 if __name__ == '__main__':
