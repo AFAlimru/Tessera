@@ -589,17 +589,25 @@ std::optional<java::Image> ctmWall(ctm::Rule const& rule, java::Assets const& pa
     for (int y = 0; y < kWallH; ++y)
         for (int x = 0; x < kWallW; ++x) {
             if (!solid(x, y)) continue;
+            uint8_t nb = 0;
+            if (solid(x - 1, y)) nb |= ctm::Left;
+            if (solid(x + 1, y)) nb |= ctm::Right;
+            if (solid(x, y - 1)) nb |= ctm::Up;
+            if (solid(x, y + 1)) nb |= ctm::Down;
+            if (solid(x - 1, y - 1)) nb |= ctm::UpLeft;
+            if (solid(x + 1, y - 1)) nb |= ctm::UpRight;
+            if (solid(x - 1, y + 1)) nb |= ctm::DownLeft;
+            if (solid(x + 1, y + 1)) nb |= ctm::DownRight;
+            auto one = [&](int tile) {
+                if (auto const* t = tileAt(tile)) blit(*t, x, y, {0, 0, 1, 1}), drew = true;
+            };
             switch (rule.method) {
+            case ctm::Method::Ctm: one(ctm::ctmTile(nb)); break;
+            case ctm::Method::Horizontal: one(ctm::horizontalTile(nb)); break;
+            case ctm::Method::Vertical: one(ctm::verticalTile(nb)); break;
+            case ctm::Method::HorizontalVertical: one(ctm::horizontalVerticalTile(nb)); break;
+            case ctm::Method::VerticalHorizontal: one(ctm::verticalHorizontalTile(nb)); break;
             case ctm::Method::Compact: {
-                uint8_t nb = 0;
-                if (solid(x - 1, y)) nb |= ctm::Left;
-                if (solid(x + 1, y)) nb |= ctm::Right;
-                if (solid(x, y - 1)) nb |= ctm::Up;
-                if (solid(x, y + 1)) nb |= ctm::Down;
-                if (solid(x - 1, y - 1)) nb |= ctm::UpLeft;
-                if (solid(x + 1, y - 1)) nb |= ctm::UpRight;
-                if (solid(x - 1, y + 1)) nb |= ctm::DownLeft;
-                if (solid(x + 1, y + 1)) nb |= ctm::DownRight;
                 auto const q = ctm::compactQuarters(nb);
                 for (size_t i = 0; i < 4; ++i)
                     if (auto const* t = tileAt(q[i])) blit(*t, x, y, ctm::kQuarters[i]), drew = true;
@@ -879,9 +887,6 @@ int cmdCheck(Args const& args) {
     size_t ctmFiles = 0, ctmOk = 0;
     {
         Section s{T("連接材質（OptiFine CTM）", "连接纹理（OptiFine CTM）", "Connected textures (OptiFine CTM)"), "", "ok", {}};
-        static std::set<ctm::Method> const supported = {ctm::Method::Compact, ctm::Method::Fixed, ctm::Method::Random, ctm::Method::Repeat,
-                                                        ctm::Method::Top, ctm::Method::Overlay, ctm::Method::OverlayFixed,
-                                                        ctm::Method::OverlayRandom, ctm::Method::OverlayRepeat};
         for (auto const& p : A.list("assets/minecraft/optifine/ctm/"))
             if (p.ends_with(".properties")) {
                 ++ctmFiles;
@@ -894,15 +899,6 @@ int cmdCheck(Args const& args) {
                     continue;
                 }
                 bool ok = true;
-                if (!supported.contains(rule->method)) {
-                    s.items.push_back({short_, F(T("方法 {} 還沒支援（這個檔案不會生效）", "方法 {} 还没支持（这个文件不会生效）",
-                                                   "method {} is not supported yet (this file has no effect)"),
-                                                 ctm::methodName(rule->method))});
-                    ok = false;
-                }
-                if (!rule->biomes.empty())
-                    s.items.push_back({short_, T("biomes 條件還沒支援（會忽略，所有生態域都套用）", "biomes 条件还没支持（会忽略，所有生物群系都套用）",
-                                                 "biomes is not supported yet (ignored: applies in every biome)")});
                 for (auto const& w : rule->warnings) s.items.push_back({short_, w});
                 size_t      missing = 0;
                 std::string first;

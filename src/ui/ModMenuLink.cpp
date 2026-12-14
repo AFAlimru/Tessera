@@ -40,6 +40,8 @@ void poll() {
     log::info("ModMenuBE: Tessera's \"Config\" button opens the pack screen");
 }
 
+bool openMenu() { return gApi && gApi->openMenu(nullptr, 0); }
+
 void unregister() {
     if (gApi) gApi->unregister(kMod);
     gApi = nullptr;

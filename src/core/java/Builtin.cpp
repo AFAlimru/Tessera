@@ -149,6 +149,10 @@ std::vector<std::string> bedrockTextureNames(std::string const& javaTexture) {
         {"potion", "potion_bottle_empty"},
         {"splash_potion", "potion_bottle_splash"},
         {"lingering_potion", "potion_bottle_lingering_empty"},
+        {"enchanted_book", "book_enchanted"},
+        {"book", "book_normal"},
+        {"writable_book", "book_writable"},
+        {"written_book", "book_written"},
     };
     std::string base = javaTexture;
     if (auto slash = base.rfind('/'); slash != std::string::npos) base = base.substr(slash + 1);

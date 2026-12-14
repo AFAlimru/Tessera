@@ -18,7 +18,7 @@ Contents: [What it can do](#what-it-can-do) · [How it works](#how-it-works) · 
   - door halves (`open` / `hinge` on both halves), leaves `distance` (decay display);
   - an estimated `powered` / `power` for any block, and `signal` for targets and sculk sensors;
   - a hopper minecart locked by a powered activator rail shows its hopper as locked (`enabled=false`).
-- **Connected textures** (OptiFine CTM format, `optifine/ctm/**.properties`): `ctm_compact`, `fixed`, `random`, `repeat`, `top`, `overlay`, `overlay_fixed`, `overlay_random`, `overlay_repeat`, with `matchTiles` / `matchBlocks`, `connect`, `faces`, `heights`, `innerSeams`, `tintIndex` / `tintBlock`. They also apply to the faces of 3D models (seamless glass panes).
+- **Connected textures** (OptiFine CTM format, `optifine/ctm/**.properties`): `ctm` (47 tiles), `ctm_compact`, `horizontal`, `vertical`, `horizontal+vertical`, `vertical+horizontal`, `fixed`, `random`, `repeat`, `top`, `overlay`, `overlay_ctm`, `overlay_fixed`, `overlay_random`, `overlay_repeat`, with `matchTiles` / `matchBlocks`, `connect`, `faces`, `heights`, `biomes`, `innerSeams`, `tintIndex` / `tintBlock`. They also apply to the faces of 3D models (seamless glass panes).
 - **Fluids.** Java water and lava textures replace Bedrock's. A flow texture whose `.mcmeta` has `"tessera": {"flow_sides": "middle"}` shows the same middle part on the sides as on the top (for arrows and marks centred on every face).
 
 ### Items
@@ -26,6 +26,11 @@ Contents: [What it can do](#what-it-can-do) · [How it works](#how-it-works) · 
 - **OptiFine CIT** (`optifine/cit/**.properties`, `type=item`): `items`, `damage`, `stackSize`, `enchantmentIDs` / `enchantmentLevels`, `nbt.display.Name` (exact, pattern, regex), potions.
 - Icons work everywhere: hotbar, inventory, containers, the stack on the mouse cursor.
 - **3D held items.** An item model with `elements` is held, dropped and framed as a real 3D model.
+
+### Fonts
+- **Java fonts** (`assets/minecraft/font/default.json` with `bitmap` providers and `reference`s, or just `textures/font/ascii.png`, `accented.png`, `nonlatin_european.png` with the game's own definition): the pack's glyphs replace Bedrock's pixel font in chat, signs, menus and everywhere else it is used.
+- So far only the characters of Bedrock's pixel font (`font/default8`: Latin letters, digits and signs) change. Icons on private-use characters and other scripts are not drawn yet.
+- Text that needs Bedrock's other fonts (Chinese, Japanese, Korean...) keeps them. `ttf`, `space` and `unihex` providers are not read.
 
 ### Shaders and PBR
 - **labPBR maps** (`x_n.png`, `x_s.png`) of every texture Tessera draws are served as Bedrock texture sets, so Vibrant Visuals and shader mods (e.g. Arke) see normals, roughness, metalness and emission.
@@ -46,7 +51,7 @@ Contents: [What it can do](#what-it-can-do) · [How it works](#how-it-works) · 
 2. **Baking.** For every block a pack touches, every Java block state is matched to the Bedrock block and states it corresponds to (Chunker's Java-to-Bedrock table). Each state's models are "baked":
    - a plain cube becomes six face pictures;
    - anything else becomes a list of quads with their own pictures.
-   The pictures are added to the game's terrain atlas. The result is cached in `mods/Tessera/data/java_bake.cache` and reused until a file it read changes.
+   The pictures are added to the game's terrain atlas. The result is kept block by block in `mods/Tessera/data/bake/`, each block with the files it read: a reload re-bakes only the blocks whose files changed, and a pack combination used before comes back without baking. The store keeps up to 256 MB (`"bakeCacheMB"` in `data/settings.json` changes that), dropping the combinations used longest ago. The bake runs on up to 6 threads, fewer on a machine with little memory (`"bakeThreads"` sets the number; 1 uses the least memory). Files whose size and time have not changed are not read again to check the store; `"bakeFullCheck": true` reads them all.
 3. **Drawing.** When the game builds a chunk, Tessera hooks the block tessellator. For each block it finds the rule for its current state (and computed states), then either moves the face UVs to the baked pictures or folds the block's own quads away and draws the baked quads, lit like the block's own faces. Connected textures are decided at the same moment from the neighbours.
 4. **Computed states.** Values the client cannot read while drawing (block entities, leaves distance) are read on the main thread into a snapshot. When a value changes, its chunk is rebuilt.
 5. **Items.** Item icons are swapped where the game asks for an item's icon. Held 3D items replace the mesh the game builds from the icon.
@@ -161,7 +166,6 @@ Keys must have a namespace; `tessera:` and `minecraft:` are reserved. All calls 
 
 - Fences, walls, iron bars and chorus plants keep Bedrock's mesh. Their shape depends on neighbours in ways Tessera does not compute yet; connected textures still apply.
 - Animated textures show their first frame (water and lava use Bedrock's animation).
-- Entities, GUI, particles, sky, fonts, sounds and CEM are Java files Tessera does not read; use the Bedrock side of the pack for those.
-- CTM methods `ctm` (47 tiles), `horizontal`, `vertical` and their combinations, `overlay_ctm`, and `biomes` are not supported yet.
+- Entities, GUI, particles, sky, sounds and CEM are Java files Tessera does not read; use the Bedrock side of the pack for those.
 - Thrown potions are drawn by the game as flat sprites.
 - Windows only for now; Android later.

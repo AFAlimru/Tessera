@@ -8,12 +8,16 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstring>
+#include <exception>
 #include <format>
+#include <mutex>
 #include <set>
 #include <stdexcept>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 
 namespace tessera::java {
@@ -505,11 +509,90 @@ std::map<std::string, std::map<std::string, std::string>> const kAgree = {
     {"lever", {{"powered", "open_bit"}}},
 };
 
+// Assets that tell the baker each file it reads (incremental baking).
+class TrackedAssets final : public Assets {
+public:
+    using Note = std::function<void(char, std::string const&)>;
+    TrackedAssets(Assets const* inner, bool vanilla, Note note) : mInner(inner), mVanilla(vanilla), mNote(std::move(note)) {}
+    std::optional<std::string> read(std::string const& path) const override {
+        mNote(mVanilla ? 'v' : 'r', mVanilla ? std::string() : path);
+        return mInner->read(path);
+    }
+    std::vector<std::string> readAll(std::string const& path) const override {
+        mNote(mVanilla ? 'v' : 'a', mVanilla ? std::string() : path);
+        return mInner->readAll(path);
+    }
+    std::vector<std::string> list(std::string const& prefix) const override {
+        mNote(mVanilla ? 'v' : 'l', mVanilla ? std::string() : prefix);
+        return mInner->list(prefix);
+    }
+
+private:
+    Assets const* mInner;
+    bool          mVanilla;
+    Note          mNote;
+};
+
 class Baker {
 public:
-    explicit Baker(BakeOptions const& o) : mOpt(o) {}
+    explicit Baker(BakeOptions const& o) : mOpt(o) {
+        if (!mOpt.trackUnits) return;
+        auto note = [this](char kind, std::string const& key) { this->note(kind, key); };
+        mTrackedPack = std::make_unique<TrackedAssets>(mOpt.pack, false, note);
+        mOpt.pack    = mTrackedPack.get();
+        if (mOpt.vanilla) {
+            mTrackedVanilla = std::make_unique<TrackedAssets>(mOpt.vanilla, true, note);
+            mOpt.vanilla    = mTrackedVanilla.get();
+        }
+        if (mOpt.packBedrockTexture)
+            mOpt.packBedrockTexture = [this, f = mOpt.packBedrockTexture](std::string const& n) {
+                this->note('u', n);
+                return f(n);
+            };
+        if (mOpt.fallbackTexture)
+            mOpt.fallbackTexture = [this, f = mOpt.fallbackTexture](std::string const& n) {
+                this->note('t', n);
+                return f(n);
+            };
+    }
+    Baker(Baker const&)            = delete;
+    Baker& operator=(Baker const&) = delete;
 
     BakeResult run();
+
+    // The pieces of run(), for baking on several threads (bake()): blocks are baked by several
+    // Bakers, their results absorbed into one, which bakes the block items last.
+    struct UnitRules {
+        std::string rules; // the unit's rules as JSON array elements, comma separated
+        size_t      n = 0;
+        // (image, texture) as the unit added them to textureSources, when keepSourceOrder() is on:
+        // put back in unit order, the lists come out as one Baker taking the units in turn makes them.
+        std::vector<std::pair<std::string, std::string>> sources;
+        std::vector<std::string>                         problems; // likewise, the unit's (kept out of mResult meanwhile)
+    };
+    void keepSourceOrder() { mTouches = true; }
+    static constexpr char kSharedProblem = '\x01'; // marks a problem of a shared entry (SharedMemo)
+    // A stored problem, as one Baker reports it: a shared entry's once.
+    void reportProblem(std::string const& p) {
+        if (!p.empty() && p[0] == kSharedProblem) {
+            if (mSharedProblems.insert(p).second) mResult.problems.push_back(p.substr(1));
+        } else {
+            mResult.problems.push_back(p);
+        }
+    }
+    std::set<std::string> mSharedProblems;
+    void orderSources(std::vector<UnitRules>& parts);
+    std::vector<std::string> blockList();
+    UnitRules                blockUnit(std::string const& block);
+    std::vector<std::pair<std::string, bool>> itemList();
+    std::string                               itemContext(std::string const& path) const;
+    UnitRules                                 itemUnit(std::string const& path, bool vanilla, std::string const& context);
+    void                                      setShaped(std::set<std::string> const& shaped) { mShapedBlocks = shaped; }
+    std::set<std::string> const&              shaped() const { return mShapedBlocks; }
+    void                     absorb(Baker& other);
+    BakeResult               finish(std::vector<UnitRules> const& parts);
+    template <class F>
+    UnitRules unit(std::string const& name, std::string const& context, F&& bakeIt);
 
     static std::optional<std::string> skipReason(std::string const& block) {
         if (kSkipBlocks.contains(block)) return "drawn by the game itself (fire, fluids, moving pistons)";
@@ -519,12 +602,17 @@ public:
         return std::nullopt;
     }
 
+    // Does the pack have this model or texture? A unit asking depends on that answer only
+    // (input 'e'), not on the whole listing: another pack's files coming or going leave it be.
     bool packHas(std::string const& path) {
         if (!mPackFiles) {
+            size_t const from = mark();
             mPackFiles.emplace();
             for (char const* dir : {"assets/minecraft/models/", "assets/minecraft/textures/"})
                 for (auto const& p : mOpt.pack->list(dir)) mPackFiles->insert(p);
+            mLog.resize(from); // (the listings themselves are not what the unit depends on)
         }
+        if (mOpt.trackUnits) note('e', path);
         return mPackFiles->contains(path);
     }
 
@@ -746,9 +834,11 @@ public:
         M4 const toIcon{16, 0, 0, 8, 0, 0, 16, 0.5, 0, -16, 0, 8, 0, 0, 0, 1};
         M4 const fromIcon{1.0 / 16, 0, 0, -0.5, 0, 0, -1.0 / 16, 0.5, 0, 1.0 / 16, 0, -0.5 / 16, 0, 0, 0, 1};
         M4 const centre = translate(-0.5, -0.5, -0.5);
-        // item/generated's third and first person views; Bedrock holds a flat item in first person
-        // as Java does but upright (without item/generated's 25 degree roll).
-        std::array<double, 9> const genThird{0, 0, 0, 0, 3, 1, 0.55, 0.55, 0.55}, genFirst{0, -90, 0, 1.13, 3.2, 1.13, 0.68, 0.68, 0.68};
+        // Where a flat item is held, as a Java display: third person as item/generated's view; first
+        // person as Bedrock 1.26 holds it, measured against Java's hand (both draw the hand with a
+        // 70 degree field of view and the same near plane), which rolls it as Java does but turns it
+        // less and holds it smaller.
+        std::array<double, 9> const genThird{0, 0, 0, 0, 3, 1, 0.55, 0.55, 0.55}, genFirst{0, -85, 25, -1.02, 3.96, 2.76, 0.6, 0.6, 0.6};
         // Held, dropped and framed, Java places a model by its display relative to a flat item's:
         // the mesh is the model where third person puts it, seen as the flat icon.
         M4 const place3 = mm(toIcon, mm(inverse(genThird), mm(display(own("thirdperson_righthand")), centre)));
@@ -756,8 +846,28 @@ public:
         // first person's, in the icon's pixels.
         M4 const fix1 = mm(toIcon, mm(inverse(genFirst), mm(display(own("firstperson_righthand")),
                                                               mm(inverse(own("thirdperson_righthand")), mm(display(genThird), fromIcon)))));
+        // Dropped, likewise from third person's place to the ground's (item/generated's ground view).
+        std::array<double, 9> const genGround{0, 0, 0, 0, 2, 0, 0.5, 0.5, 0.5};
+        M4 const fixG = mm(toIcon, mm(inverse(genGround), mm(display(own("ground")),
+                                                              mm(inverse(own("thirdperson_righthand")), mm(display(genThird), fromIcon)))));
+        // Framed, from there to the frame's (item/generated's fixed view).
+        std::array<double, 9> const genFixed{0, 180, 0, 0, 0, 0, 1, 1, 1};
+        M4 const fixF = mm(toIcon, mm(inverse(genFixed), mm(display(own("fixed")),
+                                                             mm(inverse(own("thirdperson_righthand")), mm(display(genThird), fromIcon)))));
+        // Tools (hand-equipped items) are held as item/handheld's view: in third person turned
+        // and larger than a flat item; in first person as a flat item.
+        std::array<double, 9> const toolThird{0, -90, 55, 0, 4, 0.5, 0.85, 0.85, 0.85}, toolFirst = genFirst;
+        M4 const fixT3 = mm(toIcon, mm(inverse(toolThird), mm(display(genThird), fromIcon)));
+        M4 const fixT1 = mm(toIcon, mm(inverse(toolFirst), mm(display(own("firstperson_righthand")),
+                                                               mm(inverse(own("thirdperson_righthand")), mm(display(genThird), fromIcon)))));
         for (size_t c = 0; c < 4; ++c)
-            for (size_t row = 0; row < 4; ++row) mesh.firstPerson[c * 4 + row] = float(fix1[row * 4 + c]);
+            for (size_t row = 0; row < 4; ++row) {
+                mesh.firstPerson[c * 4 + row] = float(fix1[row * 4 + c]);
+                mesh.ground[c * 4 + row]      = float(fixG[row * 4 + c]);
+                mesh.framed[c * 4 + row]      = float(fixF[row * 4 + c]);
+                mesh.toolThird[c * 4 + row]   = float(fixT3[row * 4 + c]);
+                mesh.toolFirst[c * 4 + row]   = float(fixT1[row * 4 + c]);
+            }
         auto place = [&](V const& p) {
             V const q{p[0] / 16, p[1] / 16, p[2] / 16};
             return V{place3[0] * q[0] + place3[1] * q[1] + place3[2] * q[2] + place3[3], place3[4] * q[0] + place3[5] * q[1] + place3[6] * q[2] + place3[7],
@@ -1006,8 +1116,52 @@ public:
     struct Maps {
         Image n, s;
     };
+
+    // What the Bakers of one bake on several threads (bake()) read and decode once for all:
+    // textures, models and shader maps. An entry never changes once made; it keeps the inputs
+    // it read, which count for every unit that uses it.
+    struct SharedMemo {
+        template <class V>
+        struct Entry {
+            std::once_flag           once;
+            V                        value{};
+            std::vector<BakeInput>   deps;
+            std::vector<std::string> problems; // found making it (a model's missing parent)
+        };
+        template <class K, class V>
+        struct Table {
+            std::mutex                                  mutex;
+            std::map<K, std::unique_ptr<Entry<V>>>      entries;
+            Entry<V>& operator[](K const& key) {
+                std::lock_guard lock(mutex);
+                auto&           e = entries[key];
+                if (!e) e = std::make_unique<Entry<V>>();
+                return *e;
+            }
+        };
+        Table<std::string, std::optional<Image>>                 textures;
+        Table<std::string, std::shared_ptr<Model>>               models;
+        Table<std::string, std::optional<Maps>>                  pbr;
+        Table<std::pair<Image const*, int>, std::optional<Image>> masked;
+    };
+    void share(SharedMemo* shared) { mShared = shared; }
+
     Maps const* pbrMaps(std::string const& texName, Image const& colour) {
-        if (auto it = mPbr.find(texName); it != mPbr.end()) return it->second ? &*it->second : nullptr;
+        if (mShared) {
+            auto const& v = shared(mShared->pbr[texName], [&] { return readPbr(texName, colour); });
+            return v ? &*v : nullptr;
+        }
+        if (auto it = mPbr.find(texName); it != mPbr.end()) {
+            if (auto d = mPbrDeps.find(texName); d != mPbrDeps.end()) replay(d->second);
+            return it->second ? &*it->second : nullptr;
+        }
+        size_t const from = mark();
+        auto&        slot = mPbr[texName] = readPbr(texName, colour);
+        if (mOpt.trackUnits) mPbrDeps[texName] = since(from);
+        return slot ? &*slot : nullptr;
+    }
+
+    std::optional<Maps> readPbr(std::string const& texName, Image const& colour) {
         auto load = [&](char const* suffix) -> std::optional<Image> {
             auto data = mOpt.pack->read("assets/minecraft/textures/" + texName + suffix + ".png");
             if (!data) return std::nullopt;
@@ -1026,15 +1180,13 @@ public:
             return out;
         };
         auto n = load("_n"), s = load("_s");
-        auto& slot = mPbr[texName];
-        if (!n && !s) return nullptr;
+        if (!n && !s) return std::nullopt;
         Maps m;
         m.n = n ? std::move(*n) : blank(colour.width, colour.height);
         m.s = s ? std::move(*s) : blank(colour.width, colour.height);
         if (!n) std::fill(m.n.pixels.begin(), m.n.pixels.end(), 0xFFFF8080u); // flat, no AO
         if (!s) std::fill(m.s.pixels.begin(), m.s.pixels.end(), 0xFF000000u); // rough, no emission
-        slot = std::move(m);
-        return &*slot;
+        return m;
     }
 
     // One channel set of the maps laid out like the colour image: each layer's map, masked by
@@ -1042,25 +1194,37 @@ public:
     // 2 specular RGB, 3 specular A (the last two carried in R).
     Image const* maskedMap(Layer const& l, int part) {
         auto const key = std::pair{l.tex, part};
-        if (auto it = mMasked.find(key); it != mMasked.end()) return it->second ? &*it->second : nullptr;
-        auto&       slot = mMasked[key];
+        if (mShared) {
+            auto const& v = shared(mShared->masked[key], [&] { return readMasked(l, part); });
+            return v ? &*v : nullptr;
+        }
+        if (auto it = mMasked.find(key); it != mMasked.end()) {
+            if (auto d = mMaskedDeps.find(key); d != mMaskedDeps.end()) replay(d->second);
+            return it->second ? &*it->second : nullptr;
+        }
+        size_t const from = mark();
+        auto&        slot = mMasked[key] = readMasked(l, part);
+        if (mOpt.trackUnits) mMaskedDeps[key] = since(from);
+        return slot ? &*slot : nullptr;
+    }
+
+    std::optional<Image> readMasked(Layer const& l, int part) {
         Maps const* maps = l.tex ? pbrMaps(l.texName, *l.tex) : nullptr;
-        if (!maps) return nullptr;
+        if (!maps) return std::nullopt;
         Image out = *l.tex;
         Image const& src = part < 2 ? maps->n : maps->s;
         for (size_t i = 0; i < out.pixels.size(); ++i) {
             uint32_t const v = src.pixels[i], a = out.pixels[i] & 0xFF000000u;
             out.pixels[i] = (part % 2 == 0 ? (v & 0x00FFFFFFu) : (v >> 24)) | a;
         }
-        slot = std::move(out);
-        return &*slot;
+        return out;
     }
 
     // The shader maps for an image drawn from these layers, when any layer has some.
     void emitPbr(std::string const& name, std::vector<Layer const*> const& layers, int scale) {
-        if (mResult.pbrTextures.contains(name + "_n")) return;
-        bool any = false;
+        bool any = false; // first: the maps' inputs are the unit's too
         for (auto const* l : layers) any |= l->tex && pbrMaps(l->texName, *l->tex) != nullptr;
+        if (mResult.pbrTextures.contains(name + "_n")) return;
         if (!any) return;
         std::array<Image, 4> parts;
         for (int part = 0; part < 4; ++part) {
@@ -1101,8 +1265,8 @@ public:
 
     // The shader maps of a single texture used as it is (P5 quads).
     void emitPbr(std::string const& name, std::string const& texName, Image const& colour) {
+        Maps const* maps = pbrMaps(texName, colour); // first: its inputs are the unit's too
         if (mResult.pbrTextures.contains(name + "_n")) return;
-        Maps const* maps = pbrMaps(texName, colour);
         if (!maps) return;
         mResult.pbrTextures.emplace(name + "_n", maps->n);
         mResult.pbrTextures.emplace(name + "_s", maps->s);
@@ -1124,7 +1288,92 @@ public:
     }
 
 private:
-    BakeOptions const&                                       mOpt;
+    BakeOptions                                              mOpt; // a copy: incremental baking wraps its sources
+    std::unique_ptr<TrackedAssets>                           mTrackedPack, mTrackedVanilla;
+    // Incremental baking: every input in the order read (memo hits read again what the memo
+    // read), and what the unit being baked made.
+    using Deps = std::vector<uint32_t>;
+    std::unordered_map<std::string, uint32_t>                mInputIds;
+    std::vector<BakeInput>                                   mInputList;
+    Deps                                                     mLog;
+    struct UnitOut {
+        std::vector<std::string>                        names;
+        std::map<std::string, std::vector<std::string>> sources;
+    };
+    UnitOut*                                                 mUnit = nullptr;
+    bool                                                     mTouches = false;
+    std::vector<std::pair<std::string, std::string>>*        mTouched = nullptr; // the unit being baked's, see UnitRules::sources
+    void addSource(std::string const& image, std::string const& texture) {
+        auto& src = mResult.textureSources[image];
+        if (std::find(src.begin(), src.end(), texture) == src.end()) src.push_back(texture);
+        if (mTouched) mTouched->emplace_back(image, texture);
+    }
+    std::unordered_map<std::string, Deps>                    mTexDeps, mModelDeps, mPbrDeps;
+    std::map<std::pair<Image const*, int>, Deps>             mMaskedDeps;
+    std::unordered_map<std::string, Deps>                    mFaceDeps;
+
+    SharedMemo*                                              mShared = nullptr;
+    std::unordered_map<void const*, Deps>                    mSharedDeps; // a shared entry's inputs as this Baker numbers them
+
+    uint32_t intern(char kind, std::string const& key) {
+        std::string id(1, kind);
+        id += key;
+        auto [it, added] = mInputIds.emplace(std::move(id), uint32_t(mInputList.size()));
+        if (added) mInputList.push_back(BakeInput{kind, key});
+        return it->second;
+    }
+    void note(char kind, std::string const& key) { mLog.push_back(intern(kind, key)); }
+
+    // A shared entry: made by the first Baker to want it (what it reads goes in its log as it
+    // reads), the others wait for it and take its inputs as read.
+    template <class V, class Read>
+    V const& shared(SharedMemo::Entry<V>& e, Read&& read) {
+        bool made = false;
+        std::call_once(e.once, [&] {
+            size_t const from         = mark();
+            size_t const problemsFrom = mResult.problems.size();
+            e.value                   = read();
+            if (mOpt.trackUnits)
+                for (uint32_t id : since(from)) e.deps.push_back(mInputList[id]);
+            // (a parent's, from its own entry, comes marked already)
+            for (size_t i = problemsFrom; i < mResult.problems.size(); ++i) {
+                auto const& p = mResult.problems[i];
+                e.problems.push_back(!p.empty() && p[0] == kSharedProblem ? p.substr(1) : p);
+            }
+            mResult.problems.resize(problemsFrom);
+            made = true;
+        });
+        // Its problems go with every unit using it, marked: the first unit to (orderSources) keeps them.
+        for (auto const& p : e.problems) mResult.problems.push_back(kSharedProblem + p);
+        if (!made && mOpt.trackUnits) {
+            auto [it, added] = mSharedDeps.try_emplace(&e);
+            if (added)
+                for (auto const& i : e.deps) it->second.push_back(intern(i.kind, i.key));
+            replay(it->second);
+        }
+        return e.value;
+    }
+    size_t mark() const { return mLog.size(); }
+    Deps since(size_t from) const {
+        Deps d(mLog.begin() + std::ptrdiff_t(from), mLog.end());
+        std::sort(d.begin(), d.end());
+        d.erase(std::unique(d.begin(), d.end()), d.end());
+        return d;
+    }
+    void replay(Deps const& d) {
+        if (mOpt.trackUnits) mLog.insert(mLog.end(), d.begin(), d.end());
+    }
+    void unitName(std::string const& name) {
+        if (mUnit) mUnit->names.push_back(name);
+    }
+    void unitSources(std::string const& name) {
+        if (!mUnit) return;
+        auto it = mResult.textureSources.find(name);
+        if (it == mResult.textureSources.end()) return;
+        auto& dst = mUnit->sources[name];
+        for (auto const& s : it->second)
+            if (std::find(dst.begin(), dst.end(), s) == dst.end()) dst.push_back(s);
+    }
     BakeResult                                               mResult;
     std::unordered_map<std::string, std::optional<Image>>    mTextures;
     std::unordered_map<std::string, std::shared_ptr<Model>>  mModels;
@@ -1151,7 +1400,21 @@ private:
 
     Image const* javaTex(std::string const& ref) {
         std::string const name = stripNs(ref);
-        if (auto it = mTextures.find(name); it != mTextures.end()) return it->second ? &*it->second : nullptr;
+        if (mShared) {
+            auto const& v = shared(mShared->textures[name], [&] { return readJavaTex(name); });
+            return v ? &*v : nullptr;
+        }
+        if (auto it = mTextures.find(name); it != mTextures.end()) {
+            if (auto d = mTexDeps.find(name); d != mTexDeps.end()) replay(d->second);
+            return it->second ? &*it->second : nullptr;
+        }
+        size_t const from = mark();
+        auto&        slot = mTextures[name] = readJavaTex(name);
+        if (mOpt.trackUnits) mTexDeps[name] = since(from);
+        return slot ? &*slot : nullptr;
+    }
+
+    std::optional<Image> readJavaTex(std::string const& name) {
         std::optional<Image> img;
         std::string const    path = "assets/minecraft/textures/" + name + ".png";
         // The pack's Java texture, else its Bedrock one, else the vanilla Java texture.
@@ -1184,13 +1447,24 @@ private:
                 img->pixels.resize(size_t(img->width) * size_t(img->width));
             }
         }
-        auto& slot = mTextures[name] = std::move(img);
-        return slot ? &*slot : nullptr;
+        return img;
     }
 
     std::shared_ptr<Model> loadModel(std::string const& ref) {
         std::string const name = stripNs(ref);
-        if (auto it = mModels.find(name); it != mModels.end()) return it->second;
+        if (mShared) return shared(mShared->models[name], [&] { return readModel(name); });
+        if (auto it = mModels.find(name); it != mModels.end()) {
+            if (auto d = mModelDeps.find(name); d != mModelDeps.end()) replay(d->second);
+            return it->second;
+        }
+        size_t const from  = mark();
+        auto         model = readModel(name);
+        mModels[name]      = model;
+        if (mOpt.trackUnits) mModelDeps[name] = since(from);
+        return model;
+    }
+
+    std::shared_ptr<Model> readModel(std::string const& name) {
         auto j = loadJson("assets/minecraft/models/" + name + ".json");
         if (!j || !j->is_object()) j = parseJson(builtinModel(name));
         if (!j || !j->is_object()) throw MissingModel{name};
@@ -1218,7 +1492,6 @@ private:
             for (auto const& [k, v] : t->items()) model->textures[k] = TextureRef{spriteOf(v), v.is_string()};
         if (auto e = j->find("elements"); e != j->end() && e->is_array())
             model->elements = std::make_shared<std::vector<Element> const>(parseElements(*e));
-        mModels[name] = model;
         return model;
     }
 
@@ -1477,8 +1750,8 @@ private:
                         q["t"] = emit(*tex);
                         // The texture as it is: connected-texture rules for it (matchTiles)
                         // apply to this face too.
-                        auto& src = mResult.textureSources[q["t"].get<std::string>()];
-                        if (std::string const t = stripNs(*ref); std::find(src.begin(), src.end(), t) == src.end()) src.push_back(t);
+                        addSource(q["t"].get<std::string>(), stripNs(*ref));
+                        unitSources(q["t"].get<std::string>());
                     }
                     emitPbr(q["t"].get<std::string>(), stripNs(*ref), *tex);
                     q["p"]    = std::move(p);
@@ -1773,18 +2046,21 @@ private:
 
     std::string emit(Image const& img, std::vector<Layer const*> const& from, std::string_view suffix = {}) {
         std::string const name = emit(img, suffix);
-        auto&             src  = mResult.textureSources[name];
-        for (auto const* l : from)
-            if (std::find(src.begin(), src.end(), l->texName) == src.end()) src.push_back(l->texName);
+        for (auto const* l : from) addSource(name, l->texName);
+        unitSources(name);
         return name;
     }
 
     std::string emit(Image const& img, std::string_view suffix = {}) {
         uint64_t const h = hashImage(img) ^ (suffix.empty() ? 0 : 0x9E3779B97F4A7C15ull);
-        if (auto it = mEmitted.find(h); it != mEmitted.end()) return it->second;
+        if (auto it = mEmitted.find(h); it != mEmitted.end()) {
+            unitName(it->second);
+            return it->second;
+        }
         std::string name = std::format("{}{:016x}{}", mOpt.texturePrefix, h, suffix);
         mResult.textures.emplace(name, img);
         mEmitted.emplace(h, name);
+        unitName(name);
         return name;
     }
 
@@ -1793,7 +2069,15 @@ private:
         for (auto const& p : parts) key += std::format("{}|{}|{};", p.model, p.rx, p.ry);
         for (auto const& [i, c] : tints) key += std::format("t{}={},{},{};", i, c[0], c[1], c[2]);
         if (mSideTintMask) key += "mask;";
-        if (auto it = mFaceCache.find(key); it != mFaceCache.end()) return it->second;
+        if (auto it = mFaceCache.find(key); it != mFaceCache.end()) {
+            if (auto d = mFaceDeps.find(key); d != mFaceDeps.end()) replay(d->second);
+            for (auto const& [k, name] : it->second) { // made before: the unit uses them all the same
+                unitName(name);
+                unitSources(name);
+            }
+            return it->second;
+        }
+        size_t const                       from  = mark();
         int const                          scale = bakeScale(parts);
         std::map<std::string, std::string> rep;
         for (auto const* face : kFaces) {
@@ -1839,6 +2123,7 @@ private:
                     }
                 }
         }
+        if (mOpt.trackUnits) mFaceDeps[key] = since(from);
         return mFaceCache[key] = std::move(rep);
     }
 
@@ -2021,20 +2306,82 @@ private:
     }
 };
 
-BakeResult Baker::run() {
-    auto const& table = mappings();
-    Json        rules = Json::array();
+// One unit of the bake (a Java block, or "@items"): taken from an earlier bake when the
+// caller has one whose inputs are unchanged, else baked now with what it read recorded.
+template <class F>
+Baker::UnitRules Baker::unit(std::string const& name, std::string const& context, F&& bakeIt) {
+        if (mOpt.reuse)
+            if (auto u = mOpt.reuse(name, context)) {
+                if (u->count >= 0) mResult.rulesPerBlock[name] = u->count;
+                if (u->shaped) mShapedBlocks.insert(name);
+                mResult.itemShapes += u->itemShapes;
+                mResult.reused.push_back(name);
+                if (mTouches) return UnitRules{std::move(u->rules), u->rules_n, {}, std::move(u->problems)};
+                for (auto const& problem : u->problems) reportProblem(problem);
+                return UnitRules{std::move(u->rules), u->rules_n};
+            }
+        UnitOut      out;
+        UnitOut*     outer        = mUnit;
+        size_t const from         = mark();
+        size_t const problemsFrom = mResult.problems.size();
+        size_t const shapesFrom   = mResult.itemShapes;
+        Json         rules        = Json::array();
+        std::vector<std::pair<std::string, std::string>> touched;
+        mUnit                     = mOpt.trackUnits ? &out : nullptr;
+        mTouched                  = mTouches ? &touched : nullptr;
+        bakeIt(rules);
+        mUnit    = outer;
+        mTouched = nullptr;
+        std::string text;
+        for (auto const& rule : rules) {
+            if (!text.empty()) text += ',';
+            text += rule.dump();
+        }
+        UnitRules part{text, rules.size(), std::move(touched)};
+        if (mTouches) part.problems.assign(mResult.problems.begin() + std::ptrdiff_t(problemsFrom), mResult.problems.end());
+        if (!mOpt.trackUnits) {
+            if (mTouches) mResult.problems.resize(problemsFrom);
+            return part;
+        }
+        BakeUnit u;
+        for (uint32_t id : since(from)) u.inputs.push_back(mInputList[id]);
+        u.context = context;
+        u.rules   = std::move(text);
+        u.rules_n = rules.size();
+        if (auto it = mResult.rulesPerBlock.find(name); it != mResult.rulesPerBlock.end()) u.count = it->second;
+        u.shaped     = mShapedBlocks.contains(name);
+        u.itemShapes = mResult.itemShapes - shapesFrom;
+        std::sort(out.names.begin(), out.names.end());
+        out.names.erase(std::unique(out.names.begin(), out.names.end()), out.names.end());
+        u.textures = std::move(out.names);
+        u.sources  = std::move(out.sources);
+        u.problems.assign(mResult.problems.begin() + std::ptrdiff_t(problemsFrom), mResult.problems.end());
+        if (mTouches) mResult.problems.resize(problemsFrom);
+        mResult.units[name] = std::move(u);
+        return part;
+}
+
+std::vector<std::string> Baker::blockList() {
+    std::vector<std::string> out;
     for (auto const& block : touchedBlocks()) {
         if (kSkipBlocks.contains(block)) continue;
         // Bars, fences, walls: their shape comes from neighbours Bedrock keeps no state
         // for, so a baked face can only guess it; and connected-texture packs draw them by their
         // own texture. They keep Bedrock's mesh and texture.
         if (connectionShaped(block)) continue;
+        out.push_back(block);
+    }
+    return out;
+}
+
+Baker::UnitRules Baker::blockUnit(std::string const& block) {
+    auto const& table = mappings();
+    return unit(block, std::string(), [&](Json& rules) {
         auto rowsIt = table.find(block);
         auto const defs = loadBlockstates(block);
         if (rowsIt == table.end() || defs.empty()) {
             mResult.problems.push_back(std::format("{}: no {}", block, rowsIt == table.end() ? "mapping" : "blockstate"));
-            continue;
+            return;
         }
         auto rows = rowsIt->second;
         if (rows.size() > 1) rows.erase(""); // the property-less row is only a fallback
@@ -2053,6 +2400,19 @@ BakeResult Baker::run() {
                         for (auto const& s : lk->second)
                             for (auto const& w : lk->second)
                                 all.emplace(std::format("{}{}east={},north={},south={},west={}", jprops, jprops.empty() ? "" : ",", e, n, s, w), row);
+            rows = std::move(all);
+        }
+        // Brewing stand: the table has only the empty stand; Java's three bottles are Bedrock's
+        // three slot bits, every combination.
+        if (block == "brewing_stand" && !rows.empty()) {
+            BedrockState const               base = rows.begin()->second;
+            std::map<std::string, BedrockState> all;
+            for (int m = 0; m < 8; ++m) {
+                auto const b  = [&](int i) { return (m >> i) & 1 ? "true" : "false"; };
+                BedrockState row = base;
+                row.states = std::format("brewing_stand_slot_a_bit={},brewing_stand_slot_b_bit={},brewing_stand_slot_c_bit={}", b(0), b(1), b(2));
+                all.emplace(std::format("has_bottle_0={},has_bottle_1={},has_bottle_2={}", b(0), b(1), b(2)), std::move(row));
+            }
             rows = std::move(all);
         }
         std::set<std::string> used;
@@ -2178,12 +2538,41 @@ BakeResult Baker::run() {
             seen.insert(wkey);
         }
         mResult.rulesPerBlock[block] = count;
+    });
+}
+
+constexpr std::string_view kItemsDir = "assets/minecraft/items/";
+
+// The item definitions to look at: the pack's, then the vanilla ones it does not replace.
+std::vector<std::pair<std::string, bool>> Baker::itemList() {
+    std::vector<std::pair<std::string, bool>> out; // path, vanilla
+    std::set<std::string>                     own;
+    for (auto const& path : mOpt.pack->list(std::string(kItemsDir))) {
+        if (!path.ends_with(".json") || path.find('/', kItemsDir.size()) != std::string::npos) continue;
+        own.insert(path);
+        out.emplace_back(path, false);
     }
-    // Block items whose Java item model has its own shape (a waxed block's outline, a 3D
-    // item model): that shape is what the game draws when the block is shown as an item.
-    {
-        constexpr std::string_view dir = "assets/minecraft/items/";
-        std::set<std::string>      own;
+    if (mOpt.vanilla)
+        for (auto const& path : mOpt.vanilla->list(std::string(kItemsDir)))
+            if (path.ends_with(".json") && path.find('/', kItemsDir.size()) == std::string::npos && !own.contains(path))
+                out.emplace_back(path, true);
+    return out;
+}
+
+// An item unit's context: whether its block (the definition's file name) has its own shape,
+// the one thing it looks at in what the blocks made.
+std::string Baker::itemContext(std::string const& path) const {
+    std::string id = path.substr(path.find_last_of('/') + 1);
+    if (id.ends_with(".json")) id.resize(id.size() - 5);
+    return mShapedBlocks.contains(id) ? "shaped" : "";
+}
+
+// A block item whose Java item model has its own shape (a waxed block's outline, a 3D item
+// model): that shape is what the game draws when the block is shown as an item. One unit
+// per item definition; it looks at mShapedBlocks only for its own block (itemContext).
+Baker::UnitRules Baker::itemUnit(std::string const& path, bool vanilla, std::string const& context) {
+    auto const& table = mappings();
+    return unit("@item:" + path.substr(kItemsDir.size()) + (vanilla ? " (vanilla)" : ""), context, [&](Json& rules) {
         auto add = [&](std::string const& path, std::optional<std::string> const& text, bool vanilla) {
             if (!text) return;
             std::string error;
@@ -2242,19 +2631,81 @@ BakeResult Baker::run() {
                 ++mResult.itemShapes;
             }
         };
-        for (auto const& path : mOpt.pack->list(std::string(dir))) {
-            if (!path.ends_with(".json") || path.find('/', dir.size()) != std::string::npos) continue;
-            own.insert(path);
-            add(path, mOpt.pack->read(path), false);
-        }
-        if (mOpt.vanilla)
-            for (auto const& path : mOpt.vanilla->list(std::string(dir)))
-                if (path.ends_with(".json") && path.find('/', dir.size()) == std::string::npos && !own.contains(path))
-                    add(path, mOpt.vanilla->read(path), true);
+        add(path, vanilla ? mOpt.vanilla->read(path) : mOpt.pack->read(path), vanilla);
+    });
+}
+
+// The texture lists and the problems in the order one Baker taking the units in turn would have
+// made them (each texture where a unit first added it); what no part recorded (units from an
+// earlier bake) after.
+void Baker::orderSources(std::vector<UnitRules>& parts) {
+    auto own = std::move(mResult.problems);
+    mResult.problems.clear();
+    for (auto const& p : own) reportProblem(p);
+    for (auto& part : parts) {
+        for (auto const& p : part.problems) reportProblem(p); // after the list's own (blockList)
+        part.problems.clear();
     }
-    mResult.ruleCount = rules.size();
-    mResult.rulesJson = Json{{"format_version", 1}, {"rules", rules}}.dump();
+    std::map<std::string, std::vector<std::string>> ordered;
+    auto add = [&](std::string const& image, std::string const& texture) {
+        auto& list = ordered[image];
+        if (std::find(list.begin(), list.end(), texture) == list.end()) list.push_back(texture);
+    };
+    for (auto const& part : parts)
+        for (auto const& [image, texture] : part.sources) add(image, texture);
+    for (auto const& [image, list] : mResult.textureSources)
+        for (auto const& texture : list) add(image, texture);
+    mResult.textureSources = std::move(ordered);
+}
+
+// What another Baker made (its blocks) becomes this one's.
+void Baker::absorb(Baker& other) {
+    BakeResult& from = other.mResult;
+    for (auto& [name, img] : from.textures) mResult.textures.try_emplace(name, std::move(img));
+    for (auto& [name, img] : from.pbrTextures) mResult.pbrTextures.try_emplace(name, std::move(img));
+    for (auto& [name, list] : from.textureSources) {
+        auto& dst = mResult.textureSources[name];
+        for (auto& src : list)
+            if (std::find(dst.begin(), dst.end(), src) == dst.end()) dst.push_back(std::move(src));
+    }
+    for (auto& p : from.problems) mResult.problems.push_back(std::move(p));
+    for (auto& [name, count] : from.rulesPerBlock) mResult.rulesPerBlock[name] = count;
+    for (auto& [name, u] : from.units) mResult.units[name] = std::move(u);
+    for (auto& name : from.reused) mResult.reused.push_back(std::move(name));
+    mResult.itemShapes += from.itemShapes;
+    mShapedBlocks.insert(other.mShapedBlocks.begin(), other.mShapedBlocks.end());
+}
+
+BakeResult Baker::finish(std::vector<UnitRules> const& parts) {
+    mResult.ruleCount = 0;
+    mResult.rulesJson = R"({"format_version":1,"rules":[)";
+    bool first = true;
+    for (auto const& p : parts) {
+        mResult.ruleCount += p.n;
+        if (p.rules.empty()) continue;
+        if (!first) mResult.rulesJson += ',';
+        mResult.rulesJson += p.rules;
+        first = false;
+    }
+    mResult.rulesJson += "]}";
     return std::move(mResult);
+}
+
+BakeResult Baker::run() {
+    auto const        blocks = blockList();
+    std::vector<UnitRules> parts;
+    parts.reserve(blocks.size() + 1);
+    for (size_t i = 0; i < blocks.size(); ++i) {
+        if (mOpt.progress) mOpt.progress(i, blocks.size() + 1); // (the items' count is not known yet)
+        parts.push_back(blockUnit(blocks[i]));
+    }
+    auto const items = itemList();
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (mOpt.progress) mOpt.progress(blocks.size() + i, blocks.size() + items.size());
+        parts.push_back(itemUnit(items[i].first, items[i].second, itemContext(items[i].first)));
+    }
+    if (mOpt.progress) mOpt.progress(blocks.size() + items.size(), blocks.size() + items.size());
+    return finish(parts);
 }
 
 } // namespace
@@ -2297,8 +2748,71 @@ std::optional<std::string> blockSkipReason(std::string const& javaBlock) { retur
 
 BakeResult bake(BakeOptions const& options) {
     if (!options.pack) throw std::invalid_argument("bake: no pack");
-    Baker baker(options);
-    return baker.run();
+    unsigned const threads = options.threads ? options.threads : std::clamp(std::thread::hardware_concurrency(), 1u, 6u);
+    if (threads <= 1) {
+        Baker baker(options);
+        return baker.run();
+    }
+    // Several Bakers take units in turn (the blocks, then the block items), sharing what they
+    // read and decode (textures, models, shader maps); the first takes in what the others made.
+    BakeOptions each = options;
+    each.progress    = nullptr;
+    Baker::SharedMemo                   shared;
+    std::vector<std::unique_ptr<Baker>> bakers;
+    auto add = [&] {
+        bakers.push_back(std::make_unique<Baker>(each));
+        bakers.back()->share(&shared);
+        bakers.back()->keepSourceOrder();
+    };
+    add();
+    Baker&       first  = *bakers[0];
+    auto const   blocks = first.blockList();
+    auto const   items  = first.itemList();
+    size_t const total  = blocks.size() + items.size();
+    std::vector<Baker::UnitRules> parts(total);
+    std::atomic<size_t>           done{0};
+    // job(baker, k) for every k in [from, to), on several threads.
+    auto runAll = [&](size_t from, size_t to, auto&& job) {
+        std::atomic<size_t> next{from};
+        std::exception_ptr  failed;
+        std::mutex          failedMutex;
+        auto work = [&](Baker& baker) {
+            try {
+                for (size_t k; (k = next++) < to;) {
+                    job(baker, k);
+                    size_t const d = ++done;
+                    if (options.progress) options.progress(d, total);
+                }
+            } catch (...) {
+                std::lock_guard lock(failedMutex);
+                if (!failed) failed = std::current_exception();
+                next = to; // the others stop too
+            }
+        };
+        unsigned const n = unsigned(std::clamp<size_t>(to - from, 1, threads));
+        while (bakers.size() < n) add(); // all made before any thread starts
+        std::vector<std::thread> pool;
+        for (unsigned t = 1; t < n; ++t) pool.emplace_back(work, std::ref(*bakers[t]));
+        work(first);
+        for (auto& t : pool) t.join();
+        if (failed) std::rethrow_exception(failed);
+    };
+    runAll(0, blocks.size(), [&](Baker& b, size_t k) { parts[k] = b.blockUnit(blocks[k]); });
+    // The item units look at which blocks have their own shape: all of them, whoever baked them.
+    std::set<std::string> shapedAll;
+    for (auto const& b : bakers) shapedAll.insert(b->shaped().begin(), b->shaped().end());
+    for (auto const& b : bakers) b->setShaped(shapedAll);
+    runAll(blocks.size(), total, [&](Baker& b, size_t k) {
+        auto const& [path, vanilla] = items[k - blocks.size()];
+        parts[k]                    = b.itemUnit(path, vanilla, b.itemContext(path));
+    });
+    for (size_t t = 1; t < bakers.size(); ++t) {
+        first.absorb(*bakers[t]);
+        bakers[t].reset(); // its memos go now
+    }
+    first.orderSources(parts);
+    if (options.progress) options.progress(total, total);
+    return first.finish(parts);
 }
 
 } // namespace tessera::java

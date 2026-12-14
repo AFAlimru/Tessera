@@ -7,5 +7,7 @@ namespace tessera::ui::modmenulink {
 // optional; nothing happens without it). Cheap after it succeeded or gave up.
 void poll();
 void unregister();
+// Opens ModMenuBE's mod list; false when ModMenuBE is not there (or not registered yet).
+bool openMenu();
 
 } // namespace tessera::ui::modmenulink

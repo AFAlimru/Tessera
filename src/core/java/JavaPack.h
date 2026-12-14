@@ -50,6 +50,42 @@ public:
     }
     // Every file whose path starts with prefix.
     virtual std::vector<std::string> list(std::string const& prefix) const = 0;
+    // A number, found without reading the file, that changes whenever read(path) would give
+    // something else (the file's size and time, a zip entry's CRC): 0 when there is no such
+    // file, nothing when it cannot be told that way.
+    virtual std::optional<uint64_t> stamp(std::string const& path) const {
+        (void)path;
+        return std::nullopt;
+    }
+};
+
+// FNV-1a over bytes, for stamps.
+inline uint64_t stampMix(uint64_t h, void const* data, size_t size) {
+    auto const* p = static_cast<unsigned char const*>(data);
+    for (size_t i = 0; i < size; ++i) h = (h ^ p[i]) * 1099511628211ull;
+    return h;
+}
+
+// Incremental baking. A bake is made of units: one per Java block, and "@items" (block items
+// with a shape of their own). Each unit's output depends only on the inputs it read, so a unit
+// whose inputs are unchanged can be taken from an earlier bake as it is.
+struct BakeInput {
+    char        kind = 0; // 'r' read, 'a' readAll, 'l' list (pack); 'v' any vanilla file (key empty);
+                          // 'u' packBedrockTexture, 't' fallbackTexture; 'e' whether the pack's
+                          // listing of models/ or textures/ has this file
+    std::string key;
+};
+struct BakeUnit {
+    std::vector<BakeInput> inputs;     // each once, in the order first read
+    std::string            context;    // "@items": the blocks baked with their own shape
+    std::string            rules;      // the unit's rules as JSON array elements, comma separated
+    size_t                 rules_n = 0;
+    int                    count   = -1; // BakeResult::rulesPerBlock (-1: none)
+    bool                   shaped  = false;
+    size_t                 itemShapes = 0;
+    std::vector<std::string> textures; // names of the images its rules use (pbr maps: name + "_n"/"_s")
+    std::map<std::string, std::vector<std::string>> sources; // name -> Java textures drawn into it
+    std::vector<std::string> problems;
 };
 
 struct BakeOptions {
@@ -67,6 +103,18 @@ struct BakeOptions {
     std::function<std::optional<Image>(std::string const&)> fallbackTexture;
     // Prefix of the generated texture names (they become "<prefix><hash>").
     std::string texturePrefix = "jt_";
+    // Incremental baking: record what each unit reads and makes (BakeResult::units), and ask
+    // reuse for an earlier bake of a unit first. reuse gets the unit's name and context (see
+    // BakeUnit) and returns that earlier output when the caller has one whose inputs are all as
+    // they are now; its images are the caller's to supply (they are not in BakeResult::textures).
+    bool trackUnits = false;
+    // Called as the bake goes: units done of all (reused ones count too). May be called on the
+    // baking thread; keep it cheap.
+    std::function<void(size_t done, size_t total)> progress;
+    // Threads to bake blocks on (0: as many as the machine has, up to 6; 1: this one only).
+    // Each thread keeps its own memos, so more threads need more memory.
+    unsigned threads = 0;
+    std::function<std::optional<BakeUnit>(std::string const& unit, std::string const& context)> reuse;
 };
 
 struct BakeResult {
@@ -83,6 +131,10 @@ struct BakeResult {
     // like the image and kept in labPBR form: "<name>_n" and "<name>_s". Only for images some
     // source texture has maps for.
     std::map<std::string, Image> pbrTextures;
+    // With trackUnits: the units baked now (images in textures / pbrTextures), and the names of
+    // those taken from reuse.
+    std::map<std::string, BakeUnit> units;
+    std::vector<std::string>        reused;
 };
 
 BakeResult bake(BakeOptions const& options);
@@ -106,13 +158,20 @@ struct HandQuad {
 };
 // A model with elements as a held item: the model placed as Java places it relative to a flat
 // item when held (third person), dropped or framed; and from there to where first person puts
-// it, as a 4x4 matrix (column major) on the icon's pixels.
+// it, as a 4x4 matrix (column major) on the icon's pixels; and to where the ground and an item
+// frame put it.
 struct HandMesh {
     std::vector<HandQuad> quads;
     // The same quads in the model's own space: block units (pixels / 16) on Java's axes
     // (x east, y up, z south), element rotations applied, no display transform.
     std::vector<HandQuad> model;
     std::array<float, 16> firstPerson{};
+    std::array<float, 16> ground{};
+    std::array<float, 16> framed{};
+    // For items the game holds as tools (hand-equipped: swords, the mace): third person, from the
+    // flat item's place to the tool's; first person, from third person's place to the model's.
+    std::array<float, 16> toolThird{};
+    std::array<float, 16> toolFirst{};
 };
 
 // Item icons drawn from one pack stack (keeps what it loaded between calls).

@@ -132,9 +132,9 @@ size_t requiredTiles(Rule const& r) {
     case Method::OverlayCtm: return 47;
     case Method::Compact: return 5;
     case Method::Horizontal:
-    case Method::Vertical:
+    case Method::Vertical: return 4;
     case Method::HorizontalVertical:
-    case Method::VerticalHorizontal: return 4;
+    case Method::VerticalHorizontal: return 7;
     case Method::Top:
     case Method::Fixed:
     case Method::OverlayFixed:
@@ -351,6 +351,55 @@ std::array<int, 4> compactQuarters(uint8_t n) {
             quarter(Right, Down, DownRight)};
 }
 
+int ctmTile(uint8_t n) {
+    // Index bits (Continuity's CtmSpriteProvider, LGPL-3.0):
+    //   128 64 32
+    //     1  *  16
+    //     2  4  8
+    static constexpr uint8_t kMap[256] = {
+        0,  3,  0,  3,  12, 5,  12, 15, 0,  3,  0,  3,  12, 5,  12, 15, 1,  2,  1,  2,  4,  7,  4,  29, 1,  2,  1,  2,  13, 31, 13, 14,
+        0,  3,  0,  3,  12, 5,  12, 15, 0,  3,  0,  3,  12, 5,  12, 15, 1,  2,  1,  2,  4,  7,  4,  29, 1,  2,  1,  2,  13, 31, 13, 14,
+        36, 17, 36, 17, 24, 19, 24, 43, 36, 17, 36, 17, 24, 19, 24, 43, 16, 18, 16, 18, 6,  46, 6,  21, 16, 18, 16, 18, 28, 9,  28, 22,
+        36, 17, 36, 17, 24, 19, 24, 43, 36, 17, 36, 17, 24, 19, 24, 43, 37, 40, 37, 40, 30, 8,  30, 34, 37, 40, 37, 40, 25, 23, 25, 45,
+        0,  3,  0,  3,  12, 5,  12, 15, 0,  3,  0,  3,  12, 5,  12, 15, 1,  2,  1,  2,  4,  7,  4,  29, 1,  2,  1,  2,  13, 31, 13, 14,
+        0,  3,  0,  3,  12, 5,  12, 15, 0,  3,  0,  3,  12, 5,  12, 15, 1,  2,  1,  2,  4,  7,  4,  29, 1,  2,  1,  2,  13, 31, 13, 14,
+        36, 39, 36, 39, 24, 41, 24, 27, 36, 39, 36, 39, 24, 41, 24, 27, 16, 42, 16, 42, 6,  20, 6,  10, 16, 42, 16, 42, 28, 35, 28, 44,
+        36, 39, 36, 39, 24, 41, 24, 27, 36, 39, 36, 39, 24, 41, 24, 27, 37, 38, 37, 38, 30, 11, 30, 32, 37, 38, 37, 38, 25, 33, 25, 26,
+    };
+    bool const l = n & Left, r = n & Right, u = n & Up, d = n & Down;
+    int        i = 0;
+    if (l) i |= 1;
+    if (d) i |= 4;
+    if (r) i |= 16;
+    if (u) i |= 64;
+    if (l && d && (n & DownLeft)) i |= 2;
+    if (d && r && (n & DownRight)) i |= 8;
+    if (r && u && (n & UpRight)) i |= 32;
+    if (u && l && (n & UpLeft)) i |= 128;
+    return kMap[i];
+}
+
+namespace {
+int fourTile(bool before, bool after) { return before ? (after ? 1 : 2) : (after ? 0 : 3); }
+} // namespace
+
+int horizontalTile(uint8_t n) { return fourTile(n & Left, n & Right); }
+int verticalTile(uint8_t n) { return fourTile(n & Down, n & Up); }
+
+int horizontalVerticalTile(uint8_t n) {
+    if (n & (Left | Right)) return horizontalTile(n);
+    bool const d = (n & Down) && !(n & (DownLeft | DownRight));
+    bool const u = (n & Up) && !(n & (UpLeft | UpRight));
+    return 3 + (u ? (d ? 2 : 1) : (d ? 3 : 0));
+}
+
+int verticalHorizontalTile(uint8_t n) {
+    if (n & (Up | Down)) return verticalTile(n);
+    bool const l = (n & Left) && !(n & (UpLeft | DownLeft));
+    bool const r = (n & Right) && !(n & (UpRight | DownRight));
+    return 3 + (r ? (l ? 2 : 1) : (l ? 3 : 0));
+}
+
 std::vector<int> overlayTiles(uint8_t n) {
     bool const       l = n & Left, r = n & Right, u = n & Up, d = n & Down;
     std::vector<int> out;
@@ -392,6 +441,54 @@ int randomTile(Rule const& rule, int x, int y, int z, Dir face) {
         }
     }
     return int(h % uint32_t(count));
+}
+
+std::string bedrockBiomeName(std::string_view java) {
+    if (java.starts_with("minecraft:")) java.remove_prefix(10);
+    static std::map<std::string_view, std::string_view> const names = {
+        // 1.18+ names
+        {"snowy_plains", "ice_plains"}, {"ice_spikes", "ice_plains_spikes"}, {"swamp", "swampland"},
+        {"dark_forest", "roofed_forest"}, {"old_growth_birch_forest", "birch_forest_mutated"},
+        {"old_growth_pine_taiga", "mega_taiga"}, {"old_growth_spruce_taiga", "redwood_taiga_mutated"},
+        {"snowy_taiga", "cold_taiga"}, {"windswept_hills", "extreme_hills"}, {"windswept_gravelly_hills", "extreme_hills_mutated"},
+        {"windswept_forest", "extreme_hills_plus_trees"}, {"windswept_savanna", "savanna_mutated"},
+        {"sparse_jungle", "jungle_edge"}, {"badlands", "mesa"}, {"eroded_badlands", "mesa_bryce"},
+        {"wooded_badlands", "mesa_plateau_stone"}, {"snowy_beach", "cold_beach"}, {"stony_shore", "stone_beach"},
+        {"mushroom_fields", "mushroom_island"}, {"nether_wastes", "hell"}, {"small_end_islands", "the_end"},
+        {"end_midlands", "the_end"}, {"end_highlands", "the_end"}, {"end_barrens", "the_end"},
+        // 1.13-1.17 names
+        {"snowy_tundra", "ice_plains"}, {"mountains", "extreme_hills"}, {"gravelly_mountains", "extreme_hills_mutated"},
+        {"wooded_mountains", "extreme_hills_plus_trees"}, {"modified_gravelly_mountains", "extreme_hills_plus_trees_mutated"},
+        {"mountain_edge", "extreme_hills_edge"}, {"snowy_mountains", "ice_mountains"}, {"giant_tree_taiga", "mega_taiga"},
+        {"giant_tree_taiga_hills", "mega_taiga_hills"}, {"giant_spruce_taiga", "redwood_taiga_mutated"},
+        {"giant_spruce_taiga_hills", "redwood_taiga_hills_mutated"}, {"snowy_taiga_hills", "cold_taiga_hills"},
+        {"snowy_taiga_mountains", "cold_taiga_mutated"}, {"taiga_mountains", "taiga_mutated"}, {"tall_birch_forest", "birch_forest_mutated"},
+        {"tall_birch_hills", "birch_forest_hills_mutated"}, {"dark_forest_hills", "roofed_forest_mutated"},
+        {"swamp_hills", "swampland_mutated"}, {"shattered_savanna", "savanna_mutated"},
+        {"shattered_savanna_plateau", "savanna_plateau_mutated"}, {"jungle_edge", "jungle_edge"},
+        {"modified_jungle", "jungle_mutated"}, {"modified_jungle_edge", "jungle_edge_mutated"}, {"badlands_plateau", "mesa_plateau"},
+        {"wooded_badlands_plateau", "mesa_plateau_stone"}, {"modified_badlands_plateau", "mesa_plateau_mutated"},
+        {"modified_wooded_badlands_plateau", "mesa_plateau_stone_mutated"}, {"mushroom_field_shore", "mushroom_island_shore"},
+        {"desert_lakes", "desert_mutated"}, {"stone_shore", "stone_beach"}, {"nether", "hell"},
+    };
+    auto it = names.find(java);
+    return std::string(it == names.end() ? java : it->second);
+}
+
+BiomeFilter biomeFilter(std::vector<std::string> const& javaNames) {
+    BiomeFilter f;
+    for (auto name : javaNames) {
+        if (name.starts_with('!')) f.negate = true, name.erase(0, 1);
+        if (name.empty() || toInt(name)) continue; // numeric ids (pre-1.13): no Bedrock counterpart
+        f.names.insert(bedrockBiomeName(name));
+    }
+    return f;
+}
+
+bool biomeOk(BiomeFilter const& f, std::string_view name) {
+    if (f.any()) return true;
+    if (name.starts_with("minecraft:")) name.remove_prefix(10);
+    return f.names.contains(std::string(name)) != f.negate;
 }
 
 int repeatTile(Rule const& rule, int cu, int cv) {

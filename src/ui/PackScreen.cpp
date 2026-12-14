@@ -1,5 +1,7 @@
 #include "ui/PackScreen.h"
 
+#include "game/LoadingScreen.h"
+
 #include "core/java/JavaPack.h"
 #include "game/Engine.h"
 #include "game/FolderPacks.h"
@@ -52,6 +54,8 @@ struct Texts {
     char const* badge;
     char const* helpTitle;
     char const* help;
+    char const* loading;
+    char const* loadingTip;
 };
 constexpr Texts kTexts[] = {
     {
@@ -80,6 +84,8 @@ constexpr Texts kTexts[] = {
         "全域資源與遊戲「設定 → 全域資源」是同一份清單，標著「Tessera 效果」的含有給 Tessera 讀的檔案。\n\n"
         "點箭頭或拖曳來啟用、停用、排順序，上面的優先。按「完成」套用並重新載入，按「取消」或 Esc 不變更。\n\n"
         "Tab 鍵切換分頁。在世界裡按 F3+P 打開這個視窗，F3+R 重新載入材質包。",
+        "載入畫面",
+        "重新載入材質包時用載入畫面蓋住遊戲（關掉就直接看著它載入）",
     },
     {
         "资源包",
@@ -107,6 +113,8 @@ constexpr Texts kTexts[] = {
         "全局资源与游戏“设置 → 全局资源”是同一份列表，标着“Tessera 效果”的含有给 Tessera 读取的文件。\n\n"
         "点箭头或拖动来启用、停用、排顺序，上面的优先。按“完成”应用并重新加载，按“取消”或 Esc 不更改。\n\n"
         "Tab 键切换页签。在世界里按 F3+P 打开这个窗口，F3+R 重新加载资源包。",
+        "加载画面",
+        "重新加载资源包时用加载画面盖住游戏（关掉就直接看着它加载）",
     },
     {
         "Resource Packs",
@@ -134,6 +142,8 @@ constexpr Texts kTexts[] = {
         "Global Resources is the same list as the game's Settings > Global Resources; packs tagged \"Tessera\" have files for Tessera.\n\n"
         "Click the arrows or drag to switch packs on and off and to reorder them; the top one wins. Done applies and reloads; Cancel or Esc keeps everything as it was.\n\n"
         "Tab switches tabs. In a world, F3+P opens this window and F3+R reloads the resource packs.",
+        "Loading Screen",
+        "Cover the game with a loading screen while resource packs reload (off: watch it reload)",
     },
 };
 std::atomic<int> gLang{0};
@@ -673,6 +683,20 @@ void drawFrame() {
     float const by = max.y - footerH + (footerH - s(42)) * 0.5f;
     ImGui::SetCursorScreenPos({min.x + pad, by});
     if (ore::button("##folder", kOpenFolder, ore::Variant::Dark, {0, s(42)})) openFolder();
+    // The loading screen while packs reload (game/LoadingScreen), on or off.
+    {
+        ImGui::SetCursorScreenPos({ImGui::GetItemRectMax().x + s(18), by + (s(42) - s(30)) * 0.5f});
+        bool on = game::loading::enabled();
+        if (ore::toggle("##loading", &on)) game::loading::setEnabled(on);
+        bool hovered = ImGui::IsItemHovered();
+        ImVec2 const at{ImGui::GetItemRectMax().x + s(8), by + (s(42) - ImGui::GetFontSize()) * 0.5f};
+        dl->AddText(at, col::Text, T().loading);
+        ImVec2 const textMax{at.x + ImGui::CalcTextSize(T().loading).x, at.y + ImGui::GetFontSize()};
+        hovered = hovered || ImGui::IsMouseHoveringRect(at, textMax);
+        if (hovered) ore::tooltip(T().loadingTip);
+        ImGui::SetCursorScreenPos({textMax.x, by});
+        ImGui::Dummy({0, s(42)});
+    }
     float const noteX = ImGui::GetItemRectMax().x + s(14);
     ImGui::SetCursorScreenPos({max.x - pad - s(260), by});
     bool const cancel = ore::button("##cancel", kCancel, ore::Variant::Secondary, {s(120), s(42)});
@@ -681,7 +705,8 @@ void drawFrame() {
     float const noteMax = max.x - pad - s(270);
     if (gTab == 0 && !gShowHelp && noteMax - noteX > s(120)) { // the global tab has its own note above
         dl->PushClipRect({noteX, max.y - footerH}, {noteMax, max.y}, true);
-        dl->AddText(nullptr, 0, {noteX, max.y - footerH + (footerH - ImGui::GetFontSize()) * 0.5f}, col::TextDim, kNote, nullptr,
+        float const footNoteH = ImGui::CalcTextSize(kNote, nullptr, false, noteMax - noteX).y; // one or two lines
+        dl->AddText(nullptr, 0, {noteX, max.y - footerH + (footerH - footNoteH) * 0.5f}, col::TextDim, kNote, nullptr,
                     noteMax - noteX);
         dl->PopClipRect();
     }

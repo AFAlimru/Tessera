@@ -87,9 +87,9 @@ tiles = [
     glass_tile(False, False, False, False, corners=True),
 ]
 for i, t in enumerate(tiles):
-    t.save(path("optifine", "ctm", "showcase_glass", f"{i}.png"))
+    t.save(path("optifine", "ctm", "tessera_showcase", "glass", f"{i}.png"))
 tiles[0].save(path("textures", "block", "glass.png"))
-with open(path("optifine", "ctm", "showcase_glass", "glass.properties"), "w", encoding="utf-8") as f:
+with open(path("optifine", "ctm", "tessera_showcase", "glass", "glass.properties"), "w", encoding="utf-8") as f:
     f.write("# Seamless glass: blocks and panes that touch share one outer frame.\n"
             "matchTiles=glass\nmethod=ctm_compact\ntiles=0-4\nconnect=block\n")
 # Pane edge strip (the thin top / bottom / end faces).
@@ -129,16 +129,16 @@ d.rectangle([0, 0, 15, 15], outline=shade(OAK[0], 0.55))
 for g in (5, 10):  # 3x3 work grid
     d.line([(g, 2), (g, 13)], fill=shade(OAK[0], 0.5))
     d.line([(2, g), (13, g)], fill=shade(OAK[0], 0.5))
-top.save(path("textures", "block", "showcase_table_top.png"))
+top.save(path("textures", "block", "tessera_showcase", "crafting_table_top.png"))
 side = planks(OAK)
 ImageDraw.Draw(side).rectangle([0, 0, 15, 15], outline=shade(OAK[0], 0.55))
-side.save(path("textures", "block", "showcase_table_side.png"))
-planks(DARK, seams=()).save(path("textures", "block", "showcase_table_leg.png"))
+side.save(path("textures", "block", "tessera_showcase", "crafting_table_side.png"))
+planks(DARK, seams=()).save(path("textures", "block", "tessera_showcase", "crafting_table_leg.png"))
 iron = img()
 for y in range(16):
     for x in range(16):
         iron.putpixel((x, y), IRON[(x + y) % 3] if (x + y) % 5 else IRON[1])
-iron.save(path("textures", "block", "showcase_iron.png"))
+iron.save(path("textures", "block", "tessera_showcase", "crafting_table_iron.png"))
 
 
 def box(frm, to, tex, faces=("north", "south", "east", "west", "up", "down"), rotation=None, uv=None):
@@ -163,8 +163,8 @@ BLOCK_DISPLAY = {
 }
 
 table = {
-    "textures": {"top": "block/showcase_table_top", "side": "block/showcase_table_side", "leg": "block/showcase_table_leg",
-                 "iron": "block/showcase_iron", "particle": "block/showcase_table_side"},
+    "textures": {"top": "block/tessera_showcase/crafting_table_top", "side": "block/tessera_showcase/crafting_table_side", "leg": "block/tessera_showcase/crafting_table_leg",
+                 "iron": "block/tessera_showcase/crafting_table_iron", "particle": "block/tessera_showcase/crafting_table_side"},
     "display": BLOCK_DISPLAY,
     "elements": [
         # table top
@@ -219,7 +219,7 @@ d.rectangle([0, 8, 3, 10], fill=CAGE)
 d.line([(0, 8), (3, 8)], fill=CAGE_HI)
 d.rectangle([8, 0, 9, 5], fill=CAGE)
 d.point([(8, 0), (9, 0)], fill=CAGE_HI)
-lt.save(path("textures", "block", "showcase_lantern.png"))
+lt.save(path("textures", "block", "tessera_showcase", "lantern.png"))
 
 
 def lantern(dy):
@@ -233,7 +233,7 @@ def lantern(dy):
                "faces": {"north": face(8, 0, 10, 2), "south": face(8, 0, 10, 2)}}
     handle2 = {"from": [8, 9 + dy, 6.5], "to": [8, 11 + dy, 9.5], "rotation": {"angle": 45, "axis": "y", "origin": [8, 8, 8]},
                "faces": {"east": face(8, 0, 10, 2), "west": face(8, 0, 10, 2)}}
-    return {"textures": {"all": "block/showcase_lantern", "particle": "block/showcase_lantern"}, "display": BLOCK_DISPLAY,
+    return {"textures": {"all": "block/tessera_showcase/lantern", "particle": "block/tessera_showcase/lantern"}, "display": BLOCK_DISPLAY,
             "elements": [body, cap, handle1, handle2]}
 
 

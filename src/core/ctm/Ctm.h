@@ -9,7 +9,9 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -85,6 +87,19 @@ std::optional<Rule> parse(std::string const& path, std::string const& text, std:
 std::optional<Method> methodFromName(std::string const& name);
 char const*           methodName(Method m);
 
+// A rule's biomes= list in Bedrock biome names. "!" in front of a name (OptiFine) turns
+// the whole list into an exclusion. Empty and not negated: every biome.
+struct BiomeFilter {
+    std::set<std::string> names;
+    bool                  negate = false;
+    bool                  any() const { return names.empty() && !negate; }
+};
+BiomeFilter biomeFilter(std::vector<std::string> const& javaNames);
+// `bedrockName` as the game names the biome ("minecraft:" is ignored).
+bool biomeOk(BiomeFilter const& filter, std::string_view bedrockName);
+// Bedrock biome name for a Java one (1.18+ and older names); unknown names are returned as they are.
+std::string bedrockBiomeName(std::string_view javaName);
+
 // Neighbours as seen on the face, in the face's own image space (u to the right,
 // v downwards, as the tile is drawn).
 enum Neighbour : uint8_t {
@@ -104,6 +119,19 @@ enum Neighbour : uint8_t {
 // left/right only (borders top and bottom), 4: connected on both sides but not across
 // the corner (only the corner pixel left).
 std::array<int, 4> compactQuarters(uint8_t neighbours);
+
+// ctm (47 tiles): the tile for a face from its 8 neighbours. A diagonal only counts when
+// both edges beside it connect too (OptiFine, Continuity).
+int ctmTile(uint8_t neighbours);
+// horizontal / vertical (4 tiles): 0 connects on the right (up for vertical), 1 both
+// ways, 2 on the left (down), 3 alone.
+int horizontalTile(uint8_t neighbours);
+int verticalTile(uint8_t neighbours);
+// horizontal+vertical / vertical+horizontal (7 tiles): the first method, and where that
+// connects nothing, the other direction on tiles 4..6 (a neighbour whose own row or
+// column carries on diagonally does not count).
+int horizontalVerticalTile(uint8_t neighbours);
+int verticalHorizontalTile(uint8_t neighbours);
 
 // Bilinear corner order of a quarter: index in compactQuarters' order -> its (u, v)
 // range within the face, 0..1.

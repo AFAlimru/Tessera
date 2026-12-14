@@ -25,6 +25,7 @@
 #include "mc/resources/ResourcePackManager.h"
 #include "mc/world/level/BlockPos.h"
 #include "mc/world/level/BlockSource.h"
+#include "mc/world/level/biome/Biome.h"
 #include "mc/world/level/block/Block.h"
 #include "mc/world/level/block/BlockType.h"
 #include "mc/world/level/block/registry/BlockTypeRegistry.h"
@@ -93,6 +94,7 @@ struct Live {
     std::map<std::string, std::vector<core::BlockMatch const*>> matchStates, connectStates;
     std::set<std::string>                                       matchAny, connectAny;
     bool                  overlay = false;
+    core::BiomeFilter     biomes;
 };
 
 struct Snapshot {
@@ -106,6 +108,9 @@ std::mutex                      gSnapMutex;
 std::shared_ptr<Snapshot const> gSnap;
 std::atomic<bool>               gActive{false};
 std::atomic<uint64_t>           gGeneration{1};
+std::atomic<bool>               gBiomeDiag{false}; // debug logging: log each biome name once
+std::mutex                      gBiomeSeenMutex;
+std::set<std::string>           gBiomeSeen;
 
 std::shared_ptr<Snapshot const> snapshot() {
     std::lock_guard lock(gSnapMutex);
@@ -682,24 +687,14 @@ void resolve() {
     snap->loaded       = loaded;
     UvRect const miss  = missingRect();
     auto valid = [&](UvRect const& r) { return r.valid() && !sameRect(r, miss); };
-    std::map<std::string, int> methodsSkipped;
     int                        order = 0;
     for (auto const& rule : loaded->rules) {
-        switch (rule.method) {
-        case core::Method::Compact:
-        case core::Method::Fixed:
-        case core::Method::Random:
-        case core::Method::Repeat:
-        case core::Method::Top:
-        case core::Method::Overlay:
-        case core::Method::OverlayFixed:
-        case core::Method::OverlayRandom:
-        case core::Method::OverlayRepeat: break;
-        default: ++methodsSkipped[core::methodName(rule.method)]; continue;
-        }
         Live live;
-        live.rule  = &rule;
-        live.order = order++;
+        live.rule   = &rule;
+        live.order  = order++;
+        live.biomes = core::biomeFilter(rule.biomes);
+        if (!rule.biomes.empty() && live.biomes.any() && gLog)
+            gLog->warn("CTM: {}: biomes has no names Tessera knows (numeric ids?); applies everywhere", rule.file);
         for (auto const& tile : rule.tiles) {
             UvRect r{};
             if (tile.kind == core::Tile::Kind::Image)
@@ -741,8 +736,9 @@ void resolve() {
                 if (m.props.empty()) live.connectAny.insert(b);
                 else live.connectStates[b].push_back(&m);
             }
-        live.overlay = rule.method == core::Method::Overlay || rule.method == core::Method::OverlayFixed
-                    || rule.method == core::Method::OverlayRandom || rule.method == core::Method::OverlayRepeat;
+        live.overlay = rule.method == core::Method::Overlay || rule.method == core::Method::OverlayCtm
+                    || rule.method == core::Method::OverlayFixed || rule.method == core::Method::OverlayRandom
+                    || rule.method == core::Method::OverlayRepeat;
         for (auto const& m : rule.matchBlocks)
             for (auto const& b : bedrockNamesOf(m)) {
                 live.blocks.insert(b);
@@ -762,13 +758,13 @@ void resolve() {
     if (gLog) {
         gLog->info("CTM: {} rule(s) active ({} by texture, {} block name(s))", snap->live.size(), snap->byTile.size(),
                    snap->byBlock.size());
-        for (auto const& [m, n] : methodsSkipped) gLog->warn("CTM: method {} is not supported yet ({} rule(s) left out)", m, n);
     }
     gGeneration.fetch_add(1);
     std::lock_guard lock(gSnapMutex);
     gSnap = snap->live.empty() ? nullptr : std::shared_ptr<Snapshot const>(snap);
     gActive.store(gSnap != nullptr);
     gDiag.store(debugLogging() ? 40 : 0);
+    gBiomeDiag.store(debugLogging());
     gPaneDiag.store(0); // per-quad pane lines: raise to debug panes again
 }
 
@@ -789,6 +785,22 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
     auto const& off    = tess.mPostTransformOffset.get();
     auto const& sc     = tess.mPostTransformScale.get();
     V3 const    origin = {(pos.x + off.x) * sc.x, (pos.y + off.y) * sc.y, (pos.z + off.z) * sc.z};
+
+    // The biome's name, looked up once per block and only when a rule asks.
+    std::optional<std::string> biome;
+    auto biomeAt = [&]() -> std::string const& {
+        if (!biome) {
+            biome.emplace();
+            try {
+                *biome = region.getBiome(pos).mHash->getString();
+            } catch (...) {}
+            if (gLog && gBiomeDiag.load(std::memory_order_relaxed)) {
+                std::lock_guard lock(gBiomeSeenMutex);
+                if (gBiomeSeen.insert(*biome).second) gLog->info("CTM: biome '{}' (first seen at {},{},{})", *biome, pos.x, pos.y, pos.z);
+            }
+        }
+        return *biome;
+    };
 
     for (size_t q = begin; q + 4 <= end; q += 4) {
         V3 p[4];
@@ -831,11 +843,13 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
         // wins. Overlays are collected separately: each one that matches is drawn.
         Live const*              best = nullptr;
         UvRect                   source{};
-        std::vector<Live const*> overlays;
+        std::vector<std::pair<Live const*, UvRect>> overlays;
         auto consider = [&](Live const& l, UvRect const& src) {
             if (!(l.rule->faces & core::dirBit(face)) || !heightOk(*l.rule, pos.y)) return;
+            if (!l.biomes.any() && !core::biomeOk(l.biomes, biomeAt())) return;
             if (l.overlay) {
-                if (std::find(overlays.begin(), overlays.end(), &l) == overlays.end()) overlays.push_back(&l);
+                if (std::none_of(overlays.begin(), overlays.end(), [&](auto const& o) { return o.first == &l; }))
+                    overlays.emplace_back(&l, src);
                 return;
             }
             if (!best || l.rule->weight > best->rule->weight) best = &l, source = src;
@@ -856,11 +870,14 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
         // Not on grass blocks: their alpha is a tint mask, so an overlay's see-through
         // pixels cannot be drawn there.
         if (tintMasked(block)) overlays.clear();
-        for (auto const* ov : overlays) {
+        for (auto const& [ov, ovSource] : overlays) {
             auto const& r = *ov->rule;
             std::vector<int> tiles;
             switch (r.method) {
             case core::Method::Overlay: tiles = core::overlayTiles(overlayNeighbours(*ov, block, pos, face, region)); break;
+            case core::Method::OverlayCtm:
+                tiles = {core::ctmTile(neighbours(*ov, block, ovSource, pos, face, region))};
+                break;
             case core::Method::OverlayFixed: tiles = {0}; break;
             case core::Method::OverlayRandom: tiles = {core::randomTile(r, pos.x, pos.y, pos.z, face)}; break;
             case core::Method::OverlayRepeat: {
@@ -911,6 +928,17 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
                 }
             break;
         }
+        case core::Method::Ctm: whole(core::ctmTile(neighbours(*best, block, source, pos, face, region))); break;
+        case core::Method::Horizontal:
+            whole(core::horizontalTile(neighbours(*best, block, source, pos, face, region)));
+            break;
+        case core::Method::Vertical: whole(core::verticalTile(neighbours(*best, block, source, pos, face, region))); break;
+        case core::Method::HorizontalVertical:
+            whole(core::horizontalVerticalTile(neighbours(*best, block, source, pos, face, region)));
+            break;
+        case core::Method::VerticalHorizontal:
+            whole(core::verticalHorizontalTile(neighbours(*best, block, source, pos, face, region)));
+            break;
         case core::Method::Fixed: whole(0); break;
         case core::Method::Random: whole(core::randomTile(rule, pos.x, pos.y, pos.z, face)); break;
         case core::Method::Repeat: {

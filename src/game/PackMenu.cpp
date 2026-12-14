@@ -1,6 +1,7 @@
 #include "game/PackMenu.h"
 #include "game/Engine.h"
 #include "game/FolderPacks.h"
+#include "game/LoadingScreen.h"
 #include "ui/ModMenuLink.h"
 #include "ui/Overlay.h"
 #include "ui/PackScreen.h"
@@ -11,6 +12,10 @@
 #include "ll/api/service/TargetedBedrock.h"
 
 #include "mc/client/game/ClientInstance.h"
+#include "mc/client/gui/screens/ScreenController.h"
+#include "mc/client/gui/screens/ScreenEvent.h"
+#include "mc/client/gui/screens/ScreenEventType.h"
+#include "mc/client/gui/ViewRequest.h"
 #include "mc/client/game/IMinecraftGame.h"
 #include "mc/client/network/ClientNetworkHandler.h"
 #include "mc/deps/core/resource/PackType.h"
@@ -36,6 +41,8 @@
 #include "mc/resources/ResourcePackManager.h"
 #include "mc/resources/ResourcePackStack.h"
 #include "mc/scripting/modules/PackManifest.h"
+
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <shared_mutex>
@@ -125,15 +132,19 @@ std::string displayName(PackManifest const& m) {
 
 // Reads the global stack from global_resource_packs.json and the user's packs from
 // the repository. The file is the game's own record of the global stack.
+// …/com.mojang/minecraftpe/global_resource_packs.json
+std::filesystem::path stackFile(IMinecraftGame& game) {
+    std::string skins = game.getResourcePackRepository().getCustomSkinDirectoryPath().value; // …/com.mojang/custom_skins
+    while (!skins.empty() && (skins.back() == '/' || skins.back() == '\\')) skins.pop_back();
+    std::filesystem::path base{std::u8string(skins.begin(), skins.end())};
+    return base.parent_path() / "minecraftpe" / "global_resource_packs.json";
+}
+
 bool loadPacks(IMinecraftGame& game) {
     gActive.clear();
     gInactive.clear();
     auto& repo = game.getResourcePackRepository();
-
-    std::string skins = repo.getCustomSkinDirectoryPath().value; // …/com.mojang/custom_skins
-    while (!skins.empty() && (skins.back() == '/' || skins.back() == '\\')) skins.pop_back();
-    std::filesystem::path base{std::u8string(skins.begin(), skins.end())};
-    gStackFile = base.parent_path() / "minecraftpe" / "global_resource_packs.json";
+    gStackFile = stackFile(game);
     // No file: no global pack is on (the game writes it once one is); the user's packs are still listed.
     std::ifstream     in(gStackFile, std::ios::binary);
     std::stringstream text;
@@ -367,14 +378,9 @@ void applyGlobalOrder(std::vector<std::string> const& ids) {
     apply(client->getMinecraftGame());
 }
 
-// Opens the pack screen (main thread); false when it cannot draw.
-bool openScreen() {
+// The game's language, from its options (game_language:zh_TW), for Tessera's own screens.
+void readLanguage() {
     try {
-        collectGlobalPacks();
-    } catch (...) {
-        if (gLog) gLog->warn("pack screen: could not list the global packs");
-    }
-    try { // the game's language, from its options (game_language:zh_TW)
         std::ifstream in(gStackFile.parent_path() / "options.txt");
         std::string   line, lang = "en_US";
         while (std::getline(in, line))
@@ -384,7 +390,29 @@ bool openScreen() {
                 break;
             }
         ui::packscreen::setLanguage(lang);
+        loading::setLanguage(lang);
     } catch (...) {}
+}
+
+} // namespace
+
+void readLanguage(IMinecraftGame& game) {
+    try {
+        if (gStackFile.empty()) gStackFile = stackFile(game);
+    } catch (...) {}
+    readLanguage();
+}
+
+namespace {
+
+// Opens the pack screen (main thread); false when it cannot draw.
+bool openScreen() {
+    try {
+        collectGlobalPacks();
+    } catch (...) {
+        if (gLog) gLog->warn("pack screen: could not list the global packs");
+    }
+    readLanguage();
     return ui::packscreen::open();
 }
 
@@ -610,8 +638,114 @@ bool consume(Packet& packet) {
 }
 
 // ---------------------------------------------------------------------------
+// The pause menu's "材質包" button
+// ---------------------------------------------------------------------------
+// Added to the game's own ui/pause_screen.json as it is read, under Settings, as the game draws
+// its other buttons. ModMenuBE (0.3.0 on) adds its own "Mods" button to that file only while it
+// is exactly the game's, so with ModMenuBE there Tessera puts a Mods button there too, with
+// ModMenuBE's marker for a menu that places its own (no second one is added), and opens
+// ModMenuBE through its API: that also works where ModMenuBE's own button is off (an older
+// ModMenuBE, or a game it has not checked).
+constexpr char kOpenEvent[] = "button.tessera_open_packs";
+constexpr char kModsEvent[] = "button.tessera_open_mods";
+std::atomic<bool> gButtonPressed{false};
+std::atomic<bool> gModsPressed{false};
+
+constexpr uint nameId(std::string_view name) {
+    uint h = 0x811C9DC5u;
+    for (char c : name) h = (h ^ uchar(c)) * 0x01000193u;
+    return h;
+}
+
+nlohmann::ordered_json pauseButton(char const* text, char const* event, char const* focus) {
+    using J = nlohmann::ordered_json;
+    J mapping = J::array(
+        {J{{"from_button_id", "button.menu_select"}, {"to_button_id", "$pressed_button_name"}, {"mapping_type", "pressed"}},
+         J{{"from_button_id", "button.menu_ok"}, {"to_button_id", "$pressed_button_name"}, {"mapping_type", "focused"}}}
+    );
+    return J{{"$button_text", text},           {"$pressed_button_name", event},     {"$focus_id", focus},
+             {"focus_identifier", focus},      {"focus_change_left", "FOCUS_OVERRIDE_STOP"},
+             {"focus_change_right", "friendsdrawer_button"}, {"anchor_from", "top_middle"}, {"anchor_to", "top_middle"},
+             {"button_mappings", mapping}};
+}
+
+// The game's pause menu with the button rows added; nullopt when the file is not the layout
+// this knows (another pack's version, or a later game's), which is then left alone.
+std::optional<std::string> withPackButton(std::string const& source) {
+    using J = nlohmann::ordered_json;
+    auto j = J::parse(source, nullptr, false, true);
+    if (j.is_discarded() || !j.is_object() || j.value("namespace", std::string{}) != "pause") return std::nullopt;
+    if (j.contains("tessera_packs_button@pause.pause_button_template") || j.contains("mmb_resource_pack_entry_v1")) return std::nullopt;
+    if (!j.contains("pause_button_template@common_buttons.light_text_button") || !j.contains("settings_button@pause.pause_button_template")
+        || !j.contains("menu_background@pause.transparent_background"))
+        return std::nullopt;
+    for (auto const& item : j.items())
+        if (item.key().starts_with("mmb_")) return std::nullopt; // another layout's ModMenu entry
+    auto& background = j["menu_background@pause.transparent_background"];
+    if (!background.is_object() || !background.contains("controls") || !background["controls"].is_array()) return std::nullopt;
+    J* rows = nullptr;
+    for (auto& entry : background["controls"])
+        if (entry.is_object() && entry.contains("button_panel") && entry["button_panel"].is_object()
+            && entry["button_panel"].contains("controls") && entry["button_panel"]["controls"].is_array())
+            rows = &entry["button_panel"]["controls"];
+    if (!rows) return std::nullopt;
+    size_t settings = rows->size();
+    for (size_t i = 0; i < rows->size(); ++i)
+        if ((*rows)[i].is_object() && (*rows)[i].contains("settings_button@pause.settings_button")) settings = i;
+    if (settings + 1 >= rows->size() || !(*rows)[settings + 1].contains("settings@pause.vertical_padding")) return std::nullopt;
+
+    HMODULE const mm      = GetModuleHandleW(L"ModMenuBE.dll");
+    bool const    modMenu = mm && GetProcAddress(mm, "ModMenu_GetApi");
+    J const    spacing = {{"size", J::array({0, 3})}};
+    std::vector<J> add;
+    if (modMenu) {
+        j["tessera_mods_button@pause.pause_button_template"] = pauseButton("Mods", kModsEvent, "tessera_pause_mods_button");
+        j["mmb_resource_pack_entry_v1"]                       = J{{"type", "panel"}, {"visible", false}};
+        add.push_back(J{{"tessera_mods@pause.tessera_mods_button", J::object()}});
+        add.push_back(J{{"tessera_mods_spacing@pause.vertical_padding", spacing}});
+    }
+    j["tessera_packs_button@pause.pause_button_template"] = pauseButton("材質包", kOpenEvent, "tessera_pause_packs_button");
+    add.push_back(J{{"tessera_packs@pause.tessera_packs_button", J::object()}});
+    add.push_back(J{{"tessera_packs_spacing@pause.vertical_padding", spacing}});
+    for (size_t k = 0; k < add.size(); ++k) rows->insert(rows->begin() + std::ptrdiff_t(settings + 2 + k), add[k]);
+    return j.dump();
+}
+
+// ---------------------------------------------------------------------------
 // Hooks
 // ---------------------------------------------------------------------------
+LL_TYPE_INSTANCE_HOOK(
+    PackFileHook, ll::memory::HookPriority::Normal, ResourcePack, &ResourcePack::getResource, bool,
+    Core::PathView const& name, std::string& stream, int subpack
+) {
+    bool const ok = origin(name, stream, subpack);
+    try {
+        if (ok && name.getUtf8StringView() == "ui/pause_screen.json")
+            if (auto patched = withPackButton(stream)) {
+                stream = std::move(*patched);
+                static std::atomic<bool> said{false};
+                if (!said.exchange(true) && gLog) gLog->info("pause menu: added the 材質包 button");
+            }
+    } catch (...) {}
+    return ok;
+}
+
+LL_TYPE_INSTANCE_HOOK(
+    ButtonEventHook, ll::memory::HookPriority::Normal, ScreenController, &ScreenController::$handleEvent, ::ui::ViewRequest,
+    ScreenEvent& event
+) {
+    try {
+        if (event.type == ScreenEventType::ButtonEvent) {
+            auto const& b = event.data->button;
+            bool const press = b->state == ButtonState::Down && b->previousState != ButtonState::Down;
+            if (b->id == nameId(kOpenEvent) || b->id == nameId(kModsEvent)) {
+                if (press) (b->id == nameId(kOpenEvent) ? gButtonPressed : gModsPressed).store(true);
+                return ::ui::ViewRequest::None;
+            }
+        }
+    } catch (...) {}
+    return origin(event);
+}
 LL_TYPE_INSTANCE_HOOK(
     CaptureByCommands, ll::memory::HookPriority::Normal, ClientNetworkHandler,
     static_cast<void (ClientNetworkHandler::*)(NetworkIdentifier const&, AvailableCommandsPacket const&)>(
@@ -691,6 +825,15 @@ void frame() {
             if (gLog) gLog->error("pack screen: setting the global stack threw");
         }
     }
+    if (gModsPressed.exchange(false) && !ui::modmenulink::openMenu()) chat("Tessera: ModMenuBE is not ready yet");
+    if (gButtonPressed.exchange(false)) {
+        try {
+            auto client = ll::service::getClientInstance();
+            if (!ui::packscreen::isOpen() && client && client->getLevel() && !openScreen()) open();
+        } catch (...) {
+            if (gLog) gLog->error("pack menu: opening from the pause menu threw");
+        }
+    }
     if (ui::packscreen::takeOpenRequest()) {
         auto client = ll::service::getClientInstance();
         if (client && client->getLevel() && !openScreen()) open(); // the form when the window cannot draw
@@ -711,6 +854,7 @@ void frame() {
             else if (action == "help") ui::packscreen::testShowTab(2);
             else if (action.starts_with("gapply")) ui::packscreen::testToggleGlobalAndApply(action.size() > 7 ? action.substr(7) : std::string());
             else if (action == "reload") requestHotReload();
+            else if (action == "loading_on" || action == "loading_off") loading::setEnabled(action == "loading_on");
             else if (!openScreen()) open();
         }
     }
@@ -765,6 +909,8 @@ bool install(ll::io::Logger& logger, bool globalPacks) {
     failures += CaptureByActorEvent::hook() != 0;
     failures += SendHook::hook() != 0;
     failures += SendToServerHook::hook() != 0;
+    failures += PackFileHook::hook() != 0;
+    failures += ButtonEventHook::hook() != 0;
     if (failures) logger.error("pack menu: {} hook(s) failed to install", failures);
     gInstalled = true;
     return failures == 0;
@@ -775,6 +921,8 @@ void uninstall() {
     ui::modmenulink::unregister();
     ui::packscreen::close();
     ui::overlay::uninstall();
+    ButtonEventHook::unhook();
+    PackFileHook::unhook();
     SendToServerHook::unhook();
     SendHook::unhook();
     CaptureByActorEvent::unhook();

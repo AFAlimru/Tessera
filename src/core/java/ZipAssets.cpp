@@ -42,6 +42,7 @@ ZipAssets::ZipAssets(std::filesystem::path const& file, std::string prefix) {
     for (size_t at = 0; at + 46 <= cd.size();) {
         if (u32(&cd[at]) != 0x02014b50) break;
         uint16_t const method = u16(&cd[at + 10]);
+        uint32_t const crc    = u32(&cd[at + 16]);
         uint32_t const csize  = u32(&cd[at + 20]);
         uint32_t const usize  = u32(&cd[at + 24]);
         uint16_t const nlen   = u16(&cd[at + 28]);
@@ -53,11 +54,24 @@ ZipAssets::ZipAssets(std::filesystem::path const& file, std::string prefix) {
         at += 46 + size_t(nlen) + xlen + clen;
         if (!name.starts_with(prefix) || name.ends_with("/")) continue;
         if (method != 0 && method != 8) continue;
-        mEntries[name] = Entry{local, csize, usize, method};
+        mEntries[name] = Entry{local, csize, usize, method, crc};
         mNames.push_back(std::move(name));
     }
     std::sort(mNames.begin(), mNames.end());
     mOk = !mEntries.empty();
+    std::error_code ec;
+    auto const      time = std::filesystem::last_write_time(file, ec).time_since_epoch().count();
+    mFileStamp           = stampMix(stampMix(1469598103934665603ull, &total, 8), &time, sizeof(time));
+}
+
+// The zip file as it is (its size and time) and the entry's CRC and size.
+std::optional<uint64_t> ZipAssets::stamp(std::string const& path) const {
+    auto it = mEntries.find(path);
+    if (it == mEntries.end()) return 0;
+    uint64_t h = stampMix(mFileStamp, path.data(), path.size());
+    h          = stampMix(h, &it->second.crc, 4);
+    h          = stampMix(h, &it->second.size, 8);
+    return h | 1;
 }
 
 std::optional<std::string> ZipAssets::read(std::string const& path) const {

@@ -7,11 +7,14 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <fstream>
 #include <map>
 #include <mutex>
 #include <set>
 #include <sstream>
+#include <unordered_map>
 
 namespace tessera::game::folderpacks {
 namespace {
@@ -28,39 +31,96 @@ std::string toUtf8(fs::path const& p) {
     return std::string(u.begin(), u.end());
 }
 
-// A pack unpacked in a folder: files are read from disk each time (edits show on F3+R).
+std::string lowerAscii(std::string s) {
+    for (auto& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+// A pack unpacked in a folder. Its files are listed once, the first time they are asked for,
+// and read from disk each time; a reload opens the folder afresh (refresh()), so edits and new
+// files show on F3+R. With many packs on, looking every file up on disk in every pack (most of
+// them failing) and walking each pack's folders for every listing froze the game for minutes.
 class DirAssets : public java::Assets {
 public:
     explicit DirAssets(fs::path root) : mRoot(std::move(root)) {}
 
     std::optional<std::string> read(std::string const& path) const override {
         if (path.empty() || path.find("..") != std::string::npos) return std::nullopt;
-        std::ifstream in(mRoot / fromUtf8(path), std::ios::binary);
+        index();
+        auto const it = mByLower.find(lowerAscii(path)); // Windows file names ignore case
+        if (it == mByLower.end()) return std::nullopt;
+        std::ifstream in(mRoot / fromUtf8(mFiles[it->second]), std::ios::binary);
         if (!in) return std::nullopt;
         std::stringstream s;
         s << in.rdbuf();
         return s.str();
     }
 
+    // The file's path, size and time, as the folder was listed. A file written in the last few
+    // seconds before that may still have been being written: not told this way.
+    std::optional<uint64_t> stamp(std::string const& path) const override {
+        if (path.empty() || path.find("..") != std::string::npos) return 0;
+        index();
+        auto const it = mByLower.find(lowerAscii(path));
+        if (it == mByLower.end()) return 0;
+        Meta const& m = mMeta[it->second];
+        if (!m.known || m.time + kRecent > mListedAt) return std::nullopt;
+        std::string const root = toUtf8(mRoot);
+        uint64_t          h    = java::stampMix(1469598103934665603ull, root.data(), root.size());
+        h                      = java::stampMix(h, mFiles[it->second].data(), mFiles[it->second].size());
+        h                      = java::stampMix(h, &m.size, 8);
+        h                      = java::stampMix(h, &m.time, 8);
+        return h | 1;
+    }
+
     std::vector<std::string> list(std::string const& prefix) const override {
         std::vector<std::string> out;
         if (prefix.find("..") != std::string::npos) return out;
-        auto const       slash = prefix.rfind('/');
-        fs::path const   dir   = slash == std::string::npos ? mRoot : mRoot / fromUtf8(prefix.substr(0, slash));
-        std::error_code  ec;
-        if (!fs::is_directory(dir, ec)) return out;
-        for (auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec);
-             !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-            if (!it->is_regular_file(ec)) continue;
-            std::string rel = toUtf8(it->path().lexically_relative(mRoot));
-            if (rel.starts_with(prefix)) out.push_back(std::move(rel));
-        }
-        std::sort(out.begin(), out.end());
+        index();
+        for (auto it = std::lower_bound(mFiles.begin(), mFiles.end(), prefix); it != mFiles.end() && it->starts_with(prefix); ++it)
+            out.push_back(*it);
         return out;
     }
 
 private:
-    fs::path mRoot;
+    void index() const {
+        std::call_once(mIndexed, [this] {
+            // Each file with its size and time, for stamp(): the listing has them (no file is opened).
+            mListedAt = fs::file_time_type::clock::now().time_since_epoch().count();
+            std::vector<std::pair<std::string, Meta>> found;
+            std::error_code ec;
+            for (auto it = fs::recursive_directory_iterator(mRoot, fs::directory_options::skip_permission_denied, ec);
+                 !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+                std::error_code e2;
+                if (!it->is_regular_file(e2)) continue;
+                Meta       m;
+                auto const size = it->file_size(e2);
+                auto const time = e2 ? fs::file_time_type{} : it->last_write_time(e2);
+                if (!e2) m = Meta{true, uint64_t(size), int64_t(time.time_since_epoch().count())};
+                found.emplace_back(toUtf8(it->path().lexically_relative(mRoot)), m);
+            }
+            std::sort(found.begin(), found.end(), [](auto const& x, auto const& y) { return x.first < y.first; });
+            for (auto& [name, m] : found) {
+                mFiles.push_back(std::move(name));
+                mMeta.push_back(m);
+            }
+            for (size_t i = 0; i < mFiles.size(); ++i) mByLower.emplace(lowerAscii(mFiles[i]), i);
+        });
+    }
+
+    struct Meta {
+        bool     known = false;
+        uint64_t size  = 0;
+        int64_t  time  = 0; // file_time_type ticks
+    };
+    static constexpr int64_t kRecent = std::chrono::duration_cast<fs::file_time_type::duration>(std::chrono::seconds(3)).count();
+
+    fs::path                                        mRoot;
+    mutable std::vector<Meta>                       mMeta; // as mFiles
+    mutable int64_t                                 mListedAt = 0;
+    mutable std::once_flag                          mIndexed;
+    mutable std::vector<std::string>                mFiles; // relative, '/', sorted
+    mutable std::unordered_map<std::string, size_t> mByLower;
 };
 
 // A zip whose pack sits one folder down ("MyPack/assets/..."), as some downloads are made.
@@ -68,6 +128,7 @@ class Prefixed : public java::Assets {
 public:
     Prefixed(std::shared_ptr<java::ZipAssets> inner, std::string prefix) : mInner(std::move(inner)), mPrefix(std::move(prefix)) {}
     std::optional<std::string> read(std::string const& path) const override { return mInner->read(mPrefix + path); }
+    std::optional<uint64_t>    stamp(std::string const& path) const override { return mInner->stamp(mPrefix + path); }
     std::vector<std::string>   list(std::string const& prefix) const override {
         auto out = mInner->list(mPrefix + prefix);
         for (auto& s : out) s.erase(0, mPrefix.size());
@@ -236,18 +297,42 @@ bool save(std::vector<Entry> const& packs) {
     }
 }
 
+namespace {
+std::mutex                   gCurrentMutex;
+std::shared_ptr<Stack const> gCurrent; // built on first use after refresh()
+std::atomic<uint64_t>        gGeneration{0};
+} // namespace
+
+uint64_t generation() { return gGeneration.load(std::memory_order_acquire); }
+
+void refresh() {
+    gGeneration.fetch_add(1, std::memory_order_acq_rel);
+    {
+        std::lock_guard lock(gMutex);
+        for (auto it = gOpened.begin(); it != gOpened.end();) // folders: listed afresh
+            it = it->second.stamp == 0 ? gOpened.erase(it) : std::next(it);
+    }
+    std::lock_guard lock(gCurrentMutex);
+    gCurrent = nullptr;
+}
+
 std::shared_ptr<Stack const> current() {
+    std::lock_guard current(gCurrentMutex);
+    if (gCurrent) return gCurrent;
     auto stack = std::make_shared<Stack>();
     if (gFolder.empty()) return stack;
-    auto const     packs = all();
-    std::lock_guard lock(gMutex);
-    for (auto const& e : packs) {
-        if (!e.on) continue;
-        if (auto a = open(e.name)) {
-            stack->mPacks.push_back(std::move(a));
-            stack->mNames.push_back(e.name);
+    auto const packs = all();
+    {
+        std::lock_guard lock(gMutex);
+        for (auto const& e : packs) {
+            if (!e.on) continue;
+            if (auto a = open(e.name)) {
+                stack->mPacks.push_back(std::move(a));
+                stack->mNames.push_back(e.name);
+            }
         }
     }
+    gCurrent = stack;
     return stack;
 }
 
@@ -255,6 +340,14 @@ std::optional<std::string> Stack::read(std::string const& path) const {
     for (auto const& p : mPacks)
         if (auto r = p->read(path)) return r;
     return std::nullopt;
+}
+
+std::optional<uint64_t> Stack::stamp(std::string const& path) const {
+    for (auto const& p : mPacks) {
+        auto s = p->stamp(path);
+        if (!s || *s) return s; // the first pack that has it is the one read
+    }
+    return 0;
 }
 
 std::vector<std::string> Stack::readAll(std::string const& path) const {

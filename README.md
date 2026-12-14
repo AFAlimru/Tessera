@@ -1,3 +1,5 @@
+<img src="docs/images/icon.png" width="96" alt="Tessera icon" align="right">
+
 # Tessera
 
 LeviLamina client mod for Minecraft Bedrock (1.26.60, Windows): resource packs can use the **Java Edition resource pack format** for blocks and items — block states, 3D models, OptiFine connected textures and CIT, 1.21.4 item definitions, labPBR — on top of everything they already do as Bedrock packs.

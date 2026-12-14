@@ -9,6 +9,10 @@ takes from the player's own game. No vanilla file is copied into the pack.
 
 Also runs make_showcase_pack.py into this pack (seamless glass, 3D crafting table and lantern),
 so the 3D test pack and the info pack ship as one.
+
+Names: block/tessera_info/<block>/<state>_<value> for what belongs to one block (a model and its
+pictures: redstone_wire/power_5, repeater/delay_2_on, note_block/instrument_banjo); pictures shared
+by several blocks in digits/ (digits/white_7, digits/gold_3) and arrows/; on/off for two-way states.
 """
 import json, os, shutil, subprocess, sys
 from PIL import Image
@@ -78,9 +82,13 @@ def text_width(s):
 BOXES = {}  # texture -> (x0, y0, x1, y1) of its opaque plate, in pixels
 
 
-def number_texture(name, s, color, y=6):
+COLOR_NAMES = {(255, 255, 255, 255): 'white', (255, 220, 90, 255): 'gold'}
+
+
+def number_texture(s, color, y=6, name=None):
     """Digits on a small solid black plate (no see-through pixels: some blocks draw in an opaque
-    layer, where transparency would show black anyway)."""
+    layer, where transparency would show black anyway). Shared by every block showing the same
+    number: digits/<colour>_<number> (_raised: drawn higher on the plate); `name` for one of its own."""
     img = Image.new('RGBA', (16, 16), (0, 0, 0, 0))
     x = (16 - text_width(s)) // 2
     box = (x - 1, y - 1, x + text_width(s) + 1, y + 6)
@@ -88,7 +96,8 @@ def number_texture(name, s, color, y=6):
         for xx in range(box[0], box[2]):
             img.putpixel((xx, yy), OUTLINE)
     draw_text(img, s, x, y, color, outline=None)
-    name = f'{name}_{color[0]:02x}{color[1]:02x}{color[2]:02x}_{y}'
+    if name is None:
+        name = f'digits/{COLOR_NAMES[color]}_{s}' + ('' if y == 6 else '_raised')
     img.save(path('textures', 'block', 'tessera_info', name + '.png'))
     BOXES[TX + name] = box
     return TX + name
@@ -133,7 +142,7 @@ def dust_tag(power):
             border = xx in (x0, x0 + w - 1) or yy in (y0, y0 + h - 1)
             img.putpixel((xx, yy), edge if border else fill)
     draw_text(img, s_, x0 + 2, y0 + 2, WHITE, outline=None)
-    name = f'dust_{power}'
+    name = f'redstone_wire/tag_{power}'
     img.save(path('textures', 'block', 'tessera_info', name + '.png'))
     BOXES[TX + name] = (x0, y0, x0 + w, y0 + h)
     return TX + name
@@ -253,7 +262,7 @@ def redstone_wire():
         m = {'ambientocclusion': False, 'textures': {'n': t, 'particle': t},
              'elements': [{'from': [5, 0.6, 5], 'to': [11, 0.6, 11], 'shade': False,
                            'faces': {'up': {'uv': [0, 0, 16, 16], 'texture': '#n', 'rotation': SOUTH}}}]}
-        parts.append({'when': {'power': str(p)}, 'apply': {'model': model(f'dust_{p}', m)}})
+        parts.append({'when': {'power': str(p)}, 'apply': {'model': model(f'redstone_wire/power_{p}', m)}})
     save({'multipart': parts}, 'blockstates', 'redstone_wire.json')
 
 
@@ -291,7 +300,7 @@ def dust_number(power):
                             img.putpixel((x0 + i * 8 + xx * 2 + dx, 2 + yy * 2 + dy), WHITE)
     for x in range(x0, x0 + w):
         img.putpixel((x, 14), WHITE)
-    name = f'dust_{power}'
+    name = f'redstone_wire/power_{power}'
     img.save(path('textures', 'block', 'tessera_info', name + '.png'))
     return TX + name
 
@@ -301,8 +310,8 @@ def plates():
         parts = [{'when': {'power': '0'}, 'apply': {'model': mc(block)}},
                  {'when': {'power': '|'.join(str(p) for p in range(1, 16))}, 'apply': {'model': mc(block + '_down')}}]
         for p in range(16):
-            t = number_texture(f'signal_{p}', str(p), WHITE)
-            parts.append({'when': {'power': str(p)}, 'apply': {'model': model(f'plate_{p}', flat_top(t, 1.05 if p == 0 else 0.55, rot=SOUTH))}})
+            t = number_texture(str(p), WHITE)
+            parts.append({'when': {'power': str(p)}, 'apply': {'model': model(f'weighted_pressure_plate/power_{p}', flat_top(t, 1.05 if p == 0 else 0.55, rot=SOUTH))}})
         save({'multipart': parts}, 'blockstates', block + '.json')
 
 
@@ -310,8 +319,8 @@ def daylight_detector():
     parts = [{'when': {'inverted': 'false'}, 'apply': {'model': mc('daylight_detector')}},
              {'when': {'inverted': 'true'}, 'apply': {'model': mc('daylight_detector_inverted')}}]
     for p in range(16):
-        t = number_texture(f'signal_{p}', str(p), WHITE)
-        parts.append({'when': {'power': str(p)}, 'apply': {'model': model(f'daylight_{p}', flat_top(t, 6.05, rot=SOUTH))}})
+        t = number_texture(str(p), WHITE)
+        parts.append({'when': {'power': str(p)}, 'apply': {'model': model(f'daylight_detector/power_{p}', flat_top(t, 6.05, rot=SOUTH))}})
     save({'multipart': parts}, 'blockstates', 'daylight_detector.json')
 
 
@@ -345,19 +354,19 @@ INSTRUMENTS = {  # 6x6 pictures, colour
 def note_block():
     parts = [{'apply': {'model': mc('note_block')}}]
     for n in range(25):
-        t = number_texture(f'note_{n}', str(n), WHITE)
-        parts.append({'when': {'note': str(n)}, 'apply': {'model': model(f'note_{n}', side_faces(t, ('north', 'south', 'east', 'west')))}})
+        t = number_texture(str(n), WHITE)
+        parts.append({'when': {'note': str(n)}, 'apply': {'model': model(f'note_block/note_{n}', side_faces(t, ('north', 'south', 'east', 'west')))}})
     for inst, (rows, col) in INSTRUMENTS.items():
-        t = glyph_plate(f'inst_{inst}', rows, col + (255,), size=8)
-        parts.append({'when': {'instrument': inst}, 'apply': {'model': model(f'inst_{inst}', side_faces(t, ('up',), rotations={'up': SOUTH}))}})
+        t = glyph_plate(f'note_block/instrument_{inst}', rows, col + (255,), size=8)
+        parts.append({'when': {'instrument': inst}, 'apply': {'model': model(f'note_block/instrument_{inst}', side_faces(t, ('up',), rotations={'up': SOUTH}))}})
     save({'multipart': parts}, 'blockstates', 'note_block.json')
 
 
 def target():
     parts = [{'apply': {'model': mc('target')}}]
     for p in range(1, 16):
-        t = number_texture(f'signal_{p}', str(p), WHITE)
-        parts.append({'when': {'power': str(p)}, 'apply': {'model': model(f'target_{p}', all_sides(t))}})
+        t = number_texture(str(p), WHITE)
+        parts.append({'when': {'power': str(p)}, 'apply': {'model': model(f'target/power_{p}', all_sides(t))}})
     save({'multipart': parts}, 'blockstates', 'target.json')
 
 
@@ -372,8 +381,9 @@ def repeater():
     parts = []
     for d in range(1, 5):
         for powered in ('false', 'true'):
-            t = corner_digit(f'delay_{d}_{powered}', str(d), LIT if powered == 'true' else GREY)
-            model(f'delay_{d}_{powered}', flat_top(t, 2.05))
+            name = f'repeater/delay_{d}_' + ('on' if powered == 'true' else 'off')
+            t = corner_digit(name, str(d), LIT if powered == 'true' else GREY)
+            model(name, flat_top(t, 2.05))
         for facing, y in FACING_Y.items():
             for locked in ('false', 'true'):
                 for powered in ('false', 'true'):
@@ -382,14 +392,14 @@ def repeater():
                                   'apply': {'model': mc(base), 'y': y}})
             for powered in ('false', 'true'):
                 parts.append({'when': {'delay': str(d), 'facing': facing, 'powered': powered},
-                              'apply': {'model': NS + f'delay_{d}_{powered}', 'y': y}})
+                              'apply': {'model': NS + f'repeater/delay_{d}_' + ('on' if powered == 'true' else 'off'), 'y': y}})
     save({'multipart': parts}, 'blockstates', 'repeater.json')
 
 
 def comparator():
     parts = []
-    minus = corner_digit('subtract', '-', LIT)
-    mm = model('subtract', flat_top(minus, 2.05))
+    minus = corner_digit('comparator/mode_subtract', '-', LIT)
+    mm = model('comparator/mode_subtract', flat_top(minus, 2.05))
     for facing, y in FACING_Y.items():
         for mode in ('compare', 'subtract'):
             for powered in ('false', 'true'):
@@ -405,8 +415,8 @@ def composter():
     for lv in range(1, 9):
         parts.append({'when': {'level': str(lv)}, 'apply': {'model': mc('composter_contents' + (str(lv) if lv < 8 else '_ready'))}})
     for lv in range(9):
-        t = number_texture(f'level_{lv}', str(lv), WHITE)
-        parts.append({'when': {'level': str(lv)}, 'apply': {'model': model(f'composter_{lv}', flat_top(t, heights.get(lv, 2) + 0.05, rot=SOUTH))}})
+        t = number_texture(str(lv), WHITE)
+        parts.append({'when': {'level': str(lv)}, 'apply': {'model': model(f'composter/level_{lv}', flat_top(t, heights.get(lv, 2) + 0.05, rot=SOUTH))}})
     save({'multipart': parts}, 'blockstates', 'composter.json')
 
 
@@ -414,8 +424,8 @@ def respawn_anchor():
     parts = []
     for c in range(5):
         parts.append({'when': {'charges': str(c)}, 'apply': {'model': mc(f'respawn_anchor_{c}')}})
-        t = number_texture(f'level_{c}', str(c), GOLD)
-        parts.append({'when': {'charges': str(c)}, 'apply': {'model': model(f'anchor_{c}', all_sides(t))}})
+        t = number_texture(str(c), GOLD)
+        parts.append({'when': {'charges': str(c)}, 'apply': {'model': model(f'respawn_anchor/charges_{c}', all_sides(t))}})
     save({'multipart': parts}, 'blockstates', 'respawn_anchor.json')
 
 
@@ -426,9 +436,9 @@ def beehives():
             for h in range(6):
                 parts.append({'when': {'facing': facing, 'honey_level': str(h)},
                               'apply': {'model': mc(block + ('_honey' if h == 5 else '_empty')), 'y': y}})
-                t = number_texture(f'level_{h}', str(h), GOLD, y=9)
+                t = number_texture(str(h), GOLD, y=9)
                 parts.append({'when': {'facing': facing, 'honey_level': str(h)},
-                              'apply': {'model': model(f'honey_{h}', front(t)), 'y': y}})
+                              'apply': {'model': model(f'beehive/honey_level_{h}', front(t)), 'y': y}})
         save({'multipart': parts}, 'blockstates', block + '.json')
 
 
@@ -437,15 +447,15 @@ def cauldron():
     parts = []
     for lv, (m, h) in levels.items():
         parts.append({'when': {'level': str(lv)}, 'apply': {'model': mc(m)}})
-        t = number_texture(f'level_{lv}', str(lv), WHITE)
-        parts.append({'when': {'level': str(lv)}, 'apply': {'model': model(f'cauldron_{lv}', flat_top(t, h + 0.05, rot=SOUTH))}})
+        t = number_texture(str(lv), WHITE)
+        parts.append({'when': {'level': str(lv)}, 'apply': {'model': model(f'water_cauldron/level_{lv}', flat_top(t, h + 0.05, rot=SOUTH))}})
     save({'multipart': parts}, 'blockstates', 'water_cauldron.json')
 
 
 def jukebox():
-    t = number_texture('record', '~', GOLD)
+    t = number_texture('~', GOLD, name='jukebox/has_record')
     save({'multipart': [{'apply': {'model': mc('jukebox')}},
-                        {'when': {'has_record': 'true'}, 'apply': {'model': model('record', flat_top(t, 16, rot=SOUTH))}}]},
+                        {'when': {'has_record': 'true'}, 'apply': {'model': model('jukebox/has_record', flat_top(t, 16, rot=SOUTH))}}]},
          'blockstates', 'jukebox.json')
 
 
@@ -456,7 +466,7 @@ ARROW_ROT = {'up': 0, 'down': 180, 'east': 90, 'west': 270}  # pictures pointing
 
 
 def arrows(name, active, back=False):
-    t = glyph_plate(f'arrow_{"on" if active else "off"}', ARROW, LIT if active else GREY)
+    t = glyph_plate(f'arrows/{"on" if active else "off"}', ARROW, LIT if active else GREY)
     rot = {f: (r + 180) % 360 if back else r for f, r in ARROW_ROT.items()}
     return model(name, side_faces(t, ARROW_FACES, rotations=rot))
 
@@ -465,8 +475,8 @@ def facing_parts(base_for, active_key, active_values=('true',), back=False):
     """base_for(facing, active) -> (model, x, y) of the block itself. back: arrows point away
     from the front (where an observer sends its signal)."""
     parts = []
-    tag = '_back' if back else ''
-    on, off = arrows('arrows_on' + tag, True, back), arrows('arrows_off' + tag, False, back)
+    way = 'away_from_front' if back else 'to_front'  # where the arrows point
+    on, off = arrows(f'arrows/{way}_on', True, back), arrows(f'arrows/{way}_off', False, back)
     for facing, (x, y) in FACE_ROT.items():
         for active in ('false', 'true'):
             m, bx, by = base_for(facing, active)
@@ -489,8 +499,8 @@ def pistons():
     # The pushed-out head shows a red dot in the middle of its face, as XeKr marks it. Bedrock
     # draws the arm itself (not from a blockstate), so the dot belongs to the base, one block
     # ahead: on the head's face (z = -16, just in front of it).
-    dot = glyph_plate('piston_dot', ['1'], LIT, size=2, bg=LIT)
-    dm = model('piston_head_dot', {'textures': {'n': dot, 'particle': dot},
+    dot = glyph_plate('piston/extended_dot', ['1'], LIT, size=2, bg=LIT)
+    dm = model('piston/extended_dot', {'textures': {'n': dot, 'particle': dot},
                                    'elements': [{'from': [7, 7, -16.05], 'to': [9, 9, -16.05],
                                                  'faces': {'north': {'uv': [7, 7, 9, 9], 'texture': '#n'}}}]})
     for block in ('piston', 'sticky_piston'):
@@ -576,10 +586,11 @@ def dispensers():
         dim, lit = DISPENSER_COLORS[block]
         models = {}
         for state, rgb in (('false', dim), ('true', lit)):
-            t = solid(f'{block}_{state}', rgb)
+            name = f'{block}/' + ('triggered' if state == 'true' else 'idle')
+            t = solid(name, rgb)
             faces = {f: (CHANNEL, ARROW_ROT[f]) for f in ARROW_FACES}
             faces['south'] = (BACK_BAR, 0)
-            models[state] = model(f'{block}_{state}', strips(t, faces))
+            models[state] = model(name, strips(t, faces))
         parts = []
         for facing, (x, y) in FACE_ROT.items():
             for triggered in ('false', 'true'):
@@ -605,10 +616,10 @@ def dispensers():
 
 
 def hopper():
-    lock = glyph_plate('locked', CROSS, LIT, size=8)
-    lm = model('hopper_locked', side_faces(lock, ('north', 'south', 'east', 'west'), cull=False))
+    lock = glyph_plate('hopper/disabled', CROSS, LIT, size=8)
+    lm = model('hopper/disabled', side_faces(lock, ('north', 'south', 'east', 'west'), cull=False))
     # the plate sits on the hopper's top part (y 10..16): shift it there
-    data = json.load(open(path('models', 'block', 'tessera_info', 'hopper_locked.json'), encoding='utf-8'))
+    data = json.load(open(path('models', 'block', 'tessera_info', 'hopper', 'disabled.json'), encoding='utf-8'))
     for e in data['elements']:
         e['from'][1], e['to'][1] = 10.5, 15.5
     # and on the floor inside the bowl (y 11), seen from above: a hopper minecart's walls hide
@@ -616,7 +627,7 @@ def hopper():
     x0, z0, x1, z1 = BOXES[lock]
     data['elements'].append({'from': [x0, 11.05, z0], 'to': [x1, 11.05, z1],
                              'faces': {'up': {'uv': [x0, z0, x1, z1], 'texture': '#n'}}})
-    save(data, 'models', 'block', 'tessera_info', 'hopper_locked.json')
+    save(data, 'models', 'block', 'tessera_info', 'hopper', 'disabled.json')
     parts = []
     for facing, y in {'down': None, 'north': 0, 'east': 90, 'south': 180, 'west': 270}.items():
         ap = {'model': mc('hopper' if facing == 'down' else 'hopper_side')}
@@ -626,7 +637,7 @@ def hopper():
     parts.append({'when': {'enabled': 'false'}, 'apply': {'model': lm}})
     # Output direction on the funnel (x/z 4..12, y 4..10): down -> arrows down on all four
     # sides; sideways -> arrows on the two sides along it, pointing that way.
-    small = glyph_plate('arrow_small', ['0110', '1111', '0110', '0110'], WHITE, size=6)
+    small = glyph_plate('hopper/output_arrow', ['0110', '1111', '0110', '0110'], WHITE, size=6)
 
     def funnel(sides, rots):
         els = []
@@ -644,8 +655,8 @@ def hopper():
             face = {'uv': [5, 5, 11, 11], 'texture': '#n', 'rotation': rots[f]}
             els.append({'from': fr, 'to': to, 'faces': {f: face}})
         return {'textures': {'n': small, 'particle': small}, 'elements': els}
-    down = model('hopper_down', funnel(('north', 'south', 'east', 'west'), {f: 180 for f in ('north', 'south', 'east', 'west')}))
-    side = model('hopper_out', funnel(('east', 'west'), {'east': 90, 'west': 270}))
+    down = model('hopper/output_down', funnel(('north', 'south', 'east', 'west'), {f: 180 for f in ('north', 'south', 'east', 'west')}))
+    side = model('hopper/output_side', funnel(('east', 'west'), {'east': 90, 'west': 270}))
     parts.append({'when': {'facing': 'down'}, 'apply': {'model': down}})
     for facing, y in {'north': 0, 'east': 90, 'south': 180, 'west': 270}.items():
         ap = {'model': side}
@@ -661,8 +672,8 @@ BUTTONS = ['oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'mangrove',
 
 def buttons():
     """A pressed button shows a red top (and an unpressed one stays as it is)."""
-    lit = glyph_plate('button_lit', ['1'], LIT, size=4, bg=LIT)
-    m = model('button_lit', {'textures': {'n': lit, 'particle': lit},
+    lit = glyph_plate('button/pressed', ['1'], LIT, size=4, bg=LIT)
+    m = model('button/pressed', {'textures': {'n': lit, 'particle': lit},
                              'elements': [{'from': [5.5, 1.05, 6.5], 'to': [10.5, 1.05, 9.5],
                                            'faces': {'up': {'uv': [6, 6, 10, 10], 'texture': '#n'}}}]})
     rot = {'floor': {'north': (0, 0), 'east': (0, 90), 'south': (0, 180), 'west': (0, 270)},
@@ -737,16 +748,16 @@ def level_overlay(s):
 
 
 def books():
-    level_tex = {lv: item_texture(f'level_{lv}', level_overlay(ROMAN[lv])) for lv in ROMAN}
-    gem_tex = {cat: item_texture(f'gem_{cat}', gem(col)) for cat, (col, _) in CATEGORY.items()}
+    level_tex = {lv: item_texture(f'enchanted_book/level_{lv}', level_overlay(ROMAN[lv])) for lv in ROMAN}
+    gem_tex = {cat: item_texture(f'enchanted_book/category_{cat}', gem(col)) for cat, (col, _) in CATEGORY.items()}
     for cat, (_, names) in CATEGORY.items():
         for ench in names:
             for lv in range(1, MAX_LEVEL[ench] + 1):
-                name = f'book_{ench}_{lv}'
+                name = f'enchanted_book/{ench}_{lv}'
                 save({'parent': 'minecraft:item/generated',
                       'textures': {'layer0': 'minecraft:item/enchanted_book', 'layer1': gem_tex[cat], 'layer2': level_tex[lv]}},
                      'models', 'item', 'tessera_info', name + '.json')
-                with open(path('optifine', 'cit', 'tessera_info', 'books', f'{ench}_{lv}.properties'), 'w', encoding='utf-8') as f:
+                with open(path('optifine', 'cit', 'tessera_info', 'enchanted_book', f'{ench}_{lv}.properties'), 'w', encoding='utf-8') as f:
                     f.write(f'type=item\nitems=enchanted_book\nenchantmentIDs=minecraft:{ench}\nenchantmentLevels={lv}\n'
                             f'model=minecraft:item/tessera_info/{name}\n')
 
@@ -759,22 +770,22 @@ LONG = ['night_vision', 'invisibility', 'leaping', 'fire_resistance', 'swiftness
 
 
 def potions():
-    marks = {'strong': item_texture('potion_strong', level_overlay('II')), 'long': item_texture('potion_long', level_overlay('+'))}
+    marks = {'strong': item_texture('potion/strong', level_overlay('II')), 'long': item_texture('potion/long', level_overlay('+'))}
     for item, overlay, bottle in (('potion', 'item/potion_overlay', 'item/potion'),
                                   ('splash_potion', 'item/potion_overlay', 'item/splash_potion'),
                                   ('lingering_potion', 'item/potion_overlay', 'item/lingering_potion')):
         for kind in ('strong', 'long'):
             save({'parent': 'minecraft:item/generated',
                   'textures': {'layer0': 'minecraft:' + overlay, 'layer1': 'minecraft:' + bottle, 'layer2': marks[kind]}},
-                 'models', 'item', 'tessera_info', f'{item}_{kind}.json')
+                 'models', 'item', 'tessera_info', item, f'{kind}.json')
         tint = [{'type': 'minecraft:potion', 'default': -13083194}]
         cases = []
         for p in STRONG:
             cases.append({'when': [{'potion': f'minecraft:strong_{p}'}],
-                          'model': {'type': 'minecraft:model', 'model': f'minecraft:item/tessera_info/{item}_strong', 'tints': tint}})
+                          'model': {'type': 'minecraft:model', 'model': f'minecraft:item/tessera_info/{item}/strong', 'tints': tint}})
         for p in LONG:
             cases.append({'when': [{'potion': f'minecraft:long_{p}'}],
-                          'model': {'type': 'minecraft:model', 'model': f'minecraft:item/tessera_info/{item}_long', 'tints': tint}})
+                          'model': {'type': 'minecraft:model', 'model': f'minecraft:item/tessera_info/{item}/long', 'tints': tint}})
         save({'model': {'type': 'minecraft:select', 'property': 'minecraft:component', 'component': 'minecraft:potion_contents',
                         'cases': cases, 'fallback': {'type': 'minecraft:model', 'model': f'minecraft:item/{item}', 'tints': tint}}},
              'items', item + '.json')
@@ -784,12 +795,12 @@ def potions():
 # Scaffolding at the end of its reach (hanging, distance 6 or 7: one more would fall), as
 # XeKr marks it: a red frame on the top.
 def scaffolding():
-    t = solid('scaffold_limit', (230, 30, 30))
+    t = solid('scaffolding/at_limit', (230, 30, 30))
     els = []
     for u0, v0, u1, v1 in _square(3, 3, 10):
         els.append({'from': [u0, 16.02, v0], 'to': [u1, 16.02, v1],
                     'faces': {'up': {'uv': [0, 0, 1, 1], 'texture': '#n'}, 'down': {'uv': [0, 0, 1, 1], 'texture': '#n'}}})
-    m = model('scaffolding_limit', {'textures': {'n': t, 'particle': t}, 'elements': els})
+    m = model('scaffolding/at_limit', {'textures': {'n': t, 'particle': t}, 'elements': els})
     save({'multipart': [
         {'when': {'bottom': 'false'}, 'apply': {'model': mc('scaffolding_stable')}},
         {'when': {'bottom': 'true'}, 'apply': {'model': mc('scaffolding_unstable')}},
@@ -898,10 +909,10 @@ def main():
                    check=True)
     with open(os.path.join(ROOT, 'manifest.json'), 'w', encoding='utf-8') as f:
         json.dump({'format_version': 2,
-                   'header': {'name': 'Tessera Redstone Info + 3D',
-                              'description': 'Redstone power, note pitch, levels and enchantment levels as pixel digits; seamless glass, 3D crafting table and lantern (needs the Tessera mod)',
-                              'uuid': '3d1c9a8e-6b24-4f7d-9e5a-2c8b1f0a7d31', 'version': [1, 0, 0], 'min_engine_version': [1, 21, 0]},
-                   'modules': [{'type': 'resources', 'uuid': 'a7e2c4b9-1d3f-4a68-b5c0-9e8d7f6a5b42', 'version': [1, 0, 0]}]},
+                   'header': {'name': 'Tessera Example: Redstone Info & 3D Showcase',
+                              'description': 'Example pack for the Tessera mod. Info: redstone power, note pitch, levels and enchantment levels as pixel digits. Showcase: seamless glass, 3D crafting table and lantern.',
+                              'uuid': '3d1c9a8e-6b24-4f7d-9e5a-2c8b1f0a7d31', 'version': [1, 2, 0], 'min_engine_version': [1, 21, 0]},
+                   'modules': [{'type': 'resources', 'uuid': 'a7e2c4b9-1d3f-4a68-b5c0-9e8d7f6a5b42', 'version': [1, 2, 0]}]},
                   f, indent=2)
     icon = Image.new('RGBA', (64, 64), (30, 32, 40, 255))
     big = Image.new('RGBA', (16, 16), (0, 0, 0, 0))

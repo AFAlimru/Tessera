@@ -3,6 +3,7 @@
 #include "game/Providers.h"
 #include "game/Ctm.h"
 #include "game/FolderPacks.h"
+#include "game/LoadingScreen.h"
 #include "game/Items.h"
 #include "game/JavaPacks.h"
 #include "game/PackMenu.h"
@@ -75,6 +76,8 @@
 #include <charconv>
 #include <chrono>
 #include <format>
+#include <fstream>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <glm/gtc/matrix_transform.hpp>
@@ -118,6 +121,14 @@ std::atomic<bool>               gRebuildAllChunks{false}; // set when resources 
 // 2 atlas finished (block textures still point at the old atlas).
 std::atomic<int>                gHotStage{0};
 std::atomic<bool>               gReloadRequested{false}; // from the pack menu
+// Tessera Studio's live link: Studio rewrites data/studio_reload.txt after saving a pack that sits
+// (linked) in resourcepacks/; a new time on it asks for a reload, as F3+R does.
+std::filesystem::path           gStudioSignal;
+// For quick updates: the terrain atlas as uploaded (a copy of its pixels) and the texture group holding it.
+std::mutex                       gAtlasMutex;
+std::weak_ptr<mce::TextureGroup> gTerrainGroup;
+mce::TextureGroup*               gTerrainGroupRaw = nullptr;
+std::shared_ptr<cg::ImageBuffer> gTerrainImage;
 std::atomic<bool>               gRebuildQuiet{false};    // e.g. connected textures changed a block's render layer
 
 // Textures the game uploads from memory (player skins, capes, maps) rather than
@@ -252,9 +263,11 @@ struct GeoDraw {
     int8_t                tint;
     int32_t               tintColor;
     uint16_t              pbr = 0; // the texture's shader-map handle
-    // Faces reaching outside the block lie exactly on the same face of the next block (the
-    // same model there): they are moved this much along their normal, one way or the other
-    // by the block's position, so the two never share a plane.
+    // A model reaching outside the block can lie exactly on the same model in the next block.
+    // The whole model is moved this much, one way or the other by the block's position (the
+    // next block along any axis goes the other way), so the two never share a plane. Moving
+    // the model as one keeps its own faces where they were: no cracks at its edges, and the
+    // tiny gaps packs leave between parts (0.01 px) keep their order.
     std::array<float, 3>  nudge{};
 };
 
@@ -386,15 +399,13 @@ compileEntry(BlockInfo const& info, StateMap const& states, RuleSet const& rules
                 if (!t.ok) continue;
                 GeoDraw draw{q.pos, q.uv, t.rect, q.dir, q.cull, q.shade, q.tint, q.tintColor};
                 draw.pbr = t.pbr;
-                bool    outside = false;
-                for (float v : q.pos) outside |= v < -1e-4f || v > 1.0001f;
-                if (outside) {
-                    glm::vec3 const p0{q.pos[0], q.pos[1], q.pos[2]}, p1{q.pos[3], q.pos[4], q.pos[5]}, p3{q.pos[9], q.pos[10], q.pos[11]};
-                    glm::vec3 const n = glm::cross(p1 - p0, p3 - p0);
-                    if (float const len = glm::length(n); len > 1e-8f) draw.nudge = {n.x / len * 0.002f, n.y / len * 0.002f, n.z / len * 0.002f};
-                }
                 entry->geometry.push_back(draw);
             }
+            bool outside = false;
+            for (auto const& q : *rule.geometry)
+                for (float v : q.pos) outside |= v < -1e-4f || v > 1.0001f;
+            if (outside)
+                for (auto& g : entry->geometry) g.nudge = {0.001f, 0.001f, 0.001f};
             entry->cutout = rule.cutout;
             entry->translucent = rule.translucent;
             entry->guiGeometry.clear();
@@ -1374,6 +1385,19 @@ LL_TYPE_INSTANCE_HOOK(
     ),
     BedrockTexture&, ResourceLocation const& location, cg::ImageBuffer image
 ) {
+    try { // the terrain atlas: a copy of its pixels for quick updates
+        if (location.mPath->value.find("atlas.terrain") != std::string::npos) {
+            auto const& desc = *image.mImageDescription;
+            auto        copy = std::make_shared<cg::ImageBuffer>(image);
+            if (gLog)
+                gLog->info("quick update: kept the terrain atlas '{}' {}x{} format {} array {} ({} bytes)", location.mPath->value,
+                           uint32_t(desc.mWidth), uint32_t(desc.mHeight), int(desc.mTextureFormat), desc.getArraySize(),
+                           copy->mStorage->size());
+            std::lock_guard lock(gAtlasMutex);
+            gTerrainImage    = std::move(copy);
+            gTerrainGroupRaw = this;
+        }
+    } catch (...) {}
     if (kRecordUploads && !tReplayingUploads) {
         try {
             auto const&  desc  = *image.mImageDescription;
@@ -1442,12 +1466,14 @@ void replayUploads(mce::TextureGroup& group, ClientInstance* client) {
 
     int skins = 0, repointed = 0;
     try {
-        auto* player = client ? client->getLocalPlayer() : nullptr;
+        // Nothing re-uploaded (the copies are off): no skin holds a replaced texture.
+        auto* player = client && !renewed.empty() ? client->getLocalPlayer() : nullptr;
         // Type-erased access: a typed view would need ClientSkin's constructors,
         // which the game does not export.
         auto* set = player ? player->getEntityContext().getRegistry().storage(entt::type_hash<ClientSkin>::value()) : nullptr;
         if (set) {
             for (auto const entity : *set) {
+                if (!set->contains(entity)) continue; // a removed entity's slot (tombstone): value() would crash
                 auto* skin = static_cast<ClientSkin*>(set->value(entity));
                 if (!skin) continue;
                 ++skins;
@@ -1495,6 +1521,7 @@ int refreshSkins(ClientInstance& client) {
     auto* set = player ? player->getEntityContext().getRegistry().storage(entt::type_hash<ClientSkin>::value()) : nullptr;
     if (!set) return 0;
     for (auto const entity : *set) {
+        if (!set->contains(entity)) continue; // a removed entity's slot (tombstone): value() would crash
         auto* skin = static_cast<ClientSkin*>(set->value(entity));
         if (!skin) continue;
         ++skins;
@@ -1503,6 +1530,107 @@ int refreshSkins(ClientInstance& client) {
         skin->mInitialized = false;
     }
     return skins;
+}
+
+// ---------------------------------------------------------------------------
+// Quick update (Tessera Studio, pictures only): the stack is baked again and each image whose
+// pixels changed is written into the atlas where its old version sits, then the atlas texture
+// is updated in place. No atlas rebuild, no texture reload (skins stay). Falls back (false,
+// with the reason) whenever the change is more than pixels.
+// ---------------------------------------------------------------------------
+
+// An empty image buffer for the game to fill (its default constructor is not exported: the
+// parts are built one by one).
+std::shared_ptr<cg::ImageBuffer> emptyImageBuffer() {
+    auto* raw = static_cast<cg::ImageBuffer*>(::operator new(sizeof(cg::ImageBuffer)));
+    std::memset(static_cast<void*>(raw), 0, sizeof(cg::ImageBuffer));
+    new (std::addressof(*raw->mStorage)) mce::Blob();
+    new (std::addressof(*raw->mImageDescription)) cg::ImageDescription();
+    return std::shared_ptr<cg::ImageBuffer>(raw, [](cg::ImageBuffer* p) {
+        p->mStorage->~Blob();
+        ::operator delete(static_cast<void*>(p));
+    });
+}
+
+bool quickPatch(MinecraftGame& game, std::string& why) {
+    std::shared_ptr<mce::TextureGroup> held;
+    mce::TextureGroup*                 group = nullptr;
+    std::shared_ptr<cg::ImageBuffer>   image;
+    {
+        std::lock_guard lock(gAtlasMutex);
+        held  = gTerrainGroup.lock();
+        group = held ? held.get() : gTerrainGroupRaw;
+        image = gTerrainImage;
+    }
+    if (!group || !image) return why = "no copy of the terrain atlas", false;
+    auto const&    desc = *image->mImageDescription;
+    auto&          blob = *image->mStorage;
+    uint32_t const W = desc.mWidth, H = desc.mHeight;
+    if (gLog) gLog->info("quick update: atlas copy {}x{} format {} array {} ({} bytes)", W, H, int(desc.mTextureFormat), desc.getArraySize(), blob.size());
+    if (!W || !H || blob.empty() || blob.size() < uint64_t(W) * H * 4)
+        return why = std::format("no usable atlas pixels ({}x{}, {} bytes)", W, H, blob.size()), false;
+
+    std::string const oldRules = javapacks::rulesJson();
+    auto              fresh    = javapacks::bakeFresh(game.getResourcePackManager());
+    if (!fresh) return why = "nothing baked", false;
+    // The two rule sets must be the same but for image names: pair the names in order.
+    constexpr std::string_view prefix = "tessera_java_";
+    auto names = [&](std::string const& text, std::vector<std::string>& found, std::string& rest) {
+        size_t at = 0;
+        while (true) {
+            size_t const n = text.find(prefix, at);
+            if (n == std::string::npos) break;
+            rest.append(text, at, n - at);
+            size_t e = n + prefix.size();
+            while (e < text.size() && (std::isalnum(uint8_t(text[e])) || text[e] == '_')) ++e;
+            found.push_back(text.substr(n, e - n));
+            rest += '\x01';
+            at = e;
+        }
+        rest.append(text, at);
+    };
+    std::vector<std::string> oldNames, newNames;
+    std::string              oldRest, newRest;
+    names(oldRules, oldNames, oldRest);
+    names(fresh->rules, newNames, newRest);
+    if (oldRest != newRest || oldNames.size() != newNames.size()) return why = "the rules changed (not only pictures)", false;
+    std::unordered_map<std::string, std::string> pairOf; // old name -> new name
+    for (size_t i = 0; i < oldNames.size(); ++i) {
+        auto [it, added] = pairOf.emplace(oldNames[i], newNames[i]);
+        if (!added && it->second != newNames[i]) return why = "an image now differs where it was shared", false;
+    }
+    std::unordered_map<std::string, std::string> adopted;
+    int                                          written = 0;
+    uint8_t*                                     base    = blob.data();
+    for (auto const& [oldName, newName] : pairOf) {
+        if (oldName == newName) continue;
+        auto png = fresh->pngs.find(newName);
+        if (png == fresh->pngs.end()) return why = "a new image is missing from the bake", false;
+        auto img = java::decodePng(png->second);
+        if (!img) return why = "a new image could not be read", false;
+        auto const  set = BlockGraphics::getTextureUVCoordinateSet(oldName, 0, 0);
+        long const  x0 = std::lround(set._u0 * float(W)), y0 = std::lround(set._v0 * float(H));
+        long const  w  = std::lround((set._u1 - set._u0) * float(W)), h = std::lround((set._v1 - set._v0) * float(H));
+        if (w != img->width || h != img->height || x0 < 0 || y0 < 0 || x0 + w > long(W) || y0 + h > long(H))
+            return why = std::format("{} does not fit its old place ({}x{} vs {}x{})", oldName, img->width, img->height, w, h), false;
+        for (long y = 0; y < h; ++y)
+            std::memcpy(base + (size_t(y0 + y) * W + size_t(x0)) * 4, img->pixels.data() + size_t(y) * size_t(w), size_t(w) * 4);
+        adopted.emplace(oldName, png->second);
+        ++written;
+    }
+    if (!written) return why = "no picture changed", true;
+    // The atlas as the game uploaded it: its location in the texture group.
+    ResourceLocation const* where = nullptr; // (copying one does not link: no exported operator=)
+    for (auto const& [loc, tex] : *group->mLoadedTextures)
+        if (loc.mPath->value.find("atlas.terrain") != std::string::npos) {
+            where = &loc;
+            break;
+        }
+    if (!where) return why = "the terrain atlas is not in the texture group", false;
+    if (!group->updateTextureInPlace(*where, cg::ImageBuffer(*image))) return why = "the atlas could not be updated in place", false;
+    javapacks::adoptPixels(adopted);
+    if (gLog) gLog->info("quick update: {} picture(s) written into the terrain atlas ({})", written, where->mPath->value);
+    return true;
 }
 
 // The game rebuilds the terrain atlas when its packs change, but with a world open
@@ -1518,6 +1646,12 @@ LL_TYPE_INSTANCE_HOOK(
     try {
         terrain = group && root["texture_name"].asString("") == "atlas.terrain";
     } catch (...) {}
+    if (terrain) { // for quick updates: ask the atlas for a copy of its finished image
+        if (!outFinal) outFinal = emptyImageBuffer();
+        std::lock_guard lock(gAtlasMutex);
+        gTerrainGroup = group;
+        gTerrainImage = outFinal;
+    }
     if (!terrain || gHotStage.load(std::memory_order_acquire) != 1)
         return origin(root, std::move(status), finished, std::move(group), mip, packs, std::move(outFinal), std::move(outSources));
     std::function<void()> const done = [finished] {
@@ -1625,6 +1759,16 @@ LL_TYPE_INSTANCE_HOOK(LocalPlayerTickHook, ll::memory::HookPriority::Normal, Loc
     } catch (...) {}
 }
 
+// Every pack reload (Tessera's own and the game's): Tessera's pack folder is looked at again,
+// so what the reload builds sees the packs and files as they are now.
+LL_TYPE_INSTANCE_HOOK(
+    PacksChangedHook, ll::memory::HookPriority::Normal, MinecraftGame, &MinecraftGame::_onActiveResourcePacksChanged, void,
+    ResourcePackManager& packs, bool fullVanillaPackOnStack
+) {
+    folderpacks::refresh();
+    origin(packs, fullVanillaPackOnStack);
+}
+
 // Reload resource packs without leaving the world (Java's F3+T; T opens chat
 // here, so the key is F3+R). Experimental.
 LL_TYPE_INSTANCE_HOOK(EndFrameHook, ll::memory::HookPriority::Normal, MinecraftGame, &MinecraftGame::endFrame, void) {
@@ -1632,6 +1776,23 @@ LL_TYPE_INSTANCE_HOOK(EndFrameHook, ll::memory::HookPriority::Normal, MinecraftG
     packmenu::frame();
     apitest::frame();
     static int waited = 0; // frames spent in the current stage
+    auto const startHotReload = [this](int& waitedFrames) {
+        try {
+            ResourcePackManager& packs = getResourcePackManager();
+            if (gLog) gLog->info("hot reload requested, inGame={}", isInGame());
+            say("Tessera: reloading resource packs...");
+            gHotStage.store(1, std::memory_order_release);
+            waitedFrames = 0;
+            loading::setProgress(0.65f);
+            // The listener notification (onActiveResourcePacksChanged) returns without
+            // doing anything in-world; this is the routine behind it.
+            _onActiveResourcePacksChanged(packs, true);
+        } catch (...) {
+            gHotStage.store(0, std::memory_order_release);
+            if (gLog) gLog->error("hot reload threw");
+            loading::hide();
+        }
+    };
     int const  stage  = gHotStage.load(std::memory_order_acquire);
     if (stage == 0) waited = 0;
     else ++waited;
@@ -1639,6 +1800,7 @@ LL_TYPE_INSTANCE_HOOK(EndFrameHook, ll::memory::HookPriority::Normal, MinecraftG
         gHotStage.store(0, std::memory_order_release);
         if (gLog) gLog->warn("hot reload: no terrain atlas after the reload request; giving up");
         say("Tessera: reload did not finish");
+        loading::hide();
     }
     if (stage == 2 && waited > 3) { // a few frames after the atlas, as the textures settle
         gHotStage.store(0, std::memory_order_release);
@@ -1654,11 +1816,14 @@ LL_TYPE_INSTANCE_HOOK(EndFrameHook, ll::memory::HookPriority::Normal, MinecraftG
                 packmenu::logStacks("after reload");
                 gSkinRefreshStart = std::chrono::steady_clock::now();
                 gSkinRefreshNext  = 1;
+                loading::setProgress(0.9f);
             } else if (gLog) {
                 gLog->info("hot reload: atlas ready but no world is open");
+                loading::hide();
             }
         } catch (...) {
             if (gLog) gLog->error("hot reload: reloading block textures threw");
+            loading::hide();
         }
     }
     // Two passes, 2 s and 6 s after the reload: the entity definitions finish
@@ -1674,6 +1839,7 @@ LL_TYPE_INSTANCE_HOOK(EndFrameHook, ll::memory::HookPriority::Normal, MinecraftG
         } catch (...) {
             if (gLog) gLog->error("hot reload: skin refresh threw");
         }
+        if (pass == 1) loading::hide(); // the world as the new packs draw it
     }
 #ifdef _WIN32
     static bool wasDown = false;
@@ -1683,23 +1849,92 @@ LL_TYPE_INSTANCE_HOOK(EndFrameHook, ll::memory::HookPriority::Normal, MinecraftG
         down = (GetAsyncKeyState(VK_F3) & 0x8000) && (GetAsyncKeyState('R') & 0x8000);
     bool const pressed   = down && !wasDown;
     wasDown              = down;
-    bool const requested = gReloadRequested.exchange(false);
-    if ((!pressed && !requested) || stage != 0) return;
-    try {
-        ResourcePackManager& packs = getResourcePackManager();
-        if (gLog) gLog->info("hot reload requested, inGame={}", isInGame());
-        say("Tessera: reloading resource packs...");
-        gHotStage.store(1, std::memory_order_release);
-        waited = 0;
-        // The listener notification (onActiveResourcePacksChanged) returns without
-        // doing anything in-world; this is the routine behind it.
-        _onActiveResourcePacksChanged(packs, true);
-    } catch (...) {
-        gHotStage.store(0, std::memory_order_release);
-        if (gLog) gLog->error("hot reload threw");
+    // Studio's signal, looked at twice a second.
+    static int                             signalWait = 0;
+    static std::filesystem::file_time_type signalSeen{};
+    if (!gStudioSignal.empty() && ++signalWait >= 30) {
+        signalWait = 0;
+        std::error_code ec;
+        auto const      t = std::filesystem::last_write_time(gStudioSignal, ec);
+        if (!ec && t != signalSeen) {
+            bool const first = signalSeen == std::filesystem::file_time_type{};
+            signalSeen       = t;
+            if (!first) { // an old signal from before the game started is not a request
+                std::string kind;
+                if (std::ifstream in(gStudioSignal); in) std::getline(in, kind);
+                bool done = false;
+                if (kind.starts_with("quick") && stage == 0) {
+                    std::string why;
+                    try {
+                        folderpacks::refresh(); // the pictures as saved now
+                        done = quickPatch(*this, why);
+                    } catch (...) {
+                        why = "threw";
+                    }
+                    if (gLog) gLog->info("Tessera Studio: quick update {} ({})", done ? "done" : "not possible", why.empty() ? "ok" : why);
+                    if (done) say("Tessera: updated the changed pictures");
+                }
+                if (!done) {
+                    if (gLog) gLog->info("Tessera Studio saved a pack: reloading");
+                    gReloadRequested.store(true);
+                }
+            }
+        }
     }
+    // The loading screen goes up first; once it has been drawn, the Java bake runs on a thread
+    // of its own (the game, and the screen's bar, keep going); the reload, which holds the game
+    // while it builds the atlas, comes last and takes that bake as it is.
+    static bool                               covered = false;
+    static std::shared_ptr<std::atomic<bool>> baking;
+    auto const startBake = [this] {
+        folderpacks::refresh(); // the packs as the reload will see them
+        auto done = std::make_shared<std::atomic<bool>>(false);
+        baking    = done;
+        if (gLog) gLog->info("hot reload: baking the Java packs first");
+        try {
+            std::thread([packs = &getResourcePackManager(), done] {
+                try {
+                    javapacks::prebake(*packs, [](float f) { loading::setProgress(0.05f + 0.6f * f); });
+                } catch (...) {
+                    if (gLog) gLog->error("hot reload: baking the Java packs threw");
+                }
+                done->store(true, std::memory_order_release);
+            }).detach();
+        } catch (...) {
+            done->store(true);
+        }
+    };
+    if (baking) {
+        if (!baking->load(std::memory_order_acquire)) return;
+        baking.reset();
+        startHotReload(waited);
+        return;
+    }
+    if (covered) {
+        if (!loading::drawn()) return;
+        covered = false;
+        startBake();
+        return;
+    }
+    if (stage != 0) return; // a request waits for the reload under way to finish
+    // ... and for the one just done to settle: a reload started right after another (entity
+    // definitions and skins still reloading) crashed the game. Requests in that time are merged.
+    bool const settling = (gSkinRefreshNext >= 1 && gSkinRefreshNext <= 2) || std::chrono::steady_clock::now() - gSkinRefreshStart < std::chrono::seconds(8);
+    if (settling && gSkinRefreshStart != std::chrono::steady_clock::time_point{}) {
+        if (pressed) say("Tessera: still settling from the last reload, try again in a few seconds");
+        return; // a pending request (from Studio) stays pending
+    }
+    bool const requested = gReloadRequested.exchange(false);
+    if (!pressed && !requested) return;
+    if (isInGame() && loading::enabled()) packmenu::readLanguage(*this);
+    if (isInGame() && loading::show()) {
+        covered = true;
+        return;
+    }
+    startBake();
 #endif
 }
+
 
 bool gInstalled = false;
 
@@ -1756,10 +1991,13 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& dataDir) {
     failures += NoteEventHook::hook() != 0;
     failures += EndFrameHook::hook() != 0;
     failures += LocalPlayerTickHook::hook() != 0;
+    failures += PacksChangedHook::hook() != 0;
     failures += CreateAtlasHook::hook() != 0;
     failures += UploadTextureHook::hook() != 0;
     failures += UnloadTextureHook::hook() != 0;
     folderpacks::init(logger, dataDir.parent_path());
+    loading::init(logger, dataDir);
+    gStudioSignal = dataDir / "studio_reload.txt";
     // The in-world pack menu (F3+P): the Java packs of Tessera's folder; the global packs too
     // only with data/pack_menu.txt (switching those in a world is not reliable yet).
     {
@@ -1783,6 +2021,7 @@ void uninstall() {
     CreateAtlasHook::unhook();
     EndFrameHook::unhook();
     LocalPlayerTickHook::unhook();
+    PacksChangedHook::unhook();
     NoteEventHook::unhook();
     CoordinatorTickHook::unhook();
     ChunkBuildHook::unhook();

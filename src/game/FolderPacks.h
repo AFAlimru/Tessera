@@ -33,6 +33,8 @@ public:
     std::vector<std::string> readAll(std::string const& path) const;
     // Every file whose path starts with prefix, in any pack (sorted, no duplicates).
     std::vector<std::string> list(std::string const& prefix) const;
+    // What read(path) would give, as a stamp (java::Assets::stamp): 0 when no pack has it.
+    std::optional<uint64_t> stamp(std::string const& path) const;
     std::vector<std::string> const& names() const { return mNames; }
 
 private:
@@ -41,9 +43,14 @@ private:
     std::vector<std::string>                   mNames;
 };
 
-// The packs as they are now: the folder is looked at again on every call (cheap; opened zips
-// are kept while their size and time stay the same). Never null.
+// The switched-on packs, as the folder was at the last refresh(). Never null.
 std::shared_ptr<Stack const> current();
+// Look at the folder again on the next current(): the packs, the list, and each folder pack's
+// files (opened zips are kept while their size and time stay the same). Main thread, when a
+// reload starts.
+void refresh();
+// Counts refresh() calls: one per pack reload.
+uint64_t generation();
 
 // For the menu: every pack in the folder, the switched-on ones first in their order.
 struct Entry {

@@ -22,12 +22,15 @@ public:
 
     std::optional<std::string> read(std::string const& path) const override;
     std::vector<std::string>   list(std::string const& prefix) const override;
+    std::optional<uint64_t>    stamp(std::string const& path) const override;
 
 private:
     struct Entry {
         uint64_t localHeader = 0, compressed = 0, size = 0;
         uint16_t method      = 0;
+        uint32_t crc         = 0;
     };
+    uint64_t                                 mFileStamp = 0; // the zip file's size and time
     mutable std::ifstream                    mIn;
     mutable std::mutex                       mMutex;
     std::unordered_map<std::string, Entry>   mEntries;

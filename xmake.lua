@@ -21,7 +21,7 @@ set_toolchains("clang-cl")
 
 target("Tessera")
     add_rules("@levibuildscript/linkrule")
-    add_rules("@levibuildscript/modpacker", {modVersion = "1.1.0"})
+    add_rules("@levibuildscript/modpacker", {modVersion = "1.2.0"})
     add_cxflags("/utf-8", "/W4", "/EHs")
     add_cxflags(
         "-Wno-microsoft-cast",
@@ -43,6 +43,11 @@ target("Tessera")
     set_symbols("debug")
     add_files("src/**.cpp")
     add_includedirs("src", "include", "third_party")
+    after_build(function (target)  -- the icon ModMenuBE shows for Tessera (it looks for icon.png in the mod folder)
+        local dir = path.join(os.projectdir(), "bin", "Tessera")
+        os.mkdir(dir)
+        os.cp(path.join(os.projectdir(), "icon.png"), dir)
+    end)
 
 -- Offline check of the Java-pack baker (src/core/java) against tools/convert_java_pack.py.
 -- Build: xmake build bake_test

@@ -4,6 +4,7 @@
 namespace ll::io {
 class Logger;
 }
+class IMinecraftGame;
 
 namespace tessera::game::packmenu {
 
@@ -16,6 +17,9 @@ void uninstall();
 
 // Main thread, once per frame: the F3+P key and forms waiting to be shown.
 void frame();
+
+// Main thread: the game's language, for Tessera's own screens.
+void readLanguage(IMinecraftGame& game);
 
 // Logs the global, level and full pack stacks (diagnostics).
 void logStacks(char const* when);

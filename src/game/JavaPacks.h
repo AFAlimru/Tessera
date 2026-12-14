@@ -4,9 +4,11 @@
 #include <filesystem>
 #include "core/java/JavaPack.h"
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 class ResourcePackManager;
@@ -27,6 +29,21 @@ void uninstall();
 // The rules made from Java assets at the last terrain atlas build, in the
 // state_textures.json format; empty when no active pack has Java assets.
 std::string rulesJson();
+
+// For a quick update without rebuilding the atlas: the stack baked again now (rules and the
+// images by texture name), leaving what the game uses as it is. Null when nothing is baked.
+struct FreshBake {
+    std::string                                  rules;
+    std::unordered_map<std::string, std::string> pngs; // texture name -> PNG
+};
+std::optional<FreshBake> bakeFresh(ResourcePackManager& packs);
+// Bakes the stack now, on any thread, so that the next terrain atlas build takes the result
+// as it is instead of baking (the game is held while it builds the atlas). Call it just before
+// a reload, with the packs as the reload will see them (Tessera's folder refreshed).
+// progress: 0..1 as the bake goes, called on the baking thread.
+void prebake(ResourcePackManager& packs, std::function<void(float)> const& progress);
+// Serves these images under the old names (the atlas slots they were written into).
+void adoptPixels(std::unordered_map<std::string, std::string> const& byOldName);
 
 // Whether the active pack asks for liquid sides showing the middle of the flowing texture, like the
 // top (its water_flow / lava_flow .mcmeta: "tessera": {"flow_sides": "middle"}).

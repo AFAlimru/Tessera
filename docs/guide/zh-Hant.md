@@ -18,7 +18,7 @@ Tessera 是 Minecraft 基岩版的用戶端模組（Windows、LeviLamina）。�
   - 門上下半的 `open`／`hinge`、樹葉的 `distance`（枯萎顯示）；
   - 任何方塊推算出的 `powered`／`power`，以及標靶、幽匿感測體的 `signal`；
   - 被通電觸發鐵軌鎖住的漏斗礦車，車上的漏斗顯示成鎖住（`enabled=false`）。
-- **連接材質**（OptiFine CTM 格式，`optifine/ctm/**.properties`）：`ctm_compact`、`fixed`、`random`、`repeat`、`top`、`overlay`、`overlay_fixed`、`overlay_random`、`overlay_repeat`，支援 `matchTiles`／`matchBlocks`、`connect`、`faces`、`heights`、`innerSeams`、`tintIndex`／`tintBlock`。3D 模型的面也會連接（無縫玻璃片）。
+- **連接材質**（OptiFine CTM 格式，`optifine/ctm/**.properties`）：`ctm`（47 格）、`ctm_compact`、`horizontal`、`vertical`、`horizontal+vertical`、`vertical+horizontal`、`fixed`、`random`、`repeat`、`top`、`overlay`、`overlay_ctm`、`overlay_fixed`、`overlay_random`、`overlay_repeat`，支援 `matchTiles`／`matchBlocks`、`connect`、`faces`、`heights`、`biomes`、`innerSeams`、`tintIndex`／`tintBlock`。3D 模型的面也會連接（無縫玻璃片）。
 - **流體。** Java 版的水、熔岩貼圖取代基岩版的。流動貼圖的 `.mcmeta` 寫 `"tessera": {"flow_sides": "middle"}` 時，側面和頂面顯示同一塊中間部分（箭頭、記號在每一面都置中）。
 
 ### 物品
@@ -26,6 +26,11 @@ Tessera 是 Minecraft 基岩版的用戶端模組（Windows、LeviLamina）。�
 - **OptiFine CIT**（`optifine/cit/**.properties`，`type=item`）：`items`、`damage`、`stackSize`、`enchantmentIDs`／`enchantmentLevels`、`nbt.display.Name`（完全符合、萬用字元、正規表達式）、藥水。
 - 圖示在所有地方都會換：快捷欄、物品欄、容器、滑鼠拿著的物品。
 - **3D 手持物品。** 有 `elements` 的物品模型，拿在手上、丟在地上、放進物品展示框都是立體的。
+
+### 字型
+- **Java 字型**（`assets/minecraft/font/default.json` 的 `bitmap` 和 `reference`，或只換 `textures/font/ascii.png`、`accented.png`、`nonlatin_european.png`，沿用遊戲自己的定義）：材質包的字元取代基岩版的像素字型，聊天、告示牌、選單等所有用到它的地方都會換。
+- 目前只換基岩版像素字型裡有的字元（`font/default8`：拉丁字母、數字和符號）。私用區字元上的圖示和其他文字還不會畫。
+- 需要基岩版其他字型的文字（中文、日文、韓文等）維持原樣。`ttf`、`space`、`unihex` 不讀。
 
 ### 光影與 PBR
 - Tessera 畫的每張貼圖，它的 **labPBR 貼圖**（`x_n.png`、`x_s.png`）都會變成基岩版的材質集。Vibrant Visuals 和光影模組（例如 Arke）能讀到法線、粗糙度、金屬度、發光。
@@ -46,7 +51,7 @@ Tessera 是 Minecraft 基岩版的用戶端模組（Windows、LeviLamina）。�
 2. **烘焙。** 材質包動到的每個方塊，它的每個 Java 方塊狀態，都會對應到基岩版的方塊和狀態（用 Chunker 的 Java→基岩版對照表）。每個狀態的模型會被「烘焙」：
    - 普通的方塊變成六面的圖；
    - 其他形狀變成一組帶自己圖片的四邊形。
-   圖片加進遊戲的地形圖集。結果存在 `mods/Tessera/data/java_bake.cache`，讀過的檔案沒變就直接沿用。
+   圖片加進遊戲的地形圖集。結果按方塊存在 `mods/Tessera/data/bake/`，每個方塊連同它讀過的檔案：重新載入時只重算檔案有變的方塊，用過的材質包組合換回來不必重算。最多存 256 MB（`data/settings.json` 的 `"bakeCacheMB"` 可改），超過時先丟最久沒用的組合。烘焙最多分給 6 條執行緒，記憶體少的機器會自動少用幾條（`"bakeThreads"` 可改；設 1 最省記憶體）。檢查存檔時，大小和修改時間都沒變的檔案不會重讀；`"bakeFullCheck": true` 改成全部重讀。
 3. **繪製。** 遊戲建區塊時，Tessera 攔下方塊的繪製，找出方塊目前狀態（含計算狀態）對應的規則，然後二選一：
    - 把面的 UV 換到烘焙好的圖；
    - 或把方塊原本的四邊形收起來，畫烘焙好的四邊形，光照沿用方塊原本的面。
@@ -164,7 +169,6 @@ int n = tessera.itemModel(&itemStack, quads.data(), int(quads.size()));
 
 - 柵欄、牆、鐵柵欄、歌萊植株保留基岩版的網格。它們的形狀靠鄰居決定，Tessera 還沒算；連接材質照常作用。
 - 動態貼圖只顯示第一格畫面（水和熔岩用基岩版的動畫）。
-- 實體、介面、粒子、天空、字型、音效、CEM 的 Java 檔案 Tessera 不讀；這些用材質包的基岩版部分做。
-- 連接材質的 `ctm`（47 格）、`horizontal`、`vertical` 及組合、`overlay_ctm`、`biomes` 還沒支援。
+- 實體、介面、粒子、天空、音效、CEM 的 Java 檔案 Tessera 不讀；這些用材質包的基岩版部分做。
 - 丟出去的藥水由遊戲畫成平面圖。
 - 目前只有 Windows；Android 之後做。

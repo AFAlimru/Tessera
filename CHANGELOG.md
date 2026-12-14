@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-15
+
+Guide: [English](docs/guide/en.md) · [简体中文](docs/guide/zh-Hans.md) · [繁體中文](docs/guide/zh-Hant.md)
+
+### Added
+
+- **Java fonts**: a pack's `font/default.json` bitmap providers (or just its `textures/font/ascii.png`, `accented.png`, `nonlatin_european.png`) replace Bedrock's pixel font everywhere it is used. So far only the characters of Bedrock's pixel font (Latin letters, digits and signs) change.
+- **All OptiFine connected-texture methods**: `ctm` (47 tiles), `horizontal`, `vertical`, `horizontal+vertical`, `vertical+horizontal` and `overlay_ctm`, on top of the methods 1.1.0 had. The tile choice follows Continuity's tables. `tessera-tool preview` draws sample walls for them too.
+- CTM `biomes=` condition: Java biome names (1.18+ and older) are matched against Bedrock's, `!` excludes.
+- **材質包 button in the pause menu**, under Settings, opens Tessera's pack screen (the same as F3+P). With ModMenuBE installed, a Mods button sits next to it and opens ModMenuBE, also on versions or games where ModMenuBE's own pause button is off.
+- **Loading screen while packs reload**: the game's own world-loading screen (dirt, the Minecraft logo, a bar) covers the game from the moment a reload starts until the new packs are drawn, as Java's loading overlay does, instead of showing the half-reloaded world. It can be switched off with the Loading Screen switch at the bottom of the pack screen (saved in `data/settings.json`).
+
+- The example pack `TesseraRedstoneInfo` has labPBR maps for the piston, dispenser, dropper, furnace, 3D crafting table and lantern, and its powered marks glow.
+
+### Changed
+
+- **Reloads re-bake only what changed.** The Java bake is kept block by block, each with the files it read, in `mods/Tessera/data/bake/` (it replaces `java_bake.cache`). Switching one pack re-bakes only the blocks that pack touches, and switching back to a combination used before re-bakes nothing; earlier combinations stay until the store passes 256 MB (`"bakeCacheMB"` in `data/settings.json` sets the cap). The result matches a full bake byte for byte. With 23 packs, the Java bake for one pack switched went from about 18 s to about 5 s, and for a combination used before to under 3 s; the whole reload of one pack switched took about 21 s, against 31 s before. Files are checked on several threads, and a file no pack lists is not looked for in every pack.
+- **The bake runs on several threads**: blocks and block items (now one unit per item definition, which depends only on its own block and on whether the pack has the files it asks about, so switching one pack bakes a few dozen units again instead of hundreds), the check of the stored units' files, and the images' encoding. The threads share the textures, models and shader maps they read, so each is read once. With 23 packs: a full bake went from about 18 s to about 5 s, switching one pack from about 5 s to under 3 s, and a combination used before from about 3 s to 2 s, with the same result byte for byte (the texture lists and the problems found come in the same order too, so Tessera Studio shows the same thing every time). The number of threads follows the machine: one per core up to 6, at most 4 with under 8 GB of memory and 2 under 4.5 GB; `"bakeThreads"` in `data/settings.json` sets it (1 uses the least memory).
+- **Checking the stored bake no longer reads every pack file.** A file in Tessera's pack folder whose size and time (for a zip: the zip's, and the entry's CRC) are as before keeps the fingerprint it had (`data/bake/stamps.bin`); only changed files are read. With 23 packs, a combination used before now takes about 0.7 s instead of 2 s, and switching one pack about 0.9 s instead of 2.7 s. A file written in the last few seconds before the reload is always read. `"bakeFullCheck": true` in `data/settings.json` reads every file, for a tool that rewrites files keeping their size and time.
+- **The loading screen's bar shows real progress.** For F3+P and F3+R reloads, the Java bake now runs on a thread of its own before the game's reload, and the bar follows it (to about two thirds). The game keeps drawing meanwhile. The bar then waits while the game builds its atlas, which holds the game. Before, the bar sat almost empty: the game reads it as a percentage.
+
+### Fixed
+
+- 3D models that reach outside their block (Fogg05's rails, doors, trapdoors, stonecutter and others) no longer show thin cracks along their edges or parts poking through each other. The whole model is now offset as one, instead of each outside face separately.
+- Held and dropped 3D item models (Fogg05's potions, glass bottle, brewing stand) no longer turn striped and see-through under shader packs with parallax, such as iterationT. Their faces now point at a plain white texel of the right alpha, with no shader maps, instead of the corner of the item atlas.
+- Held 3D block items the game poses from its own item data (the brewing stand) now get their Java first-person pose too, instead of lying on their side; dropped 3D items now stand as the model's Java ground pose places them, and framed ones as its frame pose does, instead of keeping their third-person tilt.
+- Held 3D items in first person now sit exactly where Java draws them. Tessera took Bedrock to hold a flat item upright; measured against Java's hand, it rolls it as Java does (25 degrees) but turns it less and holds it smaller, so models came out tilted, low and a little small.
+- 3D items in item frames are no longer drawn tiny in the frame's corner.
+- Held 3D models of items the game holds as tools (the mace, swords, axes) are no longer drawn about 1.5 times too large and turned the wrong way in third person. Tessera placed every model as if the game held a flat item; tools are held as Java's `item/handheld` view, turned and larger.
+- Brewing stands holding bottles now show the pack's bottles (Fogg05's 3D potions), instead of always drawing the empty stand.
+- Switching many packs at once in the F3+P menu no longer freezes the game for minutes and then crashes it. Tessera looked every file up on disk in every pack of its folder, and rescanned the whole folder for each file CTM read; each pack's files are now listed once per reload. With 23 packs turned on at once, the reload took over 3 minutes and crashed; it now takes about 40 seconds.
+- A crash just after a reload (F3+P or F3+R): Tessera walked the player's skins and read one through a slot the game had already freed.
+- The item icons (CIT) are worked out once per reload, not twice.
+- Without a Java client jar, item models built on Java's book pictures (`item/enchanted_book`, `item/book`, `item/writable_book`, `item/written_book`), such as the example pack's enchanted books, now get Bedrock's own book pictures instead of an empty layer.
+
+### Known limits
+
+- Fences, walls, iron bars and chorus plants keep Bedrock's mesh; animated textures other than water and lava show their first frame.
+- Java fonts change only the characters of Bedrock's pixel font (Latin letters, digits and signs).
+- CTM `matchBlocks` state conditions only pick the block name.
+- Built for Minecraft Bedrock 1.26.60 / LeviLamina 26.60 on Windows.
+
+
 ## [1.1.0] - 2026-11-29
 
 Guide: [English](docs/guide/en.md) · [简体中文](docs/guide/zh-Hans.md) · [繁體中文](docs/guide/zh-Hant.md)
