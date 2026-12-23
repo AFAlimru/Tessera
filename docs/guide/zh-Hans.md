@@ -40,14 +40,14 @@ Tessera 是 Minecraft 基岩版的客户端模组（Windows、LeviLamina）。�
 - Java 模型用到的贴图，资源包只有基岩版版本时（`block/stone` → `textures/blocks/stone.png`），会用那张基岩版贴图，不必另外复制一份到 Java 文件夹。
 
 ### 给玩家和作者
-- **Tessera 资源包文件夹** `mods/Tessera/resourcepacks/`：放给 Tessera 用的 `.mcpack`（或解开的基岩版资源包文件夹）。Tessera 自己读取里面的 Java 格式文件，排在“全局资源”的资源包之上；其他基岩版内容不会从这里加载。纯 Java 资源包（没有 `manifest.json`）不收：Tessera 是给作者为基岩版做的资源包用的。新放进去的会启用。在世界里按 **F3+P** 打开 Tessera 的资源包窗口（排法和 Java 版一样：左边是可用的、右边是已启用的，上面的优先，显示每个包的 `pack_icon.png`，以及 `manifest.json` 里的名称和说明）；按“完成”把选择保存到 `mods/Tessera/data/resourcepacks.json` 并重新加载。第二个页签“全局资源”用同样的方式列出游戏的全局资源（含有给 Tessera 读取的文件的会标上“Tessera 效果”），也能在世界里直接开关、排顺序。装了 [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) 的话，它的 Tessera“设置”按钮也会打开同一个窗口。
+- **Tessera 资源包文件夹** `mods/Tessera/resourcepacks/`：这是 Tessera 读取 Java 格式文件的**唯一**位置。可以放 `.mcpack`、纯 Java 的 `.zip`，或解开的资源包文件夹（带 `manifest.json` 的基岩包，或带 `pack.mcmeta` / `assets/minecraft/` 的 Java 包）；“全局资源”里的 Java 文件不再读取。纯 Java 包不需要 `manifest.json`。新放进去的会启用。在世界里按 **F3+P** 打开 Tessera 的资源包窗口（排法和 Java 版一样：左边是可用的、右边是已启用的，上面的优先，显示每个包的 `pack_icon.png` 或 Java 包的 `pack.png`，以及 `manifest.json` / `pack.mcmeta` 里的名称和说明）；按“完成”把选择保存到 `mods/Tessera/data/resourcepacks.json` 并重新加载。第二个页签“全局资源”管理游戏自己的基岩版全局资源；含 `state_textures.json` 规则的包会标上“Tessera 效果”，但其中 Java 格式文件会被忽略。装了 [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) 的话，它的 Tessera“设置”按钮也会打开同一个窗口。
 - **F3+R**：不离开世界重新加载资源包（实验性）。
 - **示例资源包：**[发布页面](https://github.com/AFAlimru/Tessera/releases/latest)的 `TesseraRedstoneInfo.mcpack`，用像素数字显示红石信号、音高、各种等级、附魔与药水等级，加上液体流向箭头、无缝玻璃、3D 工作台和灯笼。内容全部由 Tessera 自己的脚本（`tools/make_info_pack.py`）画出。
 - **tessera-tool**：不用开游戏就能检查、预览、打包资源包（[见下方](#tessera-tool)）。
 
 ## 怎么运作
 
-1. **读取。** Tessera 从两个地方读 Java 文件：先是自己的文件夹 `mods/Tessera/resourcepacks/` 里启用的 `.mcpack`（Tessera 自己读取，上面的优先），再是“全局资源”里启用的资源包，按它们的顺序（通过游戏自己的资源读取器）。不需要安装 Java 版。资源包常用的原版模型（方块、按钮、红石粉、中继器、比较器、压力板、阳光探测器、漏斗、活塞、侦测器、脚手架、炼药锅、堆肥桶、药水……）Tessera 都有自己写的替代模型，用游戏本身的基岩版贴图绘制。玩家装了 Java 版（`%APPDATA%\.minecraft\versions`）时，改用它的原版模型和贴图（只读取、不复制）；资源包自己带齐所有模型的话，两者都不需要。
+1. **读取。** Tessera **只**从自己的文件夹 `mods/Tessera/resourcepacks/` 里启用的资源包读取 Java 文件（上面的优先）；“全局资源”里的 Java 格式文件会被忽略。不需要安装 Java 版。资源包常用的原版模型（方块、按钮、红石粉、中继器、比较器、压力板、阳光探测器、漏斗、活塞、侦测器、脚手架、炼药锅、堆肥桶、药水……）Tessera 都有自己写的替代模型，用游戏本身的基岩版贴图绘制。玩家装了 Java 版（`%APPDATA%\.minecraft\versions`）时，改用它的原版模型和贴图（只读取、不复制）；资源包自己带齐所有模型的话，两者都不需要。
 2. **烘焙。** 资源包动到的每个方块，它的每个 Java 方块状态，都会对应到基岩版的方块和状态（用 Chunker 的 Java→基岩版对照表）。每个状态的模型会被“烘焙”：
    - 普通的方块变成六个面的图；
    - 其他形状变成一组带自己图片的四边形。
@@ -60,6 +60,21 @@ Tessera 是 Minecraft 基岩版的客户端模组（Windows、LeviLamina）。�
 5. **物品。** 游戏要物品图标时换成资源包的图标；3D 手持物品取代游戏从图标建出的网格。
 
 磁盘上不会转换任何东西：资源包始终是“基岩版资源包里放着 Java 格式文件”。
+
+## 版本档（Java / Bedrock 分轴）
+
+- `mods/Tessera/versions/` 是版本数据：`java/<版本>/profile.json` 记 Java `DataVersion` 与
+  `pack_format` 范围；`bedrock/<版本>/profile.json` 记目标映射表；`compat.json` 列支持组合。
+- 读包时先看 `pack.mcmeta` 的 `pack_format` / `min_format` / `max_format`；没写或认不出时用
+  最新 Java 档，不会拒绝资源包。整个资源包栈按最高优先包的 `pack.mcmeta` 选档。
+- 映射表按 Java `DataVersion` 选行（Chunker 的 `min_data_version`）；当前内置 Java
+  `1.21.4` / `26.1.2` / `26.3`，Bedrock `1.26.20` / `1.26.60`。
+- `1.26.60` 直接调用静态链接的 StructGen `BlockMap`（`data/blockmap/blockmap.json` +
+  `state_families.json`）；`1.26.20` 仍使用 `versions/bedrock/1.26.20/mapping.tsv.z`。
+- 导出表由 StructGen 的 `tools/blockmap/tessera_export.py` 从它持有的 Chunker 表导出；
+  Tessera 不再自行维护映射源。
+- 换 Java 版本只加 `java/<版本>/`（格式真有变化才加解析适配），换 Bedrock 只加
+  `bedrock/<版本>/` 与需要的游戏钩子；两轴分开维护。
 
 ## 制作资源包
 
@@ -105,7 +120,7 @@ tessera-tool preview MyPack     → tessera-preview/preview.html
 报告会列出哪些地方不会生效、为什么；预览会画出每个方块状态、连接纹理的示例墙、物品图标，和 Tessera 在游戏里显示的一样。
 
 ### 4. 进游戏试
-把资源包文件夹放进 `resource_packs`，在“全局资源”启用，进入世界。给 Tessera 的部分全是 Java 格式文件的资源包，也可以打包成 `.mcpack` 放进 `mods/Tessera/resourcepacks/`。改了文件后，在世界里按 **F3+R** 重新加载。
+把资源包文件夹或 `.zip` 放进 `mods/Tessera/resourcepacks/`，进入世界；Java 文件只从这里读取，不再从“全局资源”读取。改了文件后，在世界里按 **F3+R** 重新加载。
 
 ### 5. 发布
 ```
@@ -132,7 +147,7 @@ tessera-tool pack MyPack -o MyPack.mcpack
 
 ## 给模组的 API
 
-只有头文件，不用链接：`include/Tessera/Api.h` 在运行时找 `Tessera.dll`。没装 Tessera 时，每个调用都返回 false（或 0）。完整说明（繁体中文）：[docs/api.md](../api.md)。
+只有头文件，不用链接：`include/Tessera/Api.h` 在运行时找 `Tessera.dll`。没装 Tessera 时，每个调用都返回 false（或 0）。完整说明：[ABI 参考](../reference/abi.md)。
 
 **状态值**（API 1）：给任何位置一个值，资源包规则可以拿来判断。
 ```cpp
@@ -163,7 +178,14 @@ int n = tessera.itemModel(&itemStack, quads.data(), int(quads.size()));
 // 按像素切开，每块一个 RGBA 颜色；cross(p1 - p0, p3 - p0) 朝外。
 ```
 
-键必须带命名空间；`tessera:` 和 `minecraft:` 保留。所有调用都是线程安全的。C 导出函数：`tessera_api_version`（3）、`tessera_set_state_int/bool/string`、`tessera_clear_state`、`tessera_register_provider`、`tessera_unregister_provider`、`tessera_mark_dirty`、`tessera_item_model`。
+键必须带命名空间；`tessera:` 和 `minecraft:` 保留。所有调用都是线程安全的。C 导出函数：`tessera_api_version`（6）、`tessera_set_state_int/bool/string`、`tessera_clear_state`、`tessera_register_provider`、`tessera_unregister_provider`、`tessera_mark_dirty`、`tessera_item_model`。
+
+**版本 / 直接查方块外观**（API 5/6）：给需要 Java 结果的模组（例如远景模组）：
+`tessera_revision()`、`tessera_java_rules_json()`、`tessera_texture_png(name)`、
+`tessera_set_block_rules_suppressed(bool)`（线程级，给自己的 `BlockTessellator` 烘培用）；
+另有 `blockFaces(block, states, ...)` 与 `blockGeometry(block, states, ...)` 直接查询；
+API 6 再增加连接纹理的 `ctmFace` / 贴图列表，供 LOD 渲染器使用。
+详见 [ABI 参考](../reference/abi.md) 和 [规则与状态](../api.md)。
 
 ## 限制
 

@@ -9,6 +9,7 @@
 #include "core/java/ZipAssets.h"
 
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -51,6 +52,9 @@ private:
 } // namespace
 
 int main(int argc, char** argv) {
+    if (char const* blockmap = std::getenv("TESSERA_STRUCTGEN_BLOCKMAP")) {
+        setStructGenBlockmap(blockmap);
+    }
     if (argc < 4) {
         std::cerr << "usage: bake_test <pack dir> <vanilla dir|-> <out dir> [fallback textures dir]\n";
         return 2;

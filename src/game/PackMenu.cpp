@@ -221,7 +221,7 @@ void logStacks(ResourcePackManager& mgr, char const* when) {
     std::string served;
     try {
         auto const* holder = reinterpret_cast<std::unique_ptr<ResourcePackStack> const*>(
-            std::addressof(static_cast<ResourcePackLoader&>(mgr).mUnkf914db)
+            std::addressof(static_cast<ResourcePackLoader&>(mgr).mFullStack)
         );
         served = describe(holder->get());
     } catch (...) {
@@ -255,7 +255,7 @@ long long probe(ResourcePackManager& mgr, char const* when) {
         } catch (...) {}
         h = (h ^ 0xFF) * 1099511628211ull;
     }
-    void* const            first = *reinterpret_cast<void* const*>(std::addressof(static_cast<ResourcePackLoader&>(mgr).mUnkf914db));
+    void* const            first = *reinterpret_cast<void* const*>(std::addressof(static_cast<ResourcePackLoader&>(mgr).mFullStack));
     if (gLog)
         gLog->info(
             "pack probe [{}]: state_textures.json {} ({} bytes); initializing={} gameplayLoaded={} pendingRestack={} loader[0]={}",
@@ -298,7 +298,7 @@ bool apply(IMinecraftGame& game) {
     try {
         auto  composed = ResourcePackStack::deserialize("[]", repoPtr, std::nullopt);
         auto* holder   = reinterpret_cast<std::unique_ptr<ResourcePackStack>*>(
-            std::addressof(static_cast<ResourcePackLoader&>(mgr).mUnkf914db)
+            std::addressof(static_cast<ResourcePackLoader&>(mgr).mFullStack)
         );
         if (composed && *holder && mgr.mGlobalStack.get() && mgr.mLevelStack.get()) {
             int const r = mgr.composeFullStack(*composed, *mgr.mGlobalStack, *mgr.mLevelStack);
@@ -349,7 +349,8 @@ void collectGlobalPacks() {
                 if (e.pack->getResource(Core::PathView{std::string("pack_icon.png")}, png, 0)) g.iconPng = std::move(png);
             } catch (...) {}
             try {
-                e.pack->forEachIn(Core::Path{std::string("assets/minecraft")}, [&](Core::Path const&) { g.java = true; }, 0, false);
+                std::string probe;
+                if (e.pack->getResource(Core::PathView{std::string("state_textures.json")}, probe, 0)) g.java = true;
             } catch (...) {}
         }
         out.push_back(std::move(g));
@@ -378,7 +379,8 @@ void applyGlobalOrder(std::vector<std::string> const& ids) {
     apply(client->getMinecraftGame());
 }
 
-// The game's language, from its options (game_language:zh_TW), for Tessera's own screens.
+// The game's language, from its options (game_language:zh_TW), for the loading screen.
+// The pack screen keeps its own saved language (default: Simplified Chinese).
 void readLanguage() {
     try {
         std::ifstream in(gStackFile.parent_path() / "options.txt");
@@ -389,7 +391,6 @@ void readLanguage() {
                 while (!lang.empty() && (lang.back() == '\r' || lang.back() == ' ')) lang.pop_back();
                 break;
             }
-        ui::packscreen::setLanguage(lang);
         loading::setLanguage(lang);
     } catch (...) {}
 }
@@ -518,19 +519,19 @@ void showMain() {
     int const globalCount = int(gRows.size()) - folderCount;
 
     std::string json = std::format(
-        R"({{"type":"custom_form","title":"{}","content":[{{"type":"label","text":"{}"}})", escape("Tessera 材質包"),
-        escape("打開開關就會啟用。「順序」1 是最優先，數字相同時，剛打開的排在前面。\n"
-               "按「送出」套用並重新載入，關閉視窗則不變更。")
+        R"({{"type":"custom_form","title":"{}","content":[{{"type":"label","text":"{}"}})", escape("Tessera 材质包"),
+        escape("打开开关就会启用。「顺序」1 是最优先，数字相同时，刚打开的排在前面。\n"
+               "按「送出」应用并重新加载，关闭窗口则不更改。")
     );
     json += std::format(
         R"(,{{"type":"label","text":"{}"}})",
-        escape(std::format("§lJava 材質包§r：Java 材質包的 .zip 或資料夾直接放進 {}，排在全域資源之上。{}", folderText(),
-                           folderCount ? "" : "\n（資料夾裡還沒有材質包）"))
+        escape(std::format("§lJava 材质包§r：Java 材质包的 .zip 或文件夹直接放进 {}；Java 文件只从这里读取，不从全局资源读取。{}", folderText(),
+                           folderCount ? "" : "\n（文件夹里还没有材质包）"))
     );
     for (size_t i = 0; i < gRows.size(); ++i) {
         auto const& r = gRows[i];
         if (!r.folder && int(i) == folderCount)
-            json += std::format(R"(,{{"type":"label","text":"{}"}})", escape("§l全域資源§r（基岩版材質包）"));
+            json += std::format(R"(,{{"type":"label","text":"{}"}})", escape("§l全局资源§r（基岩版材质包）"));
         int const count = r.folder ? folderCount : globalCount;
         json += std::format(
             R"(,{{"type":"toggle","text":"{}","default":{}}})", escape(std::format("§l{}§r", r.entry.name)),
@@ -538,7 +539,7 @@ void showMain() {
         );
         if (count > 1)
             json += std::format(
-                R"(,{{"type":"slider","text":"{}","min":1,"max":{},"step":1,"default":{}}})", escape("順序"), count,
+                R"(,{{"type":"slider","text":"{}","min":1,"max":{},"step":1,"default":{}}})", escape("顺序"), count,
                 r.wasOn ? r.shownAt + 1 : 1
             );
     }
@@ -704,7 +705,7 @@ std::optional<std::string> withPackButton(std::string const& source) {
         add.push_back(J{{"tessera_mods@pause.tessera_mods_button", J::object()}});
         add.push_back(J{{"tessera_mods_spacing@pause.vertical_padding", spacing}});
     }
-    j["tessera_packs_button@pause.pause_button_template"] = pauseButton("材質包", kOpenEvent, "tessera_pause_packs_button");
+    j["tessera_packs_button@pause.pause_button_template"] = pauseButton("材质包", kOpenEvent, "tessera_pause_packs_button");
     add.push_back(J{{"tessera_packs@pause.tessera_packs_button", J::object()}});
     add.push_back(J{{"tessera_packs_spacing@pause.vertical_padding", spacing}});
     for (size_t k = 0; k < add.size(); ++k) rows->insert(rows->begin() + std::ptrdiff_t(settings + 2 + k), add[k]);

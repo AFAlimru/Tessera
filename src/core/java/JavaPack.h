@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -224,5 +225,10 @@ struct BedrockState {
 };
 using MappingTable = std::map<std::string, std::map<std::string, BedrockState>>;
 MappingTable const& mappings(); // decompressed once, on first use
+// Rows valid at a Java DataVersion (0 or unknown = newest rows).
+MappingTable const& mappingsFor(int javaDataVersion);
+// Optional: load StructGen's BlockMap for the target profile that is served by the linked SG
+// mapping engine (currently 1.26.60). Empty path or a load failure keeps the table fallback.
+void setStructGenBlockmap(std::filesystem::path const& blockmapJson);
 
 } // namespace tessera::java

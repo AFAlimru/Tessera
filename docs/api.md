@@ -1,4 +1,6 @@
-# Tessera 狀態 API
+# Tessera 規則與狀態參考
+
+> 外部模組的 C ABI（API 1–5）見 [參考文件](reference/abi.md)；本文只講規則、計算狀態和舊版狀態 API。
 
 材質包規則（`state_textures.json`）裡，`when` 條件和 `{...}` 模板除了方塊自己的狀態，還能用下面這些「計算狀態」。
 
@@ -139,6 +141,33 @@ if (n > int(quads.size())) { quads.resize(n); n = tessera.itemModel(&itemStack, 
 - 座標是模型自己的空間：方塊單位（0–1 ＝ 一格）、Java 的軸向（x 東、y 上、z 南），已套用元素旋轉，沒有套 display（拿法自行決定）。角的順序：`cross(p1 - p0, p3 - p0)` 朝外。
 - 只讀快照，任何執行緒都可以呼叫。匯出函式 `tessera_item_model`；`tessera_api_version` 回傳 3。
 - 測試：`mods/Tessera/data/api_test.txt` 存在時，手上物品一換就在聊天室回報 API 拿到的四邊形數（`F3+K` 狀態測試也只在這時啟用）。
+
+## 給其他模組：直接查方塊外觀 / 版本（API 5，2026-12-23）
+
+給需要 Java 材質包結果的模組（例如 3LR 遠景）用；仍然是執行時用 `GetProcAddress` 找 `Tessera.dll`，不連結 Tessera：
+
+```cpp
+tessera::api::Client tessera;
+tessera_face_visual faces[6]{};
+int n = tessera.blockFaces("minecraft:oak_stairs", R"({"weirdo_direction":1})", faces, 6);
+// n = 目標面數；texture 是 terrain_texture 名稱，空字串 = 保留原本
+tessera_geo_visual quads[64]{};
+int q = tessera.blockGeometry("minecraft:oak_stairs", nullptr, quads, 64);
+auto png = tessera.texturePng(faces[0].texture);       // 需要 Java 烘培貼圖時
+bool ok = tessera.suppressBlockRules(true);            // 自己的 BlockTessellator 烘培期間
+```
+
+- `tessera_block_faces(char const* block, char const* states, ...)`：Tessera 內部解析 blockstate/model/規則，回傳
+  -X,+X,-Y,+Y,-Z,+Z 六面的目標材質；`states` 是 JSON 物件（`{"weirdo_direction":1,...}`），可傳 `nullptr`。
+- `tessera_block_geometry(...)`：同一狀態的 3D 幾何（位置、UV、法線、目標材質、tint/cull/cutout）。
+- `tessera_revision()`：規則快照改動時遞增（資源包重載、Java 烘培更新）。
+- `tessera_texture_png(char const* name, void* out, int capacity)`：寫入烘培貼圖的 PNG；`name` 來自面/幾何結果。
+- `tessera_set_block_rules_suppressed(bool)`：執行緒級開關；設 `true` 後該執行緒的 `tessellateInWorld` / `tessellateBlockInWorld` 直接走原版，不套 Tessera 規則。
+- API 4 的低層 `tessera_java_rules_json` 仍保留作相容用途；3LR 使用 API 5 的直接查詢與 API 6 的 CTM 查詢。
+- API 6：`tessera_ctm_texture_names` 列出 CTM 貼圖，`tessera_ctm_face` 依方塊/面/8 邻接掩碼回傳
+  該面 CTM 貼圖；`tessera_texture_png` 也供應 CTM 貼圖。
+- 版本資料（`versions/java/`、`versions/bedrock/`）是資料檔；1.26.60 映射直接呼叫連結的
+  StructGen BlockMap，1.26.20 使用 StructGen 匯出的 profile。`tessera_api_version` 回傳 6。
 
 ## 尚未支援
 

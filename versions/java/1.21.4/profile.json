@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "version": "1.21.4",
+  "dataVersion": 4189,
+  "packFormats": [
+    46
+  ],
+  "minPackFormat": 46,
+  "maxPackFormat": 46,
+  "note": "Java 1.21.4 资源包（pack_format 46）；物品定义格式 1.21.4。"
+}

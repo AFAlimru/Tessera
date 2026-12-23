@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Pack screen language selector**: top-right selector for 中文简体 / 中文繁體 / English / 日本語;
+  default is Simplified Chinese and the choice is saved as `packScreenLanguage` in
+  `data/settings.json`. The pause-menu pack button label defaults to Simplified Chinese.
+- **Plain Java resource packs**: `.zip` files and unpacked folders with `pack.mcmeta` /
+  `assets/minecraft/` can be dropped into `mods/Tessera/resourcepacks/`; no Bedrock
+  `manifest.json` is required. They appear in the existing F3+P pack screen (with Java
+  `pack.png` icons and `pack.mcmeta` descriptions) and are enabled/ordered like `.mcpack` files.
+- **Version profiles** (`versions/`): Java resource-pack versions and Bedrock target versions are
+  separate data profiles. `pack.mcmeta` (`pack_format` / `min_format` / `max_format`) selects the
+  Java profile; unknown packs fall back to the newest profile instead of failing. Mapping rows are
+  selected by the Java data version, and the Bedrock profile chooses the target mapping table.
+- **API 4**: `tessera_revision`, `tessera_java_rules_json`, `tessera_texture_png` and
+  `tessera_set_block_rules_suppressed` for other mods (3LR) that want the baked Java rules/images
+  and a private `BlockTessellator` bake.
+- **API 5**: direct `tessera_block_faces(block, states, ...)` and
+  `tessera_block_geometry(block, states, ...)`; 3LR no longer parses Tessera's rule JSON.
+- **API 6**: `tessera_ctm_texture_names` and `tessera_ctm_face` expose connected-texture
+  tiles and per-face selection; `tessera_texture_png` also serves CTM tile images. 3LR uses it to
+  keep CTM connections in distant LOD meshes.
+
+### Changed
+
+- **StructGen is now statically linked.** The `1.26.60` profile calls
+  `rupina::structures::BlockMap` directly (`blockmap.json` / `state_families.json` are copied into
+  `data/blockmap/`); the `1.26.20` profile still uses the exported Chunker mapping table.
+- **Java-format assets are read only from `mods/Tessera/resourcepacks/`.** Java files in Global
+  Resources are no longer loaded; that tab still manages the game's Bedrock global packs and
+  `state_textures.json` rules.
+- Built against LeviLamina 26.60.9 (the release already required `>26.60.6`).
+- `PackMenu` uses the 26.60.9 `ResourcePackLoader::mFullStack` field.
+
 ## [1.2.0] - 2026-12-15
 
 Guide: [English](docs/guide/en.md) · [简体中文](docs/guide/zh-Hans.md) · [繁體中文](docs/guide/zh-Hant.md)

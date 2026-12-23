@@ -1482,6 +1482,9 @@ void usage() {
 } // namespace
 
 int main(int argc, char** argv) {
+    if (char const* blockmap = std::getenv("TESSERA_STRUCTGEN_BLOCKMAP")) {
+        java::setStructGenBlockmap(blockmap);
+    }
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
     std::vector<std::string> list; // arguments as UTF-8 (paths with CJK characters)

@@ -160,12 +160,23 @@ bool isPackFile(fs::path const& p) {
     return ext == ".mcpack" || ext == ".zip";
 }
 
-std::set<std::string> gSkipped; // not Bedrock packs (no manifest.json); guarded by gMutex
+bool isJavaPackDir(fs::path const& path) {
+    std::error_code ec;
+    return fs::is_directory(path / "assets" / "minecraft", ec) || fs::exists(path / "pack.mcmeta", ec);
+}
+
+bool hasJavaPrefix(std::vector<std::string> const& files, std::string const& prefix) {
+    if (std::find(files.begin(), files.end(), prefix + "pack.mcmeta") != files.end()) return true;
+    std::string const assets = prefix + "assets/minecraft/";
+    return std::any_of(files.begin(), files.end(), [&](std::string const& f) { return f.starts_with(assets); });
+}
+
+std::set<std::string> gSkipped; // neither Bedrock nor Java pack; guarded by gMutex
 std::shared_ptr<java::Assets> open(std::string const& name);
 
-// Pack names in the folder: Bedrock packs only (.mcpack / .zip files and folders with a
-// manifest.json). Java packs are not taken: Tessera is for Bedrock packs that add Java-format
-// files, as their authors made them.
+// Pack names in the folder: Bedrock packs (.mcpack / .zip / folders with manifest.json) and
+// plain Java packs (.zip / folders with pack.mcmeta or assets/minecraft). A Java pack is read
+// only for the Java files Tessera needs; it is not mounted as a Bedrock resource pack.
 std::vector<std::string> scan() {
     std::vector<std::string> names;
     std::error_code          ec;
@@ -175,7 +186,7 @@ std::vector<std::string> scan() {
     for (auto const& e : fs::directory_iterator(gFolder, ec)) {
         std::error_code   e2;
         std::string const name = toUtf8(e.path().filename());
-        if (e.is_directory(e2) ? fs::exists(e.path() / "manifest.json", e2)
+        if (e.is_directory(e2) ? (fs::exists(e.path() / "manifest.json", e2) || isJavaPackDir(e.path()))
                                : (e.is_regular_file(e2) && isPackFile(e.path()) && open(name)))
             names.push_back(name);
         else if (e.is_directory(e2) || (e.is_regular_file(e2) && isPackFile(e.path()))) gSkipped.insert(name);
@@ -200,7 +211,7 @@ std::shared_ptr<java::Assets> open(std::string const& name) {
             gOpened[name] = {stamp, nullptr};
             return nullptr;
         }
-        // The pack's manifest.json: at the root, or one folder down ("MyPack/manifest.json").
+        // Bedrock manifest.json at the root, or one folder down ("MyPack/manifest.json").
         std::optional<std::string> prefix;
         auto const                 files = zip->list("");
         for (auto const& f : files) {
@@ -211,8 +222,21 @@ std::shared_ptr<java::Assets> open(std::string const& name) {
             if (auto at = f.find('/'); at != std::string::npos && f.compare(at + 1, std::string::npos, "manifest.json") == 0)
                 prefix = f.substr(0, at + 1);
         }
+        if (!prefix && hasJavaPrefix(files, "")) prefix = ""; // plain Java zip at the root
         if (!prefix) {
-            if (gLog) gLog->warn("pack folder: {} is not a Bedrock pack (no manifest.json); skipped", name);
+            // A plain Java zip is also often wrapped in one top-level folder ("MyPack/pack.mcmeta"
+            // or "MyPack/assets/minecraft/...").
+            for (auto const& f : files)
+                if (auto at = f.find('/'); at != std::string::npos) {
+                    std::string const candidate = f.substr(0, at + 1);
+                    if (hasJavaPrefix(files, candidate)) {
+                        prefix = candidate;
+                        break;
+                    }
+                }
+        }
+        if (!prefix) {
+            if (gLog) gLog->warn("pack folder: {} has no manifest.json and no Java assets; skipped", name);
             gOpened[name] = {stamp, nullptr};
             return nullptr;
         }

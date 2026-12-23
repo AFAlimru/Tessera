@@ -1,0 +1,5822 @@
+{
+  "version": 1,
+  "note": "Java→Bedrock 方块名/状态映射（自建知识，可入库；不含 Mojang 原始数据）。算法见 tools/nbt2pack.py 与 mods/StructGen/src/structures/BlockMap.cpp，两侧必须一致。",
+  "sources": [
+    "exe: bedrock_server_mod.exe 的 NUL 结尾 minecraft:* 串表（只能证明存在）",
+    "schema: .testserver/behavior_packs/vanilla/structures/**.nbt 的调色板（817 文件 / 215 方块名，本地只读，不入库）",
+    "doc: docs/evidence/2026-11-21-garden-flora.md、2026-11-21-river-mouth-waterflora.md、docs/STRUCTURES.md §2.1.2",
+    "known: 数据驱动方块（exe 查不到但确实存在，见 evidence 的“坑”）",
+    "chunker: third_party/chunker/GeneratedChunkerMappings.inc（取自 Tessera 的 Chunker 表，MIT，目标 Bedrock 1.26.20；仅作 1.26.60 名字/状态证据，详见 tools/blockmap/chunker_import.py）"
+  ],
+  "fallback": "minecraft:stone",
+  "connectors": [
+    "minecraft:jigsaw"
+  ],
+  "filter": [
+    "minecraft:structure_block",
+    "minecraft:structure_void"
+  ],
+  "drop": [
+    "minecraft:air",
+    "minecraft:cave_air",
+    "minecraft:void_air"
+  ],
+  "nameMap": {
+    "minecraft:acacia_door": [
+      "minecraft:acacia_door",
+      "exe"
+    ],
+    "minecraft:acacia_fence": [
+      "minecraft:acacia_fence",
+      "exe"
+    ],
+    "minecraft:acacia_fence_gate": [
+      "minecraft:acacia_fence_gate",
+      "exe"
+    ],
+    "minecraft:acacia_log": [
+      "minecraft:acacia_log",
+      "exe"
+    ],
+    "minecraft:acacia_planks": [
+      "minecraft:acacia_planks",
+      "exe"
+    ],
+    "minecraft:acacia_pressure_plate": [
+      "minecraft:acacia_pressure_plate",
+      "exe"
+    ],
+    "minecraft:acacia_sapling": [
+      "minecraft:acacia_sapling",
+      "exe"
+    ],
+    "minecraft:acacia_slab": [
+      "minecraft:acacia_slab",
+      "exe"
+    ],
+    "minecraft:acacia_stairs": [
+      "minecraft:acacia_stairs",
+      "exe"
+    ],
+    "minecraft:acacia_wood": [
+      "minecraft:acacia_wood",
+      "exe"
+    ],
+    "minecraft:air": [
+      "minecraft:air",
+      "exe"
+    ],
+    "minecraft:attached_melon_stem": [
+      "minecraft:melon_stem",
+      "exe"
+    ],
+    "minecraft:attached_pumpkin_stem": [
+      "minecraft:pumpkin_stem",
+      "exe"
+    ],
+    "minecraft:barrel": [
+      "minecraft:barrel",
+      "exe"
+    ],
+    "minecraft:basalt": [
+      "minecraft:basalt",
+      "exe"
+    ],
+    "minecraft:bell": [
+      "minecraft:bell",
+      "schema"
+    ],
+    "minecraft:birch_fence": [
+      "minecraft:birch_fence",
+      "exe"
+    ],
+    "minecraft:birch_planks": [
+      "minecraft:birch_planks",
+      "exe"
+    ],
+    "minecraft:birch_slab": [
+      "minecraft:birch_slab",
+      "exe"
+    ],
+    "minecraft:birch_stairs": [
+      "minecraft:birch_stairs",
+      "exe"
+    ],
+    "minecraft:black_bed": [
+      "minecraft:bed",
+      "exe"
+    ],
+    "minecraft:black_carpet": [
+      "minecraft:black_carpet",
+      "exe"
+    ],
+    "minecraft:black_glazed_terracotta": [
+      "minecraft:black_glazed_terracotta",
+      "exe"
+    ],
+    "minecraft:black_stained_glass": [
+      "minecraft:black_stained_glass",
+      "exe"
+    ],
+    "minecraft:black_wall_banner": [
+      "minecraft:wall_banner",
+      "exe"
+    ],
+    "minecraft:black_wool": [
+      "minecraft:black_wool",
+      "exe"
+    ],
+    "minecraft:blackstone": [
+      "minecraft:blackstone",
+      "exe"
+    ],
+    "minecraft:blackstone_slab": [
+      "minecraft:blackstone_slab",
+      "exe"
+    ],
+    "minecraft:blackstone_stairs": [
+      "minecraft:blackstone_stairs",
+      "exe"
+    ],
+    "minecraft:blackstone_wall": [
+      "minecraft:blackstone_wall",
+      "exe"
+    ],
+    "minecraft:blast_furnace": [
+      "minecraft:blast_furnace",
+      "exe"
+    ],
+    "minecraft:blue_bed": [
+      "minecraft:bed",
+      "exe"
+    ],
+    "minecraft:blue_carpet": [
+      "minecraft:blue_carpet",
+      "exe"
+    ],
+    "minecraft:blue_ice": [
+      "minecraft:blue_ice",
+      "exe"
+    ],
+    "minecraft:blue_terracotta": [
+      "minecraft:blue_terracotta",
+      "exe"
+    ],
+    "minecraft:blue_wool": [
+      "minecraft:blue_wool",
+      "exe"
+    ],
+    "minecraft:bone_block": [
+      "minecraft:bone_block",
+      "exe"
+    ],
+    "minecraft:bookshelf": [
+      "minecraft:bookshelf",
+      "exe"
+    ],
+    "minecraft:brewing_stand": [
+      "minecraft:brewing_stand",
+      "exe"
+    ],
+    "minecraft:brick_slab": [
+      "minecraft:brick_slab",
+      "exe"
+    ],
+    "minecraft:brick_stairs": [
+      "minecraft:brick_stairs",
+      "exe"
+    ],
+    "minecraft:brick_wall": [
+      "minecraft:brick_wall",
+      "exe"
+    ],
+    "minecraft:bricks": [
+      "minecraft:brick_block",
+      "exe"
+    ],
+    "minecraft:brown_bed": [
+      "minecraft:bed",
+      "exe"
+    ],
+    "minecraft:brown_carpet": [
+      "minecraft:brown_carpet",
+      "exe"
+    ],
+    "minecraft:brown_mushroom": [
+      "minecraft:brown_mushroom",
+      "exe"
+    ],
+    "minecraft:brown_stained_glass": [
+      "minecraft:brown_stained_glass",
+      "exe"
+    ],
+    "minecraft:brown_terracotta": [
+      "minecraft:brown_terracotta",
+      "exe"
+    ],
+    "minecraft:brown_wall_banner": [
+      "minecraft:wall_banner",
+      "exe"
+    ],
+    "minecraft:brown_wool": [
+      "minecraft:brown_wool",
+      "exe"
+    ],
+    "minecraft:cactus": [
+      "minecraft:cactus",
+      "exe"
+    ],
+    "minecraft:campfire": [
+      "minecraft:campfire",
+      "exe"
+    ],
+    "minecraft:candle": [
+      "minecraft:candle",
+      "exe"
+    ],
+    "minecraft:cartography_table": [
+      "minecraft:cartography_table",
+      "exe"
+    ],
+    "minecraft:carved_pumpkin": [
+      "minecraft:carved_pumpkin",
+      "exe"
+    ],
+    "minecraft:cauldron": [
+      "minecraft:cauldron",
+      "exe"
+    ],
+    "minecraft:cave_air": [
+      "minecraft:cave_air",
+      "known"
+    ],
+    "minecraft:chest": [
+      "minecraft:chest",
+      "schema"
+    ],
+    "minecraft:chiseled_deepslate": [
+      "minecraft:chiseled_deepslate",
+      "exe"
+    ],
+    "minecraft:chiseled_polished_blackstone": [
+      "minecraft:chiseled_polished_blackstone",
+      "exe"
+    ],
+    "minecraft:chiseled_sandstone": [
+      "minecraft:chiseled_sandstone",
+      "exe"
+    ],
+    "minecraft:chiseled_stone_bricks": [
+      "minecraft:chiseled_stone_bricks",
+      "exe"
+    ],
+    "minecraft:chiseled_tuff": [
+      "minecraft:chiseled_tuff",
+      "exe"
+    ],
+    "minecraft:chiseled_tuff_bricks": [
+      "minecraft:chiseled_tuff_bricks",
+      "exe"
+    ],
+    "minecraft:clay": [
+      "minecraft:clay",
+      "known"
+    ],
+    "minecraft:coal_block": [
+      "minecraft:coal_block",
+      "exe"
+    ],
+    "minecraft:coal_ore": [
+      "minecraft:coal_ore",
+      "exe"
+    ],
+    "minecraft:coarse_dirt": [
+      "minecraft:coarse_dirt",
+      "exe"
+    ],
+    "minecraft:cobbled_deepslate": [
+      "minecraft:cobbled_deepslate",
+      "exe"
+    ],
+    "minecraft:cobbled_deepslate_slab": [
+      "minecraft:cobbled_deepslate_slab",
+      "exe"
+    ],
+    "minecraft:cobbled_deepslate_stairs": [
+      "minecraft:cobbled_deepslate_stairs",
+      "exe"
+    ],
+    "minecraft:cobbled_deepslate_wall": [
+      "minecraft:cobbled_deepslate_wall",
+      "exe"
+    ],
+    "minecraft:cobblestone": [
+      "minecraft:cobblestone",
+      "exe"
+    ],
+    "minecraft:cobblestone_slab": [
+      "minecraft:cobblestone_slab",
+      "exe"
+    ],
+    "minecraft:cobblestone_stairs": [
+      "minecraft:cobblestone_stairs",
+      "schema"
+    ],
+    "minecraft:cobblestone_wall": [
+      "minecraft:cobblestone_wall",
+      "exe"
+    ],
+    "minecraft:cobweb": [
+      "minecraft:web",
+      "exe"
+    ],
+    "minecraft:comparator": [
+      "minecraft:comparator",
+      "exe"
+    ],
+    "minecraft:composter": [
+      "minecraft:composter",
+      "exe"
+    ],
+    "minecraft:copper_block": [
+      "minecraft:copper_block",
+      "exe"
+    ],
+    "minecraft:cracked_deepslate_bricks": [
+      "minecraft:cracked_deepslate_bricks",
+      "exe"
+    ],
+    "minecraft:cracked_deepslate_tiles": [
+      "minecraft:cracked_deepslate_tiles",
+      "exe"
+    ],
+    "minecraft:cracked_polished_blackstone_bricks": [
+      "minecraft:cracked_polished_blackstone_bricks",
+      "exe"
+    ],
+    "minecraft:cracked_stone_bricks": [
+      "minecraft:cracked_stone_bricks",
+      "exe"
+    ],
+    "minecraft:crafting_table": [
+      "minecraft:crafting_table",
+      "exe"
+    ],
+    "minecraft:cut_sandstone": [
+      "minecraft:cut_sandstone",
+      "exe"
+    ],
+    "minecraft:cyan_bed": [
+      "minecraft:bed",
+      "exe"
+    ],
+    "minecraft:cyan_carpet": [
+      "minecraft:cyan_carpet",
+      "exe"
+    ],
+    "minecraft:cyan_glazed_terracotta": [
+      "minecraft:cyan_glazed_terracotta",
+      "exe"
+    ],
+    "minecraft:cyan_terracotta": [
+      "minecraft:cyan_terracotta",
+      "exe"
+    ],
+    "minecraft:cyan_wool": [
+      "minecraft:cyan_wool",
+      "exe"
+    ],
+    "minecraft:damaged_anvil": [
+      "minecraft:damaged_anvil",
+      "exe"
+    ],
+    "minecraft:dandelion": [
+      "minecraft:dandelion",
+      "exe"
+    ],
+    "minecraft:dark_oak_door": [
+      "minecraft:dark_oak_door",
+      "exe"
+    ],
+    "minecraft:dark_oak_fence": [
+      "minecraft:dark_oak_fence",
+      "exe"
+    ],
+    "minecraft:dark_oak_fence_gate": [
+      "minecraft:dark_oak_fence_gate",
+      "exe"
+    ],
+    "minecraft:dark_oak_leaves": [
+      "minecraft:dark_oak_leaves",
+      "exe"
+    ],
+    "minecraft:dark_oak_log": [
+      "minecraft:dark_oak_log",
+      "exe"
+    ],
+    "minecraft:dark_oak_planks": [
+      "minecraft:dark_oak_planks",
+      "exe"
+    ],
+    "minecraft:dark_oak_sapling": [
+      "minecraft:dark_oak_sapling",
+      "exe"
+    ],
+    "minecraft:dark_oak_slab": [
+      "minecraft:dark_oak_slab",
+      "exe"
+    ],
+    "minecraft:dark_oak_stairs": [
+      "minecraft:dark_oak_stairs",
+      "exe"
+    ],
+    "minecraft:dark_oak_trapdoor": [
+      "minecraft:dark_oak_trapdoor",
+      "exe"
+    ],
+    "minecraft:dead_bush": [
+      "minecraft:deadbush",
+      "exe"
+    ],
+    "minecraft:decorated_pot": [
+      "minecraft:decorated_pot",
+      "exe"
+    ],
+    "minecraft:deepslate": [
+      "minecraft:deepslate",
+      "exe"
+    ],
+    "minecraft:deepslate_brick_slab": [
+      "minecraft:deepslate_brick_slab",
+      "exe"
+    ],
+    "minecraft:deepslate_brick_stairs": [
+      "minecraft:deepslate_brick_stairs",
+      "exe"
+    ],
+    "minecraft:deepslate_brick_wall": [
+      "minecraft:deepslate_brick_wall",
+      "exe"
+    ],
+    "minecraft:deepslate_bricks": [
+      "minecraft:deepslate_bricks",
+      "exe"
+    ],
+    "minecraft:deepslate_tile_slab": [
+      "minecraft:deepslate_tile_slab",
+      "exe"
+    ],
+    "minecraft:deepslate_tile_stairs": [
+      "minecraft:deepslate_tile_stairs",
+      "exe"
+    ],
+    "minecraft:deepslate_tile_wall": [
+      "minecraft:deepslate_tile_wall",
+      "exe"
+    ],
+    "minecraft:deepslate_tiles": [
+      "minecraft:deepslate_tiles",
+      "exe"
+    ],
+    "minecraft:diamond_block": [
+      "minecraft:diamond_block",
+      "exe"
+    ],
+    "minecraft:diorite": [
+      "minecraft:diorite",
+      "exe"
+    ],
+    "minecraft:diorite_slab": [
+      "minecraft:diorite_slab",
+      "exe"
+    ],
+    "minecraft:diorite_stairs": [
+      "minecraft:diorite_stairs",
+      "exe"
+    ],
+    "minecraft:diorite_wall": [
+      "minecraft:diorite_wall",
+      "exe"
+    ],
+    "minecraft:dirt": [
+      "minecraft:dirt",
+      "schema"
+    ],
+    "minecraft:dirt_path": [
+      "minecraft:grass_path",
+      "exe"
+    ],
+    "minecraft:dispenser": [
+      "minecraft:dispenser",
+      "exe"
+    ],
+    "minecraft:dragon_wall_head": [
+      "minecraft:dragon_head",
+      "exe"
+    ],
+    "minecraft:end_rod": [
+      "minecraft:end_rod",
+      "exe"
+    ],
+    "minecraft:end_stone_bricks": [
+      "minecraft:end_bricks",
+      "exe"
+    ],
+    "minecraft:ender_chest": [
+      "minecraft:ender_chest",
+      "exe"
+    ],
+    "minecraft:farmland": [
+      "minecraft:farmland",
+      "exe"
+    ],
+    "minecraft:fern": [
+      "minecraft:fern",
+      "exe"
+    ],
+    "minecraft:fire": [
+      "minecraft:fire",
+      "schema"
+    ],
+    "minecraft:fletching_table": [
+      "minecraft:fletching_table",
+      "exe"
+    ],
+    "minecraft:flower_pot": [
+      "minecraft:flower_pot",
+      "exe"
+    ],
+    "minecraft:furnace": [
+      "minecraft:furnace",
+      "exe"
+    ],
+    "minecraft:gilded_blackstone": [
+      "minecraft:gilded_blackstone",
+      "exe"
+    ],
+    "minecraft:glass": [
+      "minecraft:glass",
+      "known"
+    ],
+    "minecraft:glass_pane": [
+      "minecraft:glass_pane",
+      "exe"
+    ],
+    "minecraft:glowstone": [
+      "minecraft:glowstone",
+      "exe"
+    ],
+    "minecraft:gold_block": [
+      "minecraft:gold_block",
+      "exe"
+    ],
+    "minecraft:granite": [
+      "minecraft:granite",
+      "exe"
+    ],
+    "minecraft:granite_stairs": [
+      "minecraft:granite_stairs",
+      "exe"
+    ],
+    "minecraft:granite_wall": [
+      "minecraft:granite_wall",
+      "exe"
+    ],
+    "minecraft:grass_block": [
+      "minecraft:grass_block",
+      "exe"
+    ],
+    "minecraft:gravel": [
+      "minecraft:gravel",
+      "exe"
+    ],
+    "minecraft:gray_bed": [
+      "minecraft:bed",
+      "exe"
+    ],
+    "minecraft:gray_carpet": [
+      "minecraft:gray_carpet",
+      "exe"
+    ],
+    "minecraft:gray_terracotta": [
+      "minecraft:gray_terracotta",
+      "exe"
+    ],
+    "minecraft:gray_wall_banner": [
+      "minecraft:wall_banner",
+      "exe"
+    ],
+    "minecraft:gray_wool": [
+      "minecraft:gray_wool",
+      "exe"
+    ],
+    "minecraft:green_bed": [
+      "minecraft:bed",
+      "exe"
+    ],
+    "minecraft:green_carpet": [
+      "minecraft:green_carpet",
+      "exe"
+    ],
+    "minecraft:green_wool": [
+      "minecraft:green_wool",
+      "exe"
+    ],
+    "minecraft:grindstone": [
+      "minecraft:grindstone",
+      "exe"
+    ],
+    "minecraft:hay_block": [
+      "minecraft:hay_block",
+      "exe"
+    ],
+    "minecraft:hopper": [
+      "minecraft:hopper",
+      "exe"
+    ],
+    "minecraft:ice": [
+      "minecraft:ice",
+      "known"
+    ],
+    "minecraft:infested_chiseled_stone_bricks": [
+      "minecraft:infested_chiseled_stone_bricks",
+      "exe"
+    ],
+    "minecraft:infested_cobblestone": [
+      "minecraft:infested_cobblestone",
+      "exe"
+    ],
+    "minecraft:infested_mossy_stone_bricks": [
+      "minecraft:infested_mossy_stone_bricks",
+      "exe"
+    ],
+    "minecraft:infested_stone_bricks": [
+      "minecraft:infested_stone_bricks",
+      "exe"
+    ],
+    "minecraft:iron_bars": [
+      "minecraft:iron_bars",
+      "exe"
+    ],
+    "minecraft:iron_chain": [
+      "minecraft:iron_chain",
+      "exe"
+    ],
+    "minecraft:iron_door": [
+      "minecraft:iron_door",
+      "exe"
+    ],
+    "minecraft:iron_trapdoor": [
+      "minecraft:iron_trapdoor",
+      "exe"
+    ],
+    "minecraft:jigsaw": [
+      "minecraft:jigsaw",
+      "filter"
+    ],
+    "minecraft:jungle_button": [
+      "minecraft:jungle_button",
+      "exe"
+    ],
+    "minecraft:jungle_door": [
+      "minecraft:jungle_door",
+      "exe"
+    ],
+    "minecraft:jungle_fence": [
+      "minecraft:jungle_fence",
+      "exe"
+    ],
+    "minecraft:jungle_fence_gate": [
+      "minecraft:jungle_fence_gate",
+      "exe"
+    ],
+    "minecraft:jungle_log": [
+      "minecraft:jungle_log",
+      "exe"
+    ],
+    "minecraft:jungle_planks": [
+      "minecraft:jungle_planks",
+      "exe"
+    ],
+    "minecraft:jungle_slab": [
+      "minecraft:jungle_slab",
+      "exe"
+    ],
+    "minecraft:jungle_stairs": [
+      "minecraft:jungle_stairs",
+      "exe"
+    ],
+    "minecraft:jungle_trapdoor": [
+      "minecraft:jungle_trapdoor",
+      "exe"
+    ],
+    "minecraft:ladder": [
+      "minecraft:ladder",
+      "exe"
+    ],
+    "minecraft:lantern": [
+      "minecraft:lantern",
+      "exe"
+    ],
+    "minecraft:lapis_block": [
+      "minecraft:lapis_block",
+      "exe"
+    ],
+    "minecraft:large_fern": [
+      "minecraft:large_fern",
+      "exe"
+    ],
+    "minecraft:lava": [
+      "minecraft:lava",
+      "schema"
+    ],
+    "minecraft:lectern": [
+      "minecraft:lectern",
+      "exe"
+    ],
+    "minecraft:lever": [
+      "minecraft:lever",
+      "schema"
+    ],
+    "minecraft:light_blue_bed": [
+      "minecraft:bed",
+      "exe"
+    ],
+    "minecraft:light_blue_carpet": [
+      "minecraft:light_blue_carpet",
+      "exe"
+    ],
+    "minecraft:light_blue_glazed_terracotta": [
+      "minecraft:light_blue_glazed_terracotta",
+      "exe"
+    ],
+    "minecraft:light_blue_terracotta": [
+      "minecraft:light_blue_terracotta",
+      "exe"
+    ],
+    "minecraft:light_blue_wool": [
+      "minecraft:light_blue_wool",
+      "exe"
+    ],
+    "minecraft:light_gray_bed": [
+      "minecraft:bed",
+      "exe"
+    ],
+    "minecraft:light_gray_carpet": [
+      "minecraft:light_gray_carpet",
+      "exe"
+    ],
+    "minecraft:light_gray_glazed_terracotta": [
+      "minecraft:light_gray_glazed_terracotta",
+      "schema"
+    ],
+    "minecraft:light_gray_stained_glass": [
+      "minecraft:light_gray_stained_glass",
+      "exe"
+    ],
+    "minecraft:light_gray_terracotta": [
+      "minecraft:light_gray_terracotta",
+      "exe"
+    ],
+    "minecraft:light_gray_wall_banner": [
+      "minecraft:wall_banner",
+      "exe"
+    ],
+    "minecraft:light_gray_wool": [
+      "minecraft:light_gray_wool",
+      "exe"
+    ],
+    "minecraft:lily_pad": [
+      "minecraft:waterlily",
+      "exe"
+    ],
+    "minecraft:lime_bed": [
+      "minecraft:bed",
+      "exe"
+    ],
+    "minecraft:lime_carpet": [
+      "minecraft:lime_carpet",
+      "exe"
+    ],
+    "minecraft:lime_glazed_terracotta": [
+      "minecraft:lime_glazed_terracotta",
+      "exe"
+    ],
+    "minecraft:lime_terracotta": [
+      "minecraft:lime_terracotta",
+      "exe"
+    ],
+    "minecraft:lime_wool": [
+      "minecraft:lime_wool",
+      "exe"
+    ],
+    "minecraft:loom": [
+      "minecraft:loom",
+      "exe"
+    ],
+    "minecraft:magenta_bed": [
+      "minecraft:bed",
+      "exe"
+    ],
+    "minecraft:magenta_carpet": [
+      "minecraft:magenta_carpet",
+      "exe"
+    ],
+    "minecraft:magenta_stained_glass": [
+      "minecraft:magenta_stained_glass",
+      "exe"
+    ],
+    "minecraft:magenta_wall_banner": [
+      "minecraft:wall_banner",
+      "exe"
+    ],
+    "minecraft:magma_block": [
+      "minecraft:magma",
+      "known"
+    ],
+    "minecraft:mangrove_leaves": [
+      "minecraft:mangrove_leaves",
+      "exe"
+    ],
+    "minecraft:mangrove_log": [
+      "minecraft:mangrove_log",
+      "exe"
+    ],
+    "minecraft:mangrove_roots": [
+      "minecraft:mangrove_roots",
+      "exe"
+    ],
+    "minecraft:mangrove_wood": [
+      "minecraft:mangrove_wood",
+      "exe"
+    ],
+    "minecraft:melon": [
+      "minecraft:melon_block",
+      "exe"
+    ],
+    "minecraft:melon_stem": [
+      "minecraft:melon_stem",
+      "exe"
+    ],
+    "minecraft:moss_block": [
+      "minecraft:moss_block",
+      "exe"
+    ],
+    "minecraft:moss_carpet": [
+      "minecraft:moss_carpet",
+      "exe"
+    ],
+    "minecraft:mossy_cobblestone": [
+      "minecraft:mossy_cobblestone",
+      "exe"
+    ],
+    "minecraft:mossy_cobblestone_slab": [
+      "minecraft:mossy_cobblestone_slab",
+      "exe"
+    ],
+    "minecraft:mossy_cobblestone_stairs": [
+      "minecraft:mossy_cobblestone_stairs",
+      "exe"
+    ],
+    "minecraft:mossy_cobblestone_wall": [
+      "minecraft:mossy_cobblestone_wall",
+      "exe"
+    ],
+    "minecraft:mossy_stone_bricks": [
+      "minecraft:mossy_stone_bricks",
+      "exe"
+    ],
+    "minecraft:mud": [
+      "minecraft:mud",
+      "doc"
+    ],
+    "minecraft:mud_brick_slab": [
+      "minecraft:mud_brick_slab",
+      "exe"
+    ],
+    "minecraft:mud_brick_stairs": [
+      "minecraft:mud_brick_stairs",
+      "exe"
+    ],
+    "minecraft:mud_brick_wall": [
+      "minecraft:mud_brick_wall",
+      "exe"
+    ],
+    "minecraft:mud_bricks": [
+      "minecraft:mud_bricks",
+      "exe"
+    ],
+    "minecraft:muddy_mangrove_roots": [
+      "minecraft:muddy_mangrove_roots",
+      "exe"
+    ],
+    "minecraft:nether_wart": [
+      "minecraft:nether_wart",
+      "exe"
+    ],
+    "minecraft:netherrack": [
+      "minecraft:netherrack",
+      "exe"
+    ],
+    "minecraft:note_block": [
+      "minecraft:note_block",
+      "schema"
+    ],
+    "minecraft:oak_button": [
+      "minecraft:wooden_button",
+      "exe"
+    ],
+    "minecraft:oak_door": [
+      "minecraft:wooden_door",
+      "exe"
+    ],
+    "minecraft:oak_fence": [
+      "minecraft:oak_fence",
+      "exe"
+    ],
+    "minecraft:oak_fence_gate": [
+      "minecraft:fence_gate",
+      "exe"
+    ],
+    "minecraft:oak_leaves": [
+      "minecraft:oak_leaves",
+      "exe"
+    ],
+    "minecraft:oak_log": [
+      "minecraft:oak_log",
+      "exe"
+    ],
+    "minecraft:oak_planks": [
+      "minecraft:oak_planks",
+      "exe"
+    ],
+    "minecraft:oak_pressure_plate": [
+      "minecraft:oak_pressure_plate",
+      "schema"
+    ],
+    "minecraft:oak_slab": [
+      "minecraft:oak_slab",
+      "exe"
+    ],
+    "minecraft:oak_stairs": [
+      "minecraft:oak_stairs",
+      "exe"
+    ],
+    "minecraft:oak_trapdoor": [
+      "minecraft:trapdoor",
+      "exe"
+    ],
+    "minecraft:oak_wall_sign": [
+      "minecraft:wall_sign",
+      "exe"
+    ],
+    "minecraft:obsidian": [
+      "minecraft:obsidian",
+      "exe"
+    ],
+    "minecraft:orange_bed": [
+      "minecraft:bed",
+      "exe"
+    ],
+    "minecraft:orange_carpet": [
+      "minecraft:orange_carpet",
+      "exe"
+    ],
+    "minecraft:orange_glazed_terracotta": [
+      "minecraft:orange_glazed_terracotta",
+      "exe"
+    ],
+    "minecraft:orange_stained_glass_pane": [
+      "minecraft:orange_stained_glass_pane",
+      "exe"
+    ],
+    "minecraft:orange_terracotta": [
+      "minecraft:orange_terracotta",
+      "exe"
+    ],
+    "minecraft:orange_wool": [
+      "minecraft:orange_wool",
+      "exe"
+    ],
+    "minecraft:oxeye_daisy": [
+      "minecraft:oxeye_daisy",
+      "exe"
+    ],
+    "minecraft:oxidized_copper_trapdoor": [
+      "minecraft:oxidized_copper_trapdoor",
+      "exe"
+    ],
+    "minecraft:oxidized_cut_copper": [
+      "minecraft:oxidized_cut_copper",
+      "exe"
+    ],
+    "minecraft:packed_ice": [
+      "minecraft:packed_ice",
+      "exe"
+    ],
+    "minecraft:packed_mud": [
+      "minecraft:packed_mud",
+      "exe"
+    ],
+    "minecraft:pink_bed": [
+      "minecraft:bed",
+      "exe"
+    ],
+    "minecraft:pink_carpet": [
+      "minecraft:pink_carpet",
+      "exe"
+    ],
+    "minecraft:piston_head": [
+      "minecraft:piston_head",
+      "schema"
+    ],
+    "minecraft:podzol": [
+      "minecraft:podzol",
+      "exe"
+    ],
+    "minecraft:pointed_dripstone": [
+      "minecraft:pointed_dripstone",
+      "exe"
+    ],
+    "minecraft:polished_andesite": [
+      "minecraft:polished_andesite",
+      "exe"
+    ],
+    "minecraft:polished_basalt": [
+      "minecraft:polished_basalt",
+      "exe"
+    ],
+    "minecraft:polished_blackstone_brick_stairs": [
+      "minecraft:polished_blackstone_brick_stairs",
+      "exe"
+    ],
+    "minecraft:polished_blackstone_bricks": [
+      "minecraft:polished_blackstone_bricks",
+      "exe"
+    ],
+    "minecraft:polished_deepslate": [
+      "minecraft:polished_deepslate",
+      "exe"
+    ],
+    "minecraft:polished_deepslate_slab": [
+      "minecraft:polished_deepslate_slab",
+      "exe"
+    ],
+    "minecraft:polished_deepslate_stairs": [
+      "minecraft:polished_deepslate_stairs",
+      "exe"
+    ],
+    "minecraft:polished_deepslate_wall": [
+      "minecraft:polished_deepslate_wall",
+      "exe"
+    ],
+    "minecraft:polished_diorite": [
+      "minecraft:polished_diorite",
+      "exe"
+    ],
+    "minecraft:polished_granite": [
+      "minecraft:polished_granite",
+      "exe"
+    ],
+    "minecraft:polished_tuff": [
+      "minecraft:polished_tuff",
+      "exe"
+    ],
+    "minecraft:polished_tuff_slab": [
+      "minecraft:polished_tuff_slab",
+      "exe"
+    ],
+    "minecraft:poppy": [
+      "minecraft:poppy",
+      "world"
+    ],
+    "minecraft:potted_allium": [
+      "minecraft:flower_pot",
+      "exe"
+    ],
+    "minecraft:potted_azure_bluet": [
+      "minecraft:flower_pot",
+      "exe"
+    ],
+    "minecraft:potted_birch_sapling": [
+      "minecraft:flower_pot",
+      "exe"
+    ],
+    "minecraft:potted_blue_orchid": [
+      "minecraft:flower_pot",
+      "exe"
+    ],
+    "minecraft:potted_cactus": [
+      "minecraft:flower_pot",
+      "exe"
+    ],
+    "minecraft:potted_dandelion": [
+      "minecraft:flower_pot",
+      "exe"
+    ],
+    "minecraft:potted_dead_bush": [
+      "minecraft:flower_pot",
+      "exe"
+    ],
+    "minecraft:potted_oxeye_daisy": [
+      "minecraft:flower_pot",
+      "exe"
+    ],
+    "minecraft:potted_poppy": [
+      "minecraft:flower_pot",
+      "exe"
+    ],
+    "minecraft:potted_red_tulip": [
+      "minecraft:flower_pot",
+      "exe"
+    ],
+    "minecraft:potted_spruce_sapling": [
+      "minecraft:flower_pot",
+      "exe"
+    ],
+    "minecraft:potted_white_tulip": [
+      "minecraft:flower_pot",
+      "exe"
+    ],
+    "minecraft:powder_snow": [
+      "minecraft:powder_snow",
+      "exe"
+    ],
+    "minecraft:prismarine": [
+      "minecraft:prismarine",
+      "exe"
+    ],
+    "minecraft:pumpkin": [
+      "minecraft:pumpkin",
+      "exe"
+    ],
+    "minecraft:pumpkin_stem": [
+      "minecraft:pumpkin_stem",
+      "exe"
+    ],
+    "minecraft:purple_bed": [
+      "minecraft:bed",
+      "exe"
+    ],
+    "minecraft:purple_carpet": [
+      "minecraft:purple_carpet",
+      "exe"
+    ],
+    "minecraft:purple_glazed_terracotta": [
+      "minecraft:purple_glazed_terracotta",
+      "exe"
+    ],
+    "minecraft:purpur_block": [
+      "minecraft:purpur_block",
+      "exe"
+    ],
+    "minecraft:purpur_pillar": [
+      "minecraft:purpur_pillar",
+      "exe"
+    ],
+    "minecraft:purpur_slab": [
+      "minecraft:purpur_slab",
+      "exe"
+    ],
+    "minecraft:purpur_stairs": [
+      "minecraft:purpur_stairs",
+      "exe"
+    ],
+    "minecraft:quartz_block": [
+      "minecraft:quartz_block",
+      "exe"
+    ],
+    "minecraft:rail": [
+      "minecraft:rail",
+      "schema"
+    ],
+    "minecraft:red_bed": [
+      "minecraft:bed",
+      "exe"
+    ],
+    "minecraft:red_candle": [
+      "minecraft:red_candle",
+      "exe"
+    ],
+    "minecraft:red_carpet": [
+      "minecraft:red_carpet",
+      "exe"
+    ],
+    "minecraft:red_concrete": [
+      "minecraft:red_concrete",
+      "exe"
+    ],
+    "minecraft:red_glazed_terracotta": [
+      "minecraft:red_glazed_terracotta",
+      "exe"
+    ],
+    "minecraft:red_mushroom": [
+      "minecraft:red_mushroom",
+      "exe"
+    ],
+    "minecraft:red_terracotta": [
+      "minecraft:red_terracotta",
+      "exe"
+    ],
+    "minecraft:red_wool": [
+      "minecraft:red_wool",
+      "exe"
+    ],
+    "minecraft:redstone_block": [
+      "minecraft:redstone_block",
+      "exe"
+    ],
+    "minecraft:redstone_lamp": [
+      "minecraft:redstone_lamp",
+      "exe"
+    ],
+    "minecraft:redstone_torch": [
+      "minecraft:redstone_torch",
+      "exe"
+    ],
+    "minecraft:redstone_wall_torch": [
+      "minecraft:redstone_wall_torch",
+      "schema"
+    ],
+    "minecraft:redstone_wire": [
+      "minecraft:redstone_wire",
+      "exe"
+    ],
+    "minecraft:reinforced_deepslate": [
+      "minecraft:reinforced_deepslate",
+      "exe"
+    ],
+    "minecraft:repeater": [
+      "minecraft:unpowered_repeater",
+      "world"
+    ],
+    "minecraft:sand": [
+      "minecraft:sand",
+      "exe"
+    ],
+    "minecraft:sandstone": [
+      "minecraft:sandstone",
+      "exe"
+    ],
+    "minecraft:sandstone_slab": [
+      "minecraft:sandstone_slab",
+      "exe"
+    ],
+    "minecraft:sandstone_stairs": [
+      "minecraft:sandstone_stairs",
+      "exe"
+    ],
+    "minecraft:sandstone_wall": [
+      "minecraft:sandstone_wall",
+      "exe"
+    ],
+    "minecraft:sculk_sensor": [
+      "minecraft:sculk_sensor",
+      "exe"
+    ],
+    "minecraft:sea_lantern": [
+      "minecraft:sea_lantern",
+      "exe"
+    ],
+    "minecraft:sea_pickle": [
+      "minecraft:sea_pickle",
+      "exe"
+    ],
+    "minecraft:short_grass": [
+      "minecraft:short_grass",
+      "exe"
+    ],
+    "minecraft:skeleton_skull": [
+      "minecraft:skeleton_skull",
+      "exe"
+    ],
+    "minecraft:smithing_table": [
+      "minecraft:smithing_table",
+      "exe"
+    ],
+    "minecraft:smoker": [
+      "minecraft:smoker",
+      "exe"
+    ],
+    "minecraft:smooth_basalt": [
+      "minecraft:smooth_basalt",
+      "exe"
+    ],
+    "minecraft:smooth_quartz": [
+      "minecraft:smooth_quartz",
+      "exe"
+    ],
+    "minecraft:smooth_quartz_slab": [
+      "minecraft:smooth_quartz_slab",
+      "exe"
+    ],
+    "minecraft:smooth_sandstone": [
+      "minecraft:smooth_sandstone",
+      "exe"
+    ],
+    "minecraft:smooth_sandstone_slab": [
+      "minecraft:smooth_sandstone_slab",
+      "exe"
+    ],
+    "minecraft:smooth_sandstone_stairs": [
+      "minecraft:smooth_sandstone_stairs",
+      "exe"
+    ],
+    "minecraft:smooth_stone": [
+      "minecraft:smooth_stone",
+      "exe"
+    ],
+    "minecraft:smooth_stone_slab": [
+      "minecraft:smooth_stone_slab",
+      "exe"
+    ],
+    "minecraft:snow": [
+      "minecraft:snow",
+      "schema"
+    ],
+    "minecraft:snow_block": [
+      "minecraft:snow",
+      "schema"
+    ],
+    "minecraft:soul_fire": [
+      "minecraft:soul_fire",
+      "exe"
+    ],
+    "minecraft:soul_lantern": [
+      "minecraft:soul_lantern",
+      "exe"
+    ],
+    "minecraft:soul_sand": [
+      "minecraft:soul_sand",
+      "exe"
+    ],
+    "minecraft:spawner": [
+      "minecraft:mob_spawner",
+      "exe"
+    ],
+    "minecraft:spruce_door": [
+      "minecraft:spruce_door",
+      "exe"
+    ],
+    "minecraft:spruce_fence": [
+      "minecraft:spruce_fence",
+      "exe"
+    ],
+    "minecraft:spruce_fence_gate": [
+      "minecraft:spruce_fence_gate",
+      "exe"
+    ],
+    "minecraft:spruce_log": [
+      "minecraft:spruce_log",
+      "exe"
+    ],
+    "minecraft:spruce_planks": [
+      "minecraft:spruce_planks",
+      "exe"
+    ],
+    "minecraft:spruce_pressure_plate": [
+      "minecraft:spruce_pressure_plate",
+      "exe"
+    ],
+    "minecraft:spruce_slab": [
+      "minecraft:spruce_slab",
+      "exe"
+    ],
+    "minecraft:spruce_stairs": [
+      "minecraft:spruce_stairs",
+      "exe"
+    ],
+    "minecraft:spruce_trapdoor": [
+      "minecraft:spruce_trapdoor",
+      "exe"
+    ],
+    "minecraft:spruce_wall_sign": [
+      "minecraft:spruce_wall_sign",
+      "exe"
+    ],
+    "minecraft:spruce_wood": [
+      "minecraft:spruce_wood",
+      "exe"
+    ],
+    "minecraft:sticky_piston": [
+      "minecraft:sticky_piston",
+      "exe"
+    ],
+    "minecraft:stone": [
+      "minecraft:stone",
+      "schema"
+    ],
+    "minecraft:stone_brick_slab": [
+      "minecraft:stone_brick_slab",
+      "exe"
+    ],
+    "minecraft:stone_brick_stairs": [
+      "minecraft:stone_brick_stairs",
+      "exe"
+    ],
+    "minecraft:stone_brick_wall": [
+      "minecraft:stone_brick_wall",
+      "exe"
+    ],
+    "minecraft:stone_bricks": [
+      "minecraft:stone_bricks",
+      "exe"
+    ],
+    "minecraft:stone_button": [
+      "minecraft:stone_button",
+      "exe"
+    ],
+    "minecraft:stone_pressure_plate": [
+      "minecraft:stone_pressure_plate",
+      "exe"
+    ],
+    "minecraft:stone_slab": [
+      "minecraft:stone_slab",
+      "exe"
+    ],
+    "minecraft:stonecutter": [
+      "minecraft:stonecutter",
+      "exe"
+    ],
+    "minecraft:stripped_acacia_log": [
+      "minecraft:stripped_acacia_log",
+      "exe"
+    ],
+    "minecraft:stripped_oak_log": [
+      "minecraft:stripped_oak_log",
+      "exe"
+    ],
+    "minecraft:stripped_oak_wood": [
+      "minecraft:stripped_oak_wood",
+      "exe"
+    ],
+    "minecraft:stripped_spruce_log": [
+      "minecraft:stripped_spruce_log",
+      "exe"
+    ],
+    "minecraft:stripped_spruce_wood": [
+      "minecraft:stripped_spruce_wood",
+      "exe"
+    ],
+    "minecraft:structure_block": [
+      "minecraft:structure_block",
+      "filter"
+    ],
+    "minecraft:tall_grass": [
+      "minecraft:tall_grass",
+      "exe"
+    ],
+    "minecraft:target": [
+      "minecraft:target",
+      "exe"
+    ],
+    "minecraft:terracotta": [
+      "minecraft:hardened_clay",
+      "exe"
+    ],
+    "minecraft:tnt": [
+      "minecraft:tnt",
+      "schema"
+    ],
+    "minecraft:torch": [
+      "minecraft:torch",
+      "schema"
+    ],
+    "minecraft:trapped_chest": [
+      "minecraft:trapped_chest",
+      "exe"
+    ],
+    "minecraft:trial_spawner": [
+      "minecraft:trial_spawner",
+      "exe"
+    ],
+    "minecraft:tripwire": [
+      "minecraft:trip_wire",
+      "exe"
+    ],
+    "minecraft:tripwire_hook": [
+      "minecraft:tripwire_hook",
+      "exe"
+    ],
+    "minecraft:tuff_bricks": [
+      "minecraft:tuff_bricks",
+      "exe"
+    ],
+    "minecraft:vault": [
+      "minecraft:vault",
+      "known"
+    ],
+    "minecraft:vine": [
+      "minecraft:vine",
+      "schema"
+    ],
+    "minecraft:wall_torch": [
+      "minecraft:torch",
+      "world"
+    ],
+    "minecraft:water": [
+      "minecraft:water",
+      "exe"
+    ],
+    "minecraft:water_cauldron": [
+      "minecraft:cauldron",
+      "exe"
+    ],
+    "minecraft:waxed_chiseled_copper": [
+      "minecraft:waxed_chiseled_copper",
+      "exe"
+    ],
+    "minecraft:waxed_copper_block": [
+      "minecraft:waxed_copper",
+      "exe"
+    ],
+    "minecraft:waxed_copper_bulb": [
+      "minecraft:waxed_copper_bulb",
+      "exe"
+    ],
+    "minecraft:waxed_copper_door": [
+      "minecraft:waxed_copper_door",
+      "exe"
+    ],
+    "minecraft:waxed_copper_grate": [
+      "minecraft:waxed_copper_grate",
+      "exe"
+    ],
+    "minecraft:waxed_cut_copper": [
+      "minecraft:waxed_cut_copper",
+      "exe"
+    ],
+    "minecraft:waxed_cut_copper_slab": [
+      "minecraft:waxed_cut_copper_slab",
+      "exe"
+    ],
+    "minecraft:waxed_cut_copper_stairs": [
+      "minecraft:waxed_cut_copper_stairs",
+      "exe"
+    ],
+    "minecraft:waxed_oxidized_chiseled_copper": [
+      "minecraft:waxed_oxidized_chiseled_copper",
+      "exe"
+    ],
+    "minecraft:waxed_oxidized_copper": [
+      "minecraft:waxed_oxidized_copper",
+      "exe"
+    ],
+    "minecraft:waxed_oxidized_copper_door": [
+      "minecraft:waxed_oxidized_copper_door",
+      "exe"
+    ],
+    "minecraft:waxed_oxidized_copper_grate": [
+      "minecraft:waxed_oxidized_copper_grate",
+      "exe"
+    ],
+    "minecraft:waxed_oxidized_copper_trapdoor": [
+      "minecraft:waxed_oxidized_copper_trapdoor",
+      "exe"
+    ],
+    "minecraft:waxed_oxidized_cut_copper": [
+      "minecraft:waxed_oxidized_cut_copper",
+      "exe"
+    ],
+    "minecraft:waxed_oxidized_cut_copper_slab": [
+      "minecraft:waxed_oxidized_cut_copper_slab",
+      "exe"
+    ],
+    "minecraft:waxed_oxidized_cut_copper_stairs": [
+      "minecraft:waxed_oxidized_cut_copper_stairs",
+      "exe"
+    ],
+    "minecraft:wheat": [
+      "minecraft:wheat",
+      "exe"
+    ],
+    "minecraft:white_bed": [
+      "minecraft:bed",
+      "exe"
+    ],
+    "minecraft:white_candle": [
+      "minecraft:white_candle",
+      "exe"
+    ],
+    "minecraft:white_carpet": [
+      "minecraft:white_carpet",
+      "exe"
+    ],
+    "minecraft:white_concrete": [
+      "minecraft:white_concrete",
+      "exe"
+    ],
+    "minecraft:white_glazed_terracotta": [
+      "minecraft:white_glazed_terracotta",
+      "exe"
+    ],
+    "minecraft:white_stained_glass": [
+      "minecraft:white_stained_glass",
+      "exe"
+    ],
+    "minecraft:white_stained_glass_pane": [
+      "minecraft:white_stained_glass_pane",
+      "exe"
+    ],
+    "minecraft:white_terracotta": [
+      "minecraft:white_terracotta",
+      "exe"
+    ],
+    "minecraft:white_wall_banner": [
+      "minecraft:wall_banner",
+      "exe"
+    ],
+    "minecraft:black_wool_stairs": [
+      "minecraft:black_wool_stairs",
+      "brarchive"
+    ],
+    "minecraft:blue_wool_stairs": [
+      "minecraft:blue_wool_stairs",
+      "brarchive"
+    ],
+    "minecraft:brown_wool_stairs": [
+      "minecraft:brown_wool_stairs",
+      "brarchive"
+    ],
+    "minecraft:cyan_wool_stairs": [
+      "minecraft:cyan_wool_stairs",
+      "brarchive"
+    ],
+    "minecraft:gray_wool_stairs": [
+      "minecraft:gray_wool_stairs",
+      "brarchive"
+    ],
+    "minecraft:green_wool_stairs": [
+      "minecraft:green_wool_stairs",
+      "brarchive"
+    ],
+    "minecraft:light_blue_wool_stairs": [
+      "minecraft:light_blue_wool_stairs",
+      "brarchive"
+    ],
+    "minecraft:light_gray_wool_stairs": [
+      "minecraft:light_gray_wool_stairs",
+      "brarchive"
+    ],
+    "minecraft:lime_wool_stairs": [
+      "minecraft:lime_wool_stairs",
+      "brarchive"
+    ],
+    "minecraft:magenta_wool_stairs": [
+      "minecraft:magenta_wool_stairs",
+      "brarchive"
+    ],
+    "minecraft:orange_wool_stairs": [
+      "minecraft:orange_wool_stairs",
+      "brarchive"
+    ],
+    "minecraft:pink_wool_stairs": [
+      "minecraft:pink_wool_stairs",
+      "brarchive"
+    ],
+    "minecraft:purple_wool_stairs": [
+      "minecraft:purple_wool_stairs",
+      "brarchive"
+    ],
+    "minecraft:red_wool_stairs": [
+      "minecraft:red_wool_stairs",
+      "brarchive"
+    ],
+    "minecraft:white_wool_stairs": [
+      "minecraft:white_wool_stairs",
+      "brarchive"
+    ],
+    "minecraft:yellow_wool_stairs": [
+      "minecraft:yellow_wool_stairs",
+      "brarchive"
+    ],
+    "minecraft:white_wool": [
+      "minecraft:white_wool",
+      "exe"
+    ],
+    "minecraft:yellow_bed": [
+      "minecraft:bed",
+      "exe"
+    ],
+    "minecraft:yellow_carpet": [
+      "minecraft:yellow_carpet",
+      "exe"
+    ],
+    "minecraft:yellow_glazed_terracotta": [
+      "minecraft:yellow_glazed_terracotta",
+      "exe"
+    ],
+    "minecraft:yellow_stained_glass_pane": [
+      "minecraft:yellow_stained_glass_pane",
+      "exe"
+    ],
+    "minecraft:yellow_terracotta": [
+      "minecraft:yellow_terracotta",
+      "exe"
+    ],
+    "minecraft:yellow_wool": [
+      "minecraft:yellow_wool",
+      "exe"
+    ],
+    "minecraft:acacia_button": [
+      "minecraft:acacia_button",
+      "exe"
+    ],
+    "minecraft:acacia_hanging_sign": [
+      "minecraft:acacia_hanging_sign",
+      "exe"
+    ],
+    "minecraft:acacia_leaves": [
+      "minecraft:acacia_leaves",
+      "world"
+    ],
+    "minecraft:acacia_shelf": [
+      "minecraft:acacia_shelf",
+      "exe"
+    ],
+    "minecraft:acacia_sign": [
+      "minecraft:acacia_sign",
+      "exe"
+    ],
+    "minecraft:acacia_trapdoor": [
+      "minecraft:acacia_trapdoor",
+      "exe"
+    ],
+    "minecraft:acacia_wall_hanging_sign": [
+      "minecraft:acacia_hanging_sign",
+      "exe"
+    ],
+    "minecraft:acacia_wall_sign": [
+      "minecraft:acacia_wall_sign",
+      "exe"
+    ],
+    "minecraft:activator_rail": [
+      "minecraft:activator_rail",
+      "exe"
+    ],
+    "minecraft:allium": [
+      "minecraft:allium",
+      "world"
+    ],
+    "minecraft:amethyst_block": [
+      "minecraft:amethyst_block",
+      "exe"
+    ],
+    "minecraft:amethyst_cluster": [
+      "minecraft:amethyst_cluster",
+      "exe"
+    ],
+    "minecraft:ancient_debris": [
+      "minecraft:ancient_debris",
+      "exe"
+    ],
+    "minecraft:andesite": [
+      "minecraft:andesite",
+      "exe"
+    ],
+    "minecraft:andesite_slab": [
+      "minecraft:andesite_slab",
+      "exe"
+    ],
+    "minecraft:andesite_stairs": [
+      "minecraft:andesite_stairs",
+      "exe"
+    ],
+    "minecraft:andesite_wall": [
+      "minecraft:andesite_wall",
+      "exe"
+    ],
+    "minecraft:anvil": [
+      "minecraft:anvil",
+      "world"
+    ],
+    "minecraft:azalea": [
+      "minecraft:azalea",
+      "exe"
+    ],
+    "minecraft:azalea_leaves": [
+      "minecraft:azalea_leaves",
+      "exe"
+    ],
+    "minecraft:azure_bluet": [
+      "minecraft:azure_bluet",
+      "world"
+    ],
+    "minecraft:bamboo": [
+      "minecraft:bamboo",
+      "exe"
+    ],
+    "minecraft:bamboo_block": [
+      "minecraft:bamboo_block",
+      "exe"
+    ],
+    "minecraft:bamboo_button": [
+      "minecraft:bamboo_button",
+      "exe"
+    ],
+    "minecraft:bamboo_door": [
+      "minecraft:bamboo_door",
+      "exe"
+    ],
+    "minecraft:bamboo_fence": [
+      "minecraft:bamboo_fence",
+      "world"
+    ],
+    "minecraft:bamboo_fence_gate": [
+      "minecraft:bamboo_fence_gate",
+      "exe"
+    ],
+    "minecraft:bamboo_hanging_sign": [
+      "minecraft:bamboo_hanging_sign",
+      "exe"
+    ],
+    "minecraft:bamboo_mosaic": [
+      "minecraft:bamboo_mosaic",
+      "exe"
+    ],
+    "minecraft:bamboo_mosaic_slab": [
+      "minecraft:bamboo_mosaic_slab",
+      "exe"
+    ],
+    "minecraft:bamboo_mosaic_stairs": [
+      "minecraft:bamboo_mosaic_stairs",
+      "exe"
+    ],
+    "minecraft:bamboo_planks": [
+      "minecraft:bamboo_planks",
+      "exe"
+    ],
+    "minecraft:bamboo_pressure_plate": [
+      "minecraft:bamboo_pressure_plate",
+      "exe"
+    ],
+    "minecraft:bamboo_sapling": [
+      "minecraft:bamboo_sapling",
+      "exe"
+    ],
+    "minecraft:bamboo_shelf": [
+      "minecraft:bamboo_shelf",
+      "exe"
+    ],
+    "minecraft:bamboo_sign": [
+      "minecraft:bamboo_sign",
+      "exe"
+    ],
+    "minecraft:bamboo_slab": [
+      "minecraft:bamboo_slab",
+      "exe"
+    ],
+    "minecraft:bamboo_stairs": [
+      "minecraft:bamboo_stairs",
+      "exe"
+    ],
+    "minecraft:bamboo_trapdoor": [
+      "minecraft:bamboo_trapdoor",
+      "exe"
+    ],
+    "minecraft:bamboo_wall_hanging_sign": [
+      "minecraft:bamboo_hanging_sign",
+      "exe"
+    ],
+    "minecraft:bamboo_wall_sign": [
+      "minecraft:bamboo_wall_sign",
+      "exe"
+    ],
+    "minecraft:barrier": [
+      "minecraft:barrier",
+      "exe"
+    ],
+    "minecraft:beacon": [
+      "minecraft:beacon",
+      "exe"
+    ],
+    "minecraft:bedrock": [
+      "minecraft:bedrock",
+      "world"
+    ],
+    "minecraft:bee_nest": [
+      "minecraft:bee_nest",
+      "exe"
+    ],
+    "minecraft:beehive": [
+      "minecraft:beehive",
+      "exe"
+    ],
+    "minecraft:beetroots": [
+      "minecraft:beetroot",
+      "known"
+    ],
+    "minecraft:big_dripleaf": [
+      "minecraft:big_dripleaf",
+      "exe"
+    ],
+    "minecraft:big_dripleaf_stem": [
+      "minecraft:big_dripleaf",
+      "known"
+    ],
+    "minecraft:birch_button": [
+      "minecraft:birch_button",
+      "exe"
+    ],
+    "minecraft:birch_door": [
+      "minecraft:birch_door",
+      "exe"
+    ],
+    "minecraft:birch_fence_gate": [
+      "minecraft:birch_fence_gate",
+      "exe"
+    ],
+    "minecraft:birch_hanging_sign": [
+      "minecraft:birch_hanging_sign",
+      "exe"
+    ],
+    "minecraft:birch_leaves": [
+      "minecraft:birch_leaves",
+      "world"
+    ],
+    "minecraft:birch_log": [
+      "minecraft:birch_log",
+      "world"
+    ],
+    "minecraft:birch_pressure_plate": [
+      "minecraft:birch_pressure_plate",
+      "exe"
+    ],
+    "minecraft:birch_sapling": [
+      "minecraft:birch_sapling",
+      "exe"
+    ],
+    "minecraft:birch_shelf": [
+      "minecraft:birch_shelf",
+      "exe"
+    ],
+    "minecraft:birch_sign": [
+      "minecraft:birch_sign",
+      "exe"
+    ],
+    "minecraft:birch_trapdoor": [
+      "minecraft:birch_trapdoor",
+      "exe"
+    ],
+    "minecraft:birch_wall_hanging_sign": [
+      "minecraft:birch_hanging_sign",
+      "exe"
+    ],
+    "minecraft:birch_wall_sign": [
+      "minecraft:birch_wall_sign",
+      "exe"
+    ],
+    "minecraft:birch_wood": [
+      "minecraft:birch_wood",
+      "exe"
+    ],
+    "minecraft:black_banner": [
+      "minecraft:standing_banner",
+      "exe"
+    ],
+    "minecraft:black_candle": [
+      "minecraft:black_candle",
+      "exe"
+    ],
+    "minecraft:black_candle_cake": [
+      "minecraft:black_candle_cake",
+      "exe"
+    ],
+    "minecraft:black_concrete": [
+      "minecraft:black_concrete",
+      "exe"
+    ],
+    "minecraft:black_concrete_powder": [
+      "minecraft:black_concrete_powder",
+      "exe"
+    ],
+    "minecraft:black_shulker_box": [
+      "minecraft:black_shulker_box",
+      "exe"
+    ],
+    "minecraft:black_stained_glass_pane": [
+      "minecraft:black_stained_glass_pane",
+      "exe"
+    ],
+    "minecraft:black_terracotta": [
+      "minecraft:black_terracotta",
+      "exe"
+    ],
+    "minecraft:blue_banner": [
+      "minecraft:standing_banner",
+      "exe"
+    ],
+    "minecraft:blue_candle": [
+      "minecraft:blue_candle",
+      "exe"
+    ],
+    "minecraft:blue_candle_cake": [
+      "minecraft:blue_candle_cake",
+      "exe"
+    ],
+    "minecraft:blue_concrete": [
+      "minecraft:blue_concrete",
+      "exe"
+    ],
+    "minecraft:blue_concrete_powder": [
+      "minecraft:blue_concrete_powder",
+      "exe"
+    ],
+    "minecraft:blue_glazed_terracotta": [
+      "minecraft:blue_glazed_terracotta",
+      "exe"
+    ],
+    "minecraft:blue_orchid": [
+      "minecraft:blue_orchid",
+      "world"
+    ],
+    "minecraft:blue_shulker_box": [
+      "minecraft:blue_shulker_box",
+      "exe"
+    ],
+    "minecraft:blue_stained_glass": [
+      "minecraft:blue_stained_glass",
+      "world"
+    ],
+    "minecraft:blue_stained_glass_pane": [
+      "minecraft:blue_stained_glass_pane",
+      "exe"
+    ],
+    "minecraft:blue_wall_banner": [
+      "minecraft:wall_banner",
+      "world"
+    ],
+    "minecraft:brain_coral": [
+      "minecraft:brain_coral",
+      "exe"
+    ],
+    "minecraft:brain_coral_block": [
+      "minecraft:brain_coral_block",
+      "exe"
+    ],
+    "minecraft:brain_coral_fan": [
+      "minecraft:brain_coral_fan",
+      "exe"
+    ],
+    "minecraft:brain_coral_wall_fan": [
+      "minecraft:brain_coral_wall_fan",
+      "exe"
+    ],
+    "minecraft:brown_banner": [
+      "minecraft:standing_banner",
+      "exe"
+    ],
+    "minecraft:brown_candle": [
+      "minecraft:brown_candle",
+      "exe"
+    ],
+    "minecraft:brown_candle_cake": [
+      "minecraft:brown_candle_cake",
+      "exe"
+    ],
+    "minecraft:brown_concrete": [
+      "minecraft:brown_concrete",
+      "exe"
+    ],
+    "minecraft:brown_concrete_powder": [
+      "minecraft:brown_concrete_powder",
+      "exe"
+    ],
+    "minecraft:brown_glazed_terracotta": [
+      "minecraft:brown_glazed_terracotta",
+      "exe"
+    ],
+    "minecraft:brown_mushroom_block": [
+      "minecraft:brown_mushroom_block",
+      "world"
+    ],
+    "minecraft:brown_shulker_box": [
+      "minecraft:brown_shulker_box",
+      "exe"
+    ],
+    "minecraft:brown_stained_glass_pane": [
+      "minecraft:brown_stained_glass_pane",
+      "exe"
+    ],
+    "minecraft:bubble_column": [
+      "minecraft:bubble_column",
+      "exe"
+    ],
+    "minecraft:bubble_coral": [
+      "minecraft:bubble_coral",
+      "exe"
+    ],
+    "minecraft:bubble_coral_block": [
+      "minecraft:bubble_coral_block",
+      "exe"
+    ],
+    "minecraft:bubble_coral_fan": [
+      "minecraft:bubble_coral_fan",
+      "exe"
+    ],
+    "minecraft:bubble_coral_wall_fan": [
+      "minecraft:bubble_coral_wall_fan",
+      "exe"
+    ],
+    "minecraft:budding_amethyst": [
+      "minecraft:budding_amethyst",
+      "exe"
+    ],
+    "minecraft:bush": [
+      "minecraft:bush",
+      "known"
+    ],
+    "minecraft:cactus_flower": [
+      "minecraft:cactus_flower",
+      "world"
+    ],
+    "minecraft:cake": [
+      "minecraft:cake",
+      "exe"
+    ],
+    "minecraft:calcite": [
+      "minecraft:calcite",
+      "exe"
+    ],
+    "minecraft:calibrated_sculk_sensor": [
+      "minecraft:calibrated_sculk_sensor",
+      "exe"
+    ],
+    "minecraft:candle_cake": [
+      "minecraft:candle_cake",
+      "exe"
+    ],
+    "minecraft:carrots": [
+      "minecraft:carrots",
+      "world"
+    ],
+    "minecraft:cave_vines": [
+      "minecraft:cave_vines",
+      "exe"
+    ],
+    "minecraft:cave_vines_plant": [
+      "minecraft:cave_vines",
+      "known"
+    ],
+    "minecraft:chain_command_block": [
+      "minecraft:chain_command_block",
+      "exe"
+    ],
+    "minecraft:cherry_button": [
+      "minecraft:cherry_button",
+      "exe"
+    ],
+    "minecraft:cherry_door": [
+      "minecraft:cherry_door",
+      "exe"
+    ],
+    "minecraft:cherry_fence": [
+      "minecraft:cherry_fence",
+      "world"
+    ],
+    "minecraft:cherry_fence_gate": [
+      "minecraft:cherry_fence_gate",
+      "exe"
+    ],
+    "minecraft:cherry_hanging_sign": [
+      "minecraft:cherry_hanging_sign",
+      "exe"
+    ],
+    "minecraft:cherry_leaves": [
+      "minecraft:cherry_leaves",
+      "world"
+    ],
+    "minecraft:cherry_log": [
+      "minecraft:cherry_log",
+      "world"
+    ],
+    "minecraft:cherry_planks": [
+      "minecraft:cherry_planks",
+      "exe"
+    ],
+    "minecraft:cherry_pressure_plate": [
+      "minecraft:cherry_pressure_plate",
+      "exe"
+    ],
+    "minecraft:cherry_sapling": [
+      "minecraft:cherry_sapling",
+      "world"
+    ],
+    "minecraft:cherry_shelf": [
+      "minecraft:cherry_shelf",
+      "exe"
+    ],
+    "minecraft:cherry_sign": [
+      "minecraft:cherry_sign",
+      "exe"
+    ],
+    "minecraft:cherry_slab": [
+      "minecraft:cherry_slab",
+      "exe"
+    ],
+    "minecraft:cherry_stairs": [
+      "minecraft:cherry_stairs",
+      "exe"
+    ],
+    "minecraft:cherry_trapdoor": [
+      "minecraft:cherry_trapdoor",
+      "exe"
+    ],
+    "minecraft:cherry_wall_hanging_sign": [
+      "minecraft:cherry_hanging_sign",
+      "exe"
+    ],
+    "minecraft:cherry_wall_sign": [
+      "minecraft:cherry_wall_sign",
+      "exe"
+    ],
+    "minecraft:cherry_wood": [
+      "minecraft:cherry_wood",
+      "exe"
+    ],
+    "minecraft:chipped_anvil": [
+      "minecraft:chipped_anvil",
+      "exe"
+    ],
+    "minecraft:chiseled_bookshelf": [
+      "minecraft:chiseled_bookshelf",
+      "exe"
+    ],
+    "minecraft:chiseled_copper": [
+      "minecraft:chiseled_copper",
+      "exe"
+    ],
+    "minecraft:chiseled_nether_bricks": [
+      "minecraft:chiseled_nether_bricks",
+      "exe"
+    ],
+    "minecraft:chiseled_quartz_block": [
+      "minecraft:chiseled_quartz_block",
+      "exe"
+    ],
+    "minecraft:chiseled_red_sandstone": [
+      "minecraft:chiseled_red_sandstone",
+      "exe"
+    ],
+    "minecraft:chiseled_resin_bricks": [
+      "minecraft:chiseled_resin_bricks",
+      "exe"
+    ],
+    "minecraft:chorus_flower": [
+      "minecraft:chorus_flower",
+      "exe"
+    ],
+    "minecraft:chorus_plant": [
+      "minecraft:chorus_plant",
+      "exe"
+    ],
+    "minecraft:closed_eyeblossom": [
+      "minecraft:closed_eyeblossom",
+      "world"
+    ],
+    "minecraft:cocoa": [
+      "minecraft:cocoa",
+      "known"
+    ],
+    "minecraft:command_block": [
+      "minecraft:command_block",
+      "exe"
+    ],
+    "minecraft:conduit": [
+      "minecraft:conduit",
+      "exe"
+    ],
+    "minecraft:copper_bars": [
+      "minecraft:copper_bars",
+      "exe"
+    ],
+    "minecraft:copper_bulb": [
+      "minecraft:copper_bulb",
+      "exe"
+    ],
+    "minecraft:copper_chain": [
+      "minecraft:copper_chain",
+      "exe"
+    ],
+    "minecraft:copper_chest": [
+      "minecraft:copper_chest",
+      "exe"
+    ],
+    "minecraft:copper_door": [
+      "minecraft:copper_door",
+      "exe"
+    ],
+    "minecraft:copper_golem_statue": [
+      "minecraft:copper_golem_statue",
+      "exe"
+    ],
+    "minecraft:copper_grate": [
+      "minecraft:copper_grate",
+      "exe"
+    ],
+    "minecraft:copper_lantern": [
+      "minecraft:copper_lantern",
+      "exe"
+    ],
+    "minecraft:copper_ore": [
+      "minecraft:copper_ore",
+      "world"
+    ],
+    "minecraft:copper_torch": [
+      "minecraft:copper_torch",
+      "exe"
+    ],
+    "minecraft:copper_trapdoor": [
+      "minecraft:copper_trapdoor",
+      "exe"
+    ],
+    "minecraft:copper_wall_torch": [
+      "minecraft:copper_torch",
+      "known"
+    ],
+    "minecraft:cornflower": [
+      "minecraft:cornflower",
+      "world"
+    ],
+    "minecraft:cracked_nether_bricks": [
+      "minecraft:cracked_nether_bricks",
+      "exe"
+    ],
+    "minecraft:crafter": [
+      "minecraft:crafter",
+      "exe"
+    ],
+    "minecraft:creaking_heart": [
+      "minecraft:creaking_heart",
+      "world"
+    ],
+    "minecraft:creeper_head": [
+      "minecraft:creeper_head",
+      "exe"
+    ],
+    "minecraft:creeper_wall_head": [
+      "minecraft:creeper_head",
+      "exe"
+    ],
+    "minecraft:crimson_button": [
+      "minecraft:crimson_button",
+      "exe"
+    ],
+    "minecraft:crimson_door": [
+      "minecraft:crimson_door",
+      "exe"
+    ],
+    "minecraft:crimson_fence": [
+      "minecraft:crimson_fence",
+      "exe"
+    ],
+    "minecraft:crimson_fence_gate": [
+      "minecraft:crimson_fence_gate",
+      "exe"
+    ],
+    "minecraft:crimson_fungus": [
+      "minecraft:crimson_fungus",
+      "exe"
+    ],
+    "minecraft:crimson_hanging_sign": [
+      "minecraft:crimson_hanging_sign",
+      "exe"
+    ],
+    "minecraft:crimson_hyphae": [
+      "minecraft:crimson_hyphae",
+      "exe"
+    ],
+    "minecraft:crimson_nylium": [
+      "minecraft:crimson_nylium",
+      "exe"
+    ],
+    "minecraft:crimson_planks": [
+      "minecraft:crimson_planks",
+      "exe"
+    ],
+    "minecraft:crimson_pressure_plate": [
+      "minecraft:crimson_pressure_plate",
+      "exe"
+    ],
+    "minecraft:crimson_roots": [
+      "minecraft:crimson_roots",
+      "exe"
+    ],
+    "minecraft:crimson_shelf": [
+      "minecraft:crimson_shelf",
+      "exe"
+    ],
+    "minecraft:crimson_sign": [
+      "minecraft:crimson_sign",
+      "exe"
+    ],
+    "minecraft:crimson_slab": [
+      "minecraft:crimson_slab",
+      "exe"
+    ],
+    "minecraft:crimson_stairs": [
+      "minecraft:crimson_stairs",
+      "exe"
+    ],
+    "minecraft:crimson_stem": [
+      "minecraft:crimson_stem",
+      "exe"
+    ],
+    "minecraft:crimson_trapdoor": [
+      "minecraft:crimson_trapdoor",
+      "exe"
+    ],
+    "minecraft:crimson_wall_hanging_sign": [
+      "minecraft:crimson_hanging_sign",
+      "exe"
+    ],
+    "minecraft:crimson_wall_sign": [
+      "minecraft:crimson_wall_sign",
+      "exe"
+    ],
+    "minecraft:crying_obsidian": [
+      "minecraft:crying_obsidian",
+      "exe"
+    ],
+    "minecraft:cut_copper": [
+      "minecraft:cut_copper",
+      "exe"
+    ],
+    "minecraft:cut_copper_slab": [
+      "minecraft:cut_copper_slab",
+      "exe"
+    ],
+    "minecraft:cut_copper_stairs": [
+      "minecraft:cut_copper_stairs",
+      "exe"
+    ],
+    "minecraft:cut_red_sandstone": [
+      "minecraft:cut_red_sandstone",
+      "exe"
+    ],
+    "minecraft:cut_red_sandstone_slab": [
+      "minecraft:cut_red_sandstone_slab",
+      "exe"
+    ],
+    "minecraft:cut_sandstone_slab": [
+      "minecraft:cut_sandstone_slab",
+      "exe"
+    ],
+    "minecraft:cyan_banner": [
+      "minecraft:standing_banner",
+      "exe"
+    ],
+    "minecraft:cyan_candle": [
+      "minecraft:cyan_candle",
+      "exe"
+    ],
+    "minecraft:cyan_candle_cake": [
+      "minecraft:cyan_candle_cake",
+      "exe"
+    ],
+    "minecraft:cyan_concrete": [
+      "minecraft:cyan_concrete",
+      "exe"
+    ],
+    "minecraft:cyan_concrete_powder": [
+      "minecraft:cyan_concrete_powder",
+      "exe"
+    ],
+    "minecraft:cyan_shulker_box": [
+      "minecraft:cyan_shulker_box",
+      "exe"
+    ],
+    "minecraft:cyan_stained_glass": [
+      "minecraft:cyan_stained_glass",
+      "exe"
+    ],
+    "minecraft:cyan_stained_glass_pane": [
+      "minecraft:cyan_stained_glass_pane",
+      "exe"
+    ],
+    "minecraft:cyan_wall_banner": [
+      "minecraft:wall_banner",
+      "world"
+    ],
+    "minecraft:dark_oak_button": [
+      "minecraft:dark_oak_button",
+      "exe"
+    ],
+    "minecraft:dark_oak_hanging_sign": [
+      "minecraft:dark_oak_hanging_sign",
+      "exe"
+    ],
+    "minecraft:dark_oak_pressure_plate": [
+      "minecraft:dark_oak_pressure_plate",
+      "exe"
+    ],
+    "minecraft:dark_oak_shelf": [
+      "minecraft:dark_oak_shelf",
+      "exe"
+    ],
+    "minecraft:dark_oak_sign": [
+      "minecraft:dark_oak_sign",
+      "exe"
+    ],
+    "minecraft:dark_oak_wall_hanging_sign": [
+      "minecraft:dark_oak_hanging_sign",
+      "exe"
+    ],
+    "minecraft:dark_oak_wall_sign": [
+      "minecraft:darkoak_wall_sign",
+      "j2b"
+    ],
+    "minecraft:dark_oak_wood": [
+      "minecraft:dark_oak_wood",
+      "exe"
+    ],
+    "minecraft:dark_prismarine": [
+      "minecraft:dark_prismarine",
+      "exe"
+    ],
+    "minecraft:dark_prismarine_slab": [
+      "minecraft:dark_prismarine_slab",
+      "exe"
+    ],
+    "minecraft:dark_prismarine_stairs": [
+      "minecraft:dark_prismarine_stairs",
+      "exe"
+    ],
+    "minecraft:daylight_detector": [
+      "minecraft:daylight_detector",
+      "exe"
+    ],
+    "minecraft:dead_brain_coral": [
+      "minecraft:dead_brain_coral",
+      "exe"
+    ],
+    "minecraft:dead_brain_coral_block": [
+      "minecraft:dead_brain_coral_block",
+      "exe"
+    ],
+    "minecraft:dead_brain_coral_fan": [
+      "minecraft:dead_brain_coral_fan",
+      "exe"
+    ],
+    "minecraft:dead_brain_coral_wall_fan": [
+      "minecraft:dead_brain_coral_wall_fan",
+      "exe"
+    ],
+    "minecraft:dead_bubble_coral": [
+      "minecraft:dead_bubble_coral",
+      "exe"
+    ],
+    "minecraft:dead_bubble_coral_block": [
+      "minecraft:dead_bubble_coral_block",
+      "exe"
+    ],
+    "minecraft:dead_bubble_coral_fan": [
+      "minecraft:dead_bubble_coral_fan",
+      "exe"
+    ],
+    "minecraft:dead_bubble_coral_wall_fan": [
+      "minecraft:dead_bubble_coral_wall_fan",
+      "exe"
+    ],
+    "minecraft:dead_fire_coral": [
+      "minecraft:dead_fire_coral",
+      "exe"
+    ],
+    "minecraft:dead_fire_coral_block": [
+      "minecraft:dead_fire_coral_block",
+      "exe"
+    ],
+    "minecraft:dead_fire_coral_fan": [
+      "minecraft:dead_fire_coral_fan",
+      "exe"
+    ],
+    "minecraft:dead_fire_coral_wall_fan": [
+      "minecraft:dead_fire_coral_wall_fan",
+      "exe"
+    ],
+    "minecraft:dead_horn_coral": [
+      "minecraft:dead_horn_coral",
+      "exe"
+    ],
+    "minecraft:dead_horn_coral_block": [
+      "minecraft:dead_horn_coral_block",
+      "exe"
+    ],
+    "minecraft:dead_horn_coral_fan": [
+      "minecraft:dead_horn_coral_fan",
+      "exe"
+    ],
+    "minecraft:dead_horn_coral_wall_fan": [
+      "minecraft:dead_horn_coral_wall_fan",
+      "exe"
+    ],
+    "minecraft:dead_tube_coral": [
+      "minecraft:dead_tube_coral",
+      "exe"
+    ],
+    "minecraft:dead_tube_coral_block": [
+      "minecraft:dead_tube_coral_block",
+      "exe"
+    ],
+    "minecraft:dead_tube_coral_fan": [
+      "minecraft:dead_tube_coral_fan",
+      "exe"
+    ],
+    "minecraft:dead_tube_coral_wall_fan": [
+      "minecraft:dead_tube_coral_wall_fan",
+      "exe"
+    ],
+    "minecraft:deepslate_coal_ore": [
+      "minecraft:deepslate_coal_ore",
+      "exe"
+    ],
+    "minecraft:deepslate_copper_ore": [
+      "minecraft:deepslate_copper_ore",
+      "exe"
+    ],
+    "minecraft:deepslate_diamond_ore": [
+      "minecraft:deepslate_diamond_ore",
+      "exe"
+    ],
+    "minecraft:deepslate_emerald_ore": [
+      "minecraft:deepslate_emerald_ore",
+      "exe"
+    ],
+    "minecraft:deepslate_gold_ore": [
+      "minecraft:deepslate_gold_ore",
+      "exe"
+    ],
+    "minecraft:deepslate_iron_ore": [
+      "minecraft:deepslate_iron_ore",
+      "exe"
+    ],
+    "minecraft:deepslate_lapis_ore": [
+      "minecraft:deepslate_lapis_ore",
+      "exe"
+    ],
+    "minecraft:deepslate_redstone_ore": [
+      "minecraft:deepslate_redstone_ore",
+      "exe"
+    ],
+    "minecraft:detector_rail": [
+      "minecraft:detector_rail",
+      "exe"
+    ],
+    "minecraft:diamond_ore": [
+      "minecraft:diamond_ore",
+      "world"
+    ],
+    "minecraft:dragon_egg": [
+      "minecraft:dragon_egg",
+      "exe"
+    ],
+    "minecraft:dragon_head": [
+      "minecraft:dragon_head",
+      "world"
+    ],
+    "minecraft:dried_ghast": [
+      "minecraft:dried_ghast",
+      "exe"
+    ],
+    "minecraft:dried_kelp_block": [
+      "minecraft:dried_kelp_block",
+      "exe"
+    ],
+    "minecraft:dripstone_block": [
+      "minecraft:dripstone_block",
+      "exe"
+    ],
+    "minecraft:dropper": [
+      "minecraft:dropper",
+      "exe"
+    ],
+    "minecraft:emerald_block": [
+      "minecraft:emerald_block",
+      "world"
+    ],
+    "minecraft:emerald_ore": [
+      "minecraft:emerald_ore",
+      "world"
+    ],
+    "minecraft:enchanting_table": [
+      "minecraft:enchanting_table",
+      "exe"
+    ],
+    "minecraft:end_gateway": [
+      "minecraft:end_gateway",
+      "exe"
+    ],
+    "minecraft:end_portal": [
+      "minecraft:end_portal",
+      "exe"
+    ],
+    "minecraft:end_portal_frame": [
+      "minecraft:end_portal_frame",
+      "exe"
+    ],
+    "minecraft:end_stone": [
+      "minecraft:end_stone",
+      "exe"
+    ],
+    "minecraft:end_stone_brick_slab": [
+      "minecraft:end_stone_brick_slab",
+      "exe"
+    ],
+    "minecraft:end_stone_brick_stairs": [
+      "minecraft:end_brick_stairs",
+      "known"
+    ],
+    "minecraft:end_stone_brick_wall": [
+      "minecraft:end_stone_brick_wall",
+      "exe"
+    ],
+    "minecraft:exposed_chiseled_copper": [
+      "minecraft:exposed_chiseled_copper",
+      "exe"
+    ],
+    "minecraft:exposed_copper": [
+      "minecraft:exposed_copper",
+      "exe"
+    ],
+    "minecraft:exposed_copper_bars": [
+      "minecraft:exposed_copper_bars",
+      "exe"
+    ],
+    "minecraft:exposed_copper_bulb": [
+      "minecraft:exposed_copper_bulb",
+      "exe"
+    ],
+    "minecraft:exposed_copper_chain": [
+      "minecraft:exposed_copper_chain",
+      "exe"
+    ],
+    "minecraft:exposed_copper_chest": [
+      "minecraft:exposed_copper_chest",
+      "exe"
+    ],
+    "minecraft:exposed_copper_door": [
+      "minecraft:exposed_copper_door",
+      "exe"
+    ],
+    "minecraft:exposed_copper_golem_statue": [
+      "minecraft:exposed_copper_golem_statue",
+      "exe"
+    ],
+    "minecraft:exposed_copper_grate": [
+      "minecraft:exposed_copper_grate",
+      "exe"
+    ],
+    "minecraft:exposed_copper_lantern": [
+      "minecraft:exposed_copper_lantern",
+      "exe"
+    ],
+    "minecraft:exposed_copper_trapdoor": [
+      "minecraft:exposed_copper_trapdoor",
+      "exe"
+    ],
+    "minecraft:exposed_cut_copper": [
+      "minecraft:exposed_cut_copper",
+      "exe"
+    ],
+    "minecraft:exposed_cut_copper_slab": [
+      "minecraft:exposed_cut_copper_slab",
+      "exe"
+    ],
+    "minecraft:exposed_cut_copper_stairs": [
+      "minecraft:exposed_cut_copper_stairs",
+      "exe"
+    ],
+    "minecraft:exposed_lightning_rod": [
+      "minecraft:exposed_lightning_rod",
+      "exe"
+    ],
+    "minecraft:fire_coral": [
+      "minecraft:fire_coral",
+      "exe"
+    ],
+    "minecraft:fire_coral_block": [
+      "minecraft:fire_coral_block",
+      "exe"
+    ],
+    "minecraft:fire_coral_fan": [
+      "minecraft:fire_coral_fan",
+      "exe"
+    ],
+    "minecraft:fire_coral_wall_fan": [
+      "minecraft:fire_coral_wall_fan",
+      "exe"
+    ],
+    "minecraft:firefly_bush": [
+      "minecraft:firefly_bush",
+      "world"
+    ],
+    "minecraft:flowering_azalea": [
+      "minecraft:flowering_azalea",
+      "exe"
+    ],
+    "minecraft:flowering_azalea_leaves": [
+      "minecraft:azalea_leaves_flowered",
+      "known"
+    ],
+    "minecraft:frogspawn": [
+      "minecraft:frog_spawn",
+      "known"
+    ],
+    "minecraft:frosted_ice": [
+      "minecraft:frosted_ice",
+      "exe"
+    ],
+    "minecraft:glow_item_frame": [
+      "minecraft:glow_frame",
+      "known"
+    ],
+    "minecraft:glow_lichen": [
+      "minecraft:glow_lichen",
+      "exe"
+    ],
+    "minecraft:gold_ore": [
+      "minecraft:gold_ore",
+      "world"
+    ],
+    "minecraft:golden_dandelion": [
+      "minecraft:golden_dandelion",
+      "exe"
+    ],
+    "minecraft:granite_slab": [
+      "minecraft:granite_slab",
+      "exe"
+    ],
+    "minecraft:gray_banner": [
+      "minecraft:standing_banner",
+      "exe"
+    ],
+    "minecraft:gray_candle": [
+      "minecraft:gray_candle",
+      "exe"
+    ],
+    "minecraft:gray_candle_cake": [
+      "minecraft:gray_candle_cake",
+      "exe"
+    ],
+    "minecraft:gray_concrete": [
+      "minecraft:gray_concrete",
+      "exe"
+    ],
+    "minecraft:gray_concrete_powder": [
+      "minecraft:gray_concrete_powder",
+      "exe"
+    ],
+    "minecraft:gray_glazed_terracotta": [
+      "minecraft:gray_glazed_terracotta",
+      "exe"
+    ],
+    "minecraft:gray_shulker_box": [
+      "minecraft:gray_shulker_box",
+      "exe"
+    ],
+    "minecraft:gray_stained_glass": [
+      "minecraft:gray_stained_glass",
+      "exe"
+    ],
+    "minecraft:gray_stained_glass_pane": [
+      "minecraft:gray_stained_glass_pane",
+      "exe"
+    ],
+    "minecraft:green_banner": [
+      "minecraft:standing_banner",
+      "exe"
+    ],
+    "minecraft:green_candle": [
+      "minecraft:green_candle",
+      "exe"
+    ],
+    "minecraft:green_candle_cake": [
+      "minecraft:green_candle_cake",
+      "exe"
+    ],
+    "minecraft:green_concrete": [
+      "minecraft:green_concrete",
+      "exe"
+    ],
+    "minecraft:green_concrete_powder": [
+      "minecraft:green_concrete_powder",
+      "exe"
+    ],
+    "minecraft:green_glazed_terracotta": [
+      "minecraft:green_glazed_terracotta",
+      "exe"
+    ],
+    "minecraft:green_shulker_box": [
+      "minecraft:green_shulker_box",
+      "exe"
+    ],
+    "minecraft:green_stained_glass": [
+      "minecraft:green_stained_glass",
+      "exe"
+    ],
+    "minecraft:green_stained_glass_pane": [
+      "minecraft:green_stained_glass_pane",
+      "exe"
+    ],
+    "minecraft:green_terracotta": [
+      "minecraft:green_terracotta",
+      "exe"
+    ],
+    "minecraft:green_wall_banner": [
+      "minecraft:wall_banner",
+      "world"
+    ],
+    "minecraft:hanging_roots": [
+      "minecraft:hanging_roots",
+      "exe"
+    ],
+    "minecraft:heavy_core": [
+      "minecraft:heavy_core",
+      "exe"
+    ],
+    "minecraft:heavy_weighted_pressure_plate": [
+      "minecraft:heavy_weighted_pressure_plate",
+      "exe"
+    ],
+    "minecraft:honey_block": [
+      "minecraft:honey_block",
+      "exe"
+    ],
+    "minecraft:honeycomb_block": [
+      "minecraft:honeycomb_block",
+      "exe"
+    ],
+    "minecraft:horn_coral": [
+      "minecraft:horn_coral",
+      "exe"
+    ],
+    "minecraft:horn_coral_block": [
+      "minecraft:horn_coral_block",
+      "exe"
+    ],
+    "minecraft:horn_coral_fan": [
+      "minecraft:horn_coral_fan",
+      "exe"
+    ],
+    "minecraft:horn_coral_wall_fan": [
+      "minecraft:horn_coral_wall_fan",
+      "exe"
+    ],
+    "minecraft:infested_cracked_stone_bricks": [
+      "minecraft:infested_cracked_stone_bricks",
+      "exe"
+    ],
+    "minecraft:infested_deepslate": [
+      "minecraft:infested_deepslate",
+      "exe"
+    ],
+    "minecraft:infested_stone": [
+      "minecraft:infested_stone",
+      "exe"
+    ],
+    "minecraft:iron_block": [
+      "minecraft:iron_block",
+      "exe"
+    ],
+    "minecraft:iron_ore": [
+      "minecraft:iron_ore",
+      "world"
+    ],
+    "minecraft:item_frame": [
+      "minecraft:frame",
+      "known"
+    ],
+    "minecraft:jack_o_lantern": [
+      "minecraft:lit_pumpkin",
+      "known"
+    ],
+    "minecraft:jukebox": [
+      "minecraft:jukebox",
+      "exe"
+    ],
+    "minecraft:jungle_hanging_sign": [
+      "minecraft:jungle_hanging_sign",
+      "exe"
+    ],
+    "minecraft:jungle_leaves": [
+      "minecraft:jungle_leaves",
+      "world"
+    ],
+    "minecraft:jungle_pressure_plate": [
+      "minecraft:jungle_pressure_plate",
+      "exe"
+    ],
+    "minecraft:jungle_sapling": [
+      "minecraft:jungle_sapling",
+      "world"
+    ],
+    "minecraft:jungle_shelf": [
+      "minecraft:jungle_shelf",
+      "exe"
+    ],
+    "minecraft:jungle_sign": [
+      "minecraft:jungle_sign",
+      "exe"
+    ],
+    "minecraft:jungle_wall_hanging_sign": [
+      "minecraft:jungle_hanging_sign",
+      "exe"
+    ],
+    "minecraft:jungle_wall_sign": [
+      "minecraft:jungle_wall_sign",
+      "exe"
+    ],
+    "minecraft:jungle_wood": [
+      "minecraft:jungle_wood",
+      "exe"
+    ],
+    "minecraft:kelp": [
+      "minecraft:kelp",
+      "exe"
+    ],
+    "minecraft:kelp_plant": [
+      "minecraft:kelp",
+      "known"
+    ],
+    "minecraft:lapis_ore": [
+      "minecraft:lapis_ore",
+      "world"
+    ],
+    "minecraft:large_amethyst_bud": [
+      "minecraft:large_amethyst_bud",
+      "exe"
+    ],
+    "minecraft:lava_cauldron": [
+      "minecraft:lava_cauldron",
+      "exe"
+    ],
+    "minecraft:leaf_litter": [
+      "minecraft:leaf_litter",
+      "world"
+    ],
+    "minecraft:light": [
+      "minecraft:light_block",
+      "known"
+    ],
+    "minecraft:light_blue_banner": [
+      "minecraft:standing_banner",
+      "exe"
+    ],
+    "minecraft:light_blue_candle": [
+      "minecraft:light_blue_candle",
+      "exe"
+    ],
+    "minecraft:light_blue_candle_cake": [
+      "minecraft:light_blue_candle_cake",
+      "exe"
+    ],
+    "minecraft:light_blue_concrete": [
+      "minecraft:light_blue_concrete",
+      "exe"
+    ],
+    "minecraft:light_blue_concrete_powder": [
+      "minecraft:light_blue_concrete_powder",
+      "exe"
+    ],
+    "minecraft:light_blue_shulker_box": [
+      "minecraft:light_blue_shulker_box",
+      "exe"
+    ],
+    "minecraft:light_blue_stained_glass": [
+      "minecraft:light_blue_stained_glass",
+      "exe"
+    ],
+    "minecraft:light_blue_stained_glass_pane": [
+      "minecraft:light_blue_stained_glass_pane",
+      "exe"
+    ],
+    "minecraft:light_blue_wall_banner": [
+      "minecraft:wall_banner",
+      "world"
+    ],
+    "minecraft:light_gray_banner": [
+      "minecraft:standing_banner",
+      "exe"
+    ],
+    "minecraft:light_gray_candle": [
+      "minecraft:light_gray_candle",
+      "exe"
+    ],
+    "minecraft:light_gray_candle_cake": [
+      "minecraft:light_gray_candle_cake",
+      "exe"
+    ],
+    "minecraft:light_gray_concrete": [
+      "minecraft:light_gray_concrete",
+      "exe"
+    ],
+    "minecraft:light_gray_concrete_powder": [
+      "minecraft:light_gray_concrete_powder",
+      "exe"
+    ],
+    "minecraft:light_gray_shulker_box": [
+      "minecraft:light_gray_shulker_box",
+      "exe"
+    ],
+    "minecraft:light_gray_stained_glass_pane": [
+      "minecraft:light_gray_stained_glass_pane",
+      "exe"
+    ],
+    "minecraft:light_weighted_pressure_plate": [
+      "minecraft:light_weighted_pressure_plate",
+      "exe"
+    ],
+    "minecraft:lightning_rod": [
+      "minecraft:lightning_rod",
+      "exe"
+    ],
+    "minecraft:lilac": [
+      "minecraft:double_plant",
+      "j2b"
+    ],
+    "minecraft:lily_of_the_valley": [
+      "minecraft:lily_of_the_valley",
+      "world"
+    ],
+    "minecraft:lime_banner": [
+      "minecraft:standing_banner",
+      "exe"
+    ],
+    "minecraft:lime_candle": [
+      "minecraft:lime_candle",
+      "exe"
+    ],
+    "minecraft:lime_candle_cake": [
+      "minecraft:lime_candle_cake",
+      "exe"
+    ],
+    "minecraft:lime_concrete": [
+      "minecraft:lime_concrete",
+      "exe"
+    ],
+    "minecraft:lime_concrete_powder": [
+      "minecraft:lime_concrete_powder",
+      "exe"
+    ],
+    "minecraft:lime_shulker_box": [
+      "minecraft:lime_shulker_box",
+      "exe"
+    ],
+    "minecraft:lime_stained_glass": [
+      "minecraft:lime_stained_glass",
+      "exe"
+    ],
+    "minecraft:lime_stained_glass_pane": [
+      "minecraft:lime_stained_glass_pane",
+      "exe"
+    ],
+    "minecraft:lime_wall_banner": [
+      "minecraft:wall_banner",
+      "world"
+    ],
+    "minecraft:lodestone": [
+      "minecraft:lodestone",
+      "exe"
+    ],
+    "minecraft:magenta_banner": [
+      "minecraft:standing_banner",
+      "exe"
+    ],
+    "minecraft:magenta_candle": [
+      "minecraft:magenta_candle",
+      "exe"
+    ],
+    "minecraft:magenta_candle_cake": [
+      "minecraft:magenta_candle_cake",
+      "exe"
+    ],
+    "minecraft:magenta_concrete": [
+      "minecraft:magenta_concrete",
+      "exe"
+    ],
+    "minecraft:magenta_concrete_powder": [
+      "minecraft:magenta_concrete_powder",
+      "exe"
+    ],
+    "minecraft:magenta_glazed_terracotta": [
+      "minecraft:magenta_glazed_terracotta",
+      "exe"
+    ],
+    "minecraft:magenta_shulker_box": [
+      "minecraft:magenta_shulker_box",
+      "exe"
+    ],
+    "minecraft:magenta_stained_glass_pane": [
+      "minecraft:magenta_stained_glass_pane",
+      "exe"
+    ],
+    "minecraft:magenta_terracotta": [
+      "minecraft:magenta_terracotta",
+      "exe"
+    ],
+    "minecraft:magenta_wool": [
+      "minecraft:magenta_wool",
+      "exe"
+    ],
+    "minecraft:mangrove_button": [
+      "minecraft:mangrove_button",
+      "exe"
+    ],
+    "minecraft:mangrove_door": [
+      "minecraft:mangrove_door",
+      "exe"
+    ],
+    "minecraft:mangrove_fence": [
+      "minecraft:mangrove_fence",
+      "exe"
+    ],
+    "minecraft:mangrove_fence_gate": [
+      "minecraft:mangrove_fence_gate",
+      "exe"
+    ],
+    "minecraft:mangrove_hanging_sign": [
+      "minecraft:mangrove_hanging_sign",
+      "exe"
+    ],
+    "minecraft:mangrove_planks": [
+      "minecraft:mangrove_planks",
+      "exe"
+    ],
+    "minecraft:mangrove_pressure_plate": [
+      "minecraft:mangrove_pressure_plate",
+      "exe"
+    ],
+    "minecraft:mangrove_propagule": [
+      "minecraft:mangrove_propagule",
+      "exe"
+    ],
+    "minecraft:mangrove_shelf": [
+      "minecraft:mangrove_shelf",
+      "exe"
+    ],
+    "minecraft:mangrove_sign": [
+      "minecraft:mangrove_sign",
+      "exe"
+    ],
+    "minecraft:mangrove_slab": [
+      "minecraft:mangrove_slab",
+      "exe"
+    ],
+    "minecraft:mangrove_stairs": [
+      "minecraft:mangrove_stairs",
+      "exe"
+    ],
+    "minecraft:mangrove_trapdoor": [
+      "minecraft:mangrove_trapdoor",
+      "exe"
+    ],
+    "minecraft:mangrove_wall_hanging_sign": [
+      "minecraft:mangrove_hanging_sign",
+      "exe"
+    ],
+    "minecraft:mangrove_wall_sign": [
+      "minecraft:mangrove_wall_sign",
+      "exe"
+    ],
+    "minecraft:medium_amethyst_bud": [
+      "minecraft:medium_amethyst_bud",
+      "exe"
+    ],
+    "minecraft:mossy_stone_brick_slab": [
+      "minecraft:mossy_stone_brick_slab",
+      "exe"
+    ],
+    "minecraft:mossy_stone_brick_stairs": [
+      "minecraft:mossy_stone_brick_stairs",
+      "exe"
+    ],
+    "minecraft:mossy_stone_brick_wall": [
+      "minecraft:mossy_stone_brick_wall",
+      "exe"
+    ],
+    "minecraft:moving_piston": [
+      "minecraft:moving_block",
+      "known"
+    ],
+    "minecraft:mushroom_stem": [
+      "minecraft:mushroom_stem",
+      "world"
+    ],
+    "minecraft:mycelium": [
+      "minecraft:mycelium",
+      "world"
+    ],
+    "minecraft:nether_brick_fence": [
+      "minecraft:nether_brick_fence",
+      "exe"
+    ],
+    "minecraft:nether_brick_slab": [
+      "minecraft:nether_brick_slab",
+      "exe"
+    ],
+    "minecraft:nether_brick_stairs": [
+      "minecraft:nether_brick_stairs",
+      "exe"
+    ],
+    "minecraft:nether_brick_wall": [
+      "minecraft:nether_brick_wall",
+      "exe"
+    ],
+    "minecraft:nether_bricks": [
+      "minecraft:nether_brick",
+      "known"
+    ],
+    "minecraft:nether_gold_ore": [
+      "minecraft:nether_gold_ore",
+      "exe"
+    ],
+    "minecraft:nether_portal": [
+      "minecraft:portal",
+      "known"
+    ],
+    "minecraft:nether_quartz_ore": [
+      "minecraft:quartz_ore",
+      "known"
+    ],
+    "minecraft:nether_sprouts": [
+      "minecraft:nether_sprouts",
+      "exe"
+    ],
+    "minecraft:nether_wart_block": [
+      "minecraft:nether_wart_block",
+      "exe"
+    ],
+    "minecraft:netherite_block": [
+      "minecraft:netherite_block",
+      "exe"
+    ],
+    "minecraft:oak_hanging_sign": [
+      "minecraft:oak_hanging_sign",
+      "exe"
+    ],
+    "minecraft:oak_sapling": [
+      "minecraft:oak_sapling",
+      "exe"
+    ],
+    "minecraft:oak_shelf": [
+      "minecraft:oak_shelf",
+      "exe"
+    ],
+    "minecraft:oak_sign": [
+      "minecraft:oak_sign",
+      "world"
+    ],
+    "minecraft:oak_wall_hanging_sign": [
+      "minecraft:oak_hanging_sign",
+      "exe"
+    ],
+    "minecraft:oak_wood": [
+      "minecraft:oak_wood",
+      "exe"
+    ],
+    "minecraft:observer": [
+      "minecraft:observer",
+      "exe"
+    ],
+    "minecraft:ochre_froglight": [
+      "minecraft:ochre_froglight",
+      "exe"
+    ],
+    "minecraft:open_eyeblossom": [
+      "minecraft:open_eyeblossom",
+      "exe"
+    ],
+    "minecraft:orange_banner": [
+      "minecraft:standing_banner",
+      "exe"
+    ],
+    "minecraft:orange_candle": [
+      "minecraft:orange_candle",
+      "exe"
+    ],
+    "minecraft:orange_candle_cake": [
+      "minecraft:orange_candle_cake",
+      "exe"
+    ],
+    "minecraft:orange_concrete": [
+      "minecraft:orange_concrete",
+      "exe"
+    ],
+    "minecraft:orange_concrete_powder": [
+      "minecraft:orange_concrete_powder",
+      "exe"
+    ],
+    "minecraft:orange_shulker_box": [
+      "minecraft:orange_shulker_box",
+      "exe"
+    ],
+    "minecraft:orange_stained_glass": [
+      "minecraft:orange_stained_glass",
+      "exe"
+    ],
+    "minecraft:orange_tulip": [
+      "minecraft:orange_tulip",
+      "world"
+    ],
+    "minecraft:orange_wall_banner": [
+      "minecraft:wall_banner",
+      "world"
+    ],
+    "minecraft:oxidized_chiseled_copper": [
+      "minecraft:oxidized_chiseled_copper",
+      "world"
+    ],
+    "minecraft:oxidized_copper": [
+      "minecraft:oxidized_copper",
+      "exe"
+    ],
+    "minecraft:oxidized_copper_bars": [
+      "minecraft:oxidized_copper_bars",
+      "exe"
+    ],
+    "minecraft:oxidized_copper_bulb": [
+      "minecraft:oxidized_copper_bulb",
+      "exe"
+    ],
+    "minecraft:oxidized_copper_chain": [
+      "minecraft:oxidized_copper_chain",
+      "exe"
+    ],
+    "minecraft:oxidized_copper_chest": [
+      "minecraft:oxidized_copper_chest",
+      "world"
+    ],
+    "minecraft:oxidized_copper_door": [
+      "minecraft:oxidized_copper_door",
+      "exe"
+    ],
+    "minecraft:oxidized_copper_golem_statue": [
+      "minecraft:oxidized_copper_golem_statue",
+      "world"
+    ],
+    "minecraft:oxidized_copper_grate": [
+      "minecraft:oxidized_copper_grate",
+      "exe"
+    ],
+    "minecraft:oxidized_copper_lantern": [
+      "minecraft:oxidized_copper_lantern",
+      "world"
+    ],
+    "minecraft:oxidized_cut_copper_slab": [
+      "minecraft:oxidized_cut_copper_slab",
+      "exe"
+    ],
+    "minecraft:oxidized_cut_copper_stairs": [
+      "minecraft:oxidized_cut_copper_stairs",
+      "exe"
+    ],
+    "minecraft:oxidized_lightning_rod": [
+      "minecraft:oxidized_lightning_rod",
+      "exe"
+    ],
+    "minecraft:pale_hanging_moss": [
+      "minecraft:pale_hanging_moss",
+      "world"
+    ],
+    "minecraft:pale_moss_block": [
+      "minecraft:pale_moss_block",
+      "world"
+    ],
+    "minecraft:pale_moss_carpet": [
+      "minecraft:pale_moss_carpet",
+      "world"
+    ],
+    "minecraft:pale_oak_button": [
+      "minecraft:pale_oak_button",
+      "exe"
+    ],
+    "minecraft:pale_oak_door": [
+      "minecraft:pale_oak_door",
+      "exe"
+    ],
+    "minecraft:pale_oak_fence": [
+      "minecraft:pale_oak_fence",
+      "world"
+    ],
+    "minecraft:pale_oak_fence_gate": [
+      "minecraft:pale_oak_fence_gate",
+      "exe"
+    ],
+    "minecraft:pale_oak_hanging_sign": [
+      "minecraft:pale_oak_hanging_sign",
+      "exe"
+    ],
+    "minecraft:pale_oak_leaves": [
+      "minecraft:pale_oak_leaves",
+      "world"
+    ],
+    "minecraft:pale_oak_log": [
+      "minecraft:pale_oak_log",
+      "world"
+    ],
+    "minecraft:pale_oak_planks": [
+      "minecraft:pale_oak_planks",
+      "exe"
+    ],
+    "minecraft:pale_oak_pressure_plate": [
+      "minecraft:pale_oak_pressure_plate",
+      "exe"
+    ],
+    "minecraft:pale_oak_sapling": [
+      "minecraft:pale_oak_sapling",
+      "exe"
+    ],
+    "minecraft:pale_oak_shelf": [
+      "minecraft:pale_oak_shelf",
+      "exe"
+    ],
+    "minecraft:pale_oak_sign": [
+      "minecraft:pale_oak_sign",
+      "exe"
+    ],
+    "minecraft:pale_oak_slab": [
+      "minecraft:pale_oak_slab",
+      "exe"
+    ],
+    "minecraft:pale_oak_stairs": [
+      "minecraft:pale_oak_stairs",
+      "exe"
+    ],
+    "minecraft:pale_oak_trapdoor": [
+      "minecraft:pale_oak_trapdoor",
+      "exe"
+    ],
+    "minecraft:pale_oak_wall_hanging_sign": [
+      "minecraft:pale_oak_hanging_sign",
+      "known"
+    ],
+    "minecraft:pale_oak_wall_sign": [
+      "minecraft:pale_oak_wall_sign",
+      "exe"
+    ],
+    "minecraft:pale_oak_wood": [
+      "minecraft:pale_oak_wood",
+      "exe"
+    ],
+    "minecraft:pearlescent_froglight": [
+      "minecraft:pearlescent_froglight",
+      "exe"
+    ],
+    "minecraft:peony": [
+      "minecraft:double_plant",
+      "j2b"
+    ],
+    "minecraft:petrified_oak_slab": [
+      "minecraft:petrified_oak_slab",
+      "exe"
+    ],
+    "minecraft:piglin_head": [
+      "minecraft:piglin_head",
+      "exe"
+    ],
+    "minecraft:piglin_wall_head": [
+      "minecraft:piglin_head",
+      "exe"
+    ],
+    "minecraft:pink_banner": [
+      "minecraft:standing_banner",
+      "exe"
+    ],
+    "minecraft:pink_candle": [
+      "minecraft:pink_candle",
+      "exe"
+    ],
+    "minecraft:pink_candle_cake": [
+      "minecraft:pink_candle_cake",
+      "exe"
+    ],
+    "minecraft:pink_concrete": [
+      "minecraft:pink_concrete",
+      "exe"
+    ],
+    "minecraft:pink_concrete_powder": [
+      "minecraft:pink_concrete_powder",
+      "exe"
+    ],
+    "minecraft:pink_glazed_terracotta": [
+      "minecraft:pink_glazed_terracotta",
+      "exe"
+    ],
+    "minecraft:pink_petals": [
+      "minecraft:pink_petals",
+      "world"
+    ],
+    "minecraft:pink_shulker_box": [
+      "minecraft:pink_shulker_box",
+      "exe"
+    ],
+    "minecraft:pink_stained_glass": [
+      "minecraft:pink_stained_glass",
+      "exe"
+    ],
+    "minecraft:pink_stained_glass_pane": [
+      "minecraft:pink_stained_glass_pane",
+      "exe"
+    ],
+    "minecraft:pink_terracotta": [
+      "minecraft:pink_terracotta",
+      "exe"
+    ],
+    "minecraft:pink_tulip": [
+      "minecraft:pink_tulip",
+      "world"
+    ],
+    "minecraft:pink_wall_banner": [
+      "minecraft:wall_banner",
+      "world"
+    ],
+    "minecraft:pink_wool": [
+      "minecraft:pink_wool",
+      "exe"
+    ],
+    "minecraft:piston": [
+      "minecraft:piston",
+      "exe"
+    ],
+    "minecraft:pitcher_crop": [
+      "minecraft:pitcher_crop",
+      "exe"
+    ],
+    "minecraft:pitcher_plant": [
+      "minecraft:pitcher_plant",
+      "exe"
+    ],
+    "minecraft:player_head": [
+      "minecraft:player_head",
+      "exe"
+    ],
+    "minecraft:player_wall_head": [
+      "minecraft:player_head",
+      "exe"
+    ],
+    "minecraft:polished_andesite_slab": [
+      "minecraft:polished_andesite_slab",
+      "exe"
+    ],
+    "minecraft:polished_andesite_stairs": [
+      "minecraft:polished_andesite_stairs",
+      "exe"
+    ],
+    "minecraft:polished_blackstone": [
+      "minecraft:polished_blackstone",
+      "exe"
+    ],
+    "minecraft:polished_blackstone_brick_slab": [
+      "minecraft:polished_blackstone_brick_slab",
+      "exe"
+    ],
+    "minecraft:polished_blackstone_brick_wall": [
+      "minecraft:polished_blackstone_brick_wall",
+      "exe"
+    ],
+    "minecraft:polished_blackstone_button": [
+      "minecraft:polished_blackstone_button",
+      "exe"
+    ],
+    "minecraft:polished_blackstone_pressure_plate": [
+      "minecraft:polished_blackstone_pressure_plate",
+      "exe"
+    ],
+    "minecraft:polished_blackstone_slab": [
+      "minecraft:polished_blackstone_slab",
+      "exe"
+    ],
+    "minecraft:polished_blackstone_stairs": [
+      "minecraft:polished_blackstone_stairs",
+      "exe"
+    ],
+    "minecraft:polished_blackstone_wall": [
+      "minecraft:polished_blackstone_wall",
+      "exe"
+    ],
+    "minecraft:polished_diorite_slab": [
+      "minecraft:polished_diorite_slab",
+      "exe"
+    ],
+    "minecraft:polished_diorite_stairs": [
+      "minecraft:polished_diorite_stairs",
+      "exe"
+    ],
+    "minecraft:polished_granite_slab": [
+      "minecraft:polished_granite_slab",
+      "exe"
+    ],
+    "minecraft:polished_granite_stairs": [
+      "minecraft:polished_granite_stairs",
+      "exe"
+    ],
+    "minecraft:polished_tuff_stairs": [
+      "minecraft:polished_tuff_stairs",
+      "exe"
+    ],
+    "minecraft:polished_tuff_wall": [
+      "minecraft:polished_tuff_wall",
+      "exe"
+    ],
+    "minecraft:potatoes": [
+      "minecraft:potatoes",
+      "world"
+    ],
+    "minecraft:potted_acacia_sapling": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_azalea_bush": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_bamboo": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_brown_mushroom": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_cherry_sapling": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_closed_eyeblossom": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_cornflower": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_crimson_fungus": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_crimson_roots": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_dark_oak_sapling": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_fern": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_flowering_azalea_bush": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_golden_dandelion": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_jungle_sapling": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_lily_of_the_valley": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_mangrove_propagule": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_oak_sapling": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_open_eyeblossom": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_orange_tulip": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_pale_oak_sapling": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_pink_tulip": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_red_mushroom": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_torchflower": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_warped_fungus": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_warped_roots": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:potted_wither_rose": [
+      "minecraft:flower_pot",
+      "world"
+    ],
+    "minecraft:powder_snow_cauldron": [
+      "minecraft:cauldron",
+      "j2b"
+    ],
+    "minecraft:powered_rail": [
+      "minecraft:golden_rail",
+      "known"
+    ],
+    "minecraft:prismarine_brick_slab": [
+      "minecraft:prismarine_brick_slab",
+      "exe"
+    ],
+    "minecraft:prismarine_brick_stairs": [
+      "minecraft:prismarine_bricks_stairs",
+      "known"
+    ],
+    "minecraft:prismarine_bricks": [
+      "minecraft:prismarine_bricks",
+      "exe"
+    ],
+    "minecraft:prismarine_slab": [
+      "minecraft:prismarine_slab",
+      "exe"
+    ],
+    "minecraft:prismarine_stairs": [
+      "minecraft:prismarine_stairs",
+      "exe"
+    ],
+    "minecraft:prismarine_wall": [
+      "minecraft:prismarine_wall",
+      "exe"
+    ],
+    "minecraft:purple_banner": [
+      "minecraft:standing_banner",
+      "exe"
+    ],
+    "minecraft:purple_candle": [
+      "minecraft:purple_candle",
+      "exe"
+    ],
+    "minecraft:purple_candle_cake": [
+      "minecraft:purple_candle_cake",
+      "exe"
+    ],
+    "minecraft:purple_concrete": [
+      "minecraft:purple_concrete",
+      "exe"
+    ],
+    "minecraft:purple_concrete_powder": [
+      "minecraft:purple_concrete_powder",
+      "exe"
+    ],
+    "minecraft:purple_shulker_box": [
+      "minecraft:purple_shulker_box",
+      "exe"
+    ],
+    "minecraft:purple_stained_glass": [
+      "minecraft:purple_stained_glass",
+      "exe"
+    ],
+    "minecraft:purple_stained_glass_pane": [
+      "minecraft:purple_stained_glass_pane",
+      "exe"
+    ],
+    "minecraft:purple_terracotta": [
+      "minecraft:purple_terracotta",
+      "exe"
+    ],
+    "minecraft:purple_wall_banner": [
+      "minecraft:wall_banner",
+      "world"
+    ],
+    "minecraft:purple_wool": [
+      "minecraft:purple_wool",
+      "exe"
+    ],
+    "minecraft:quartz_bricks": [
+      "minecraft:quartz_bricks",
+      "exe"
+    ],
+    "minecraft:quartz_pillar": [
+      "minecraft:quartz_pillar",
+      "exe"
+    ],
+    "minecraft:quartz_slab": [
+      "minecraft:quartz_slab",
+      "exe"
+    ],
+    "minecraft:quartz_stairs": [
+      "minecraft:quartz_stairs",
+      "exe"
+    ],
+    "minecraft:raw_copper_block": [
+      "minecraft:raw_copper_block",
+      "exe"
+    ],
+    "minecraft:raw_gold_block": [
+      "minecraft:raw_gold_block",
+      "exe"
+    ],
+    "minecraft:raw_iron_block": [
+      "minecraft:raw_iron_block",
+      "exe"
+    ],
+    "minecraft:red_banner": [
+      "minecraft:standing_banner",
+      "exe"
+    ],
+    "minecraft:red_candle_cake": [
+      "minecraft:red_candle_cake",
+      "exe"
+    ],
+    "minecraft:red_concrete_powder": [
+      "minecraft:red_concrete_powder",
+      "exe"
+    ],
+    "minecraft:red_mushroom_block": [
+      "minecraft:red_mushroom_block",
+      "world"
+    ],
+    "minecraft:red_nether_brick_slab": [
+      "minecraft:red_nether_brick_slab",
+      "exe"
+    ],
+    "minecraft:red_nether_brick_stairs": [
+      "minecraft:red_nether_brick_stairs",
+      "exe"
+    ],
+    "minecraft:red_nether_brick_wall": [
+      "minecraft:red_nether_brick_wall",
+      "exe"
+    ],
+    "minecraft:red_nether_bricks": [
+      "minecraft:red_nether_brick",
+      "known"
+    ],
+    "minecraft:red_sand": [
+      "minecraft:red_sand",
+      "world"
+    ],
+    "minecraft:red_sandstone": [
+      "minecraft:red_sandstone",
+      "world"
+    ],
+    "minecraft:red_sandstone_slab": [
+      "minecraft:red_sandstone_slab",
+      "exe"
+    ],
+    "minecraft:red_sandstone_stairs": [
+      "minecraft:red_sandstone_stairs",
+      "exe"
+    ],
+    "minecraft:red_sandstone_wall": [
+      "minecraft:red_sandstone_wall",
+      "exe"
+    ],
+    "minecraft:red_shulker_box": [
+      "minecraft:red_shulker_box",
+      "exe"
+    ],
+    "minecraft:red_stained_glass": [
+      "minecraft:red_stained_glass",
+      "exe"
+    ],
+    "minecraft:red_stained_glass_pane": [
+      "minecraft:red_stained_glass_pane",
+      "exe"
+    ],
+    "minecraft:red_tulip": [
+      "minecraft:red_tulip",
+      "world"
+    ],
+    "minecraft:red_wall_banner": [
+      "minecraft:wall_banner",
+      "world"
+    ],
+    "minecraft:redstone_ore": [
+      "minecraft:redstone_ore",
+      "world"
+    ],
+    "minecraft:repeating_command_block": [
+      "minecraft:repeating_command_block",
+      "exe"
+    ],
+    "minecraft:resin_block": [
+      "minecraft:resin_block",
+      "world"
+    ],
+    "minecraft:resin_brick_slab": [
+      "minecraft:resin_brick_slab",
+      "exe"
+    ],
+    "minecraft:resin_brick_stairs": [
+      "minecraft:resin_brick_stairs",
+      "exe"
+    ],
+    "minecraft:resin_brick_wall": [
+      "minecraft:resin_brick_wall",
+      "exe"
+    ],
+    "minecraft:resin_bricks": [
+      "minecraft:resin_bricks",
+      "exe"
+    ],
+    "minecraft:resin_clump": [
+      "minecraft:resin_clump",
+      "exe"
+    ],
+    "minecraft:respawn_anchor": [
+      "minecraft:respawn_anchor",
+      "exe"
+    ],
+    "minecraft:rooted_dirt": [
+      "minecraft:dirt_with_roots",
+      "known"
+    ],
+    "minecraft:rose_bush": [
+      "minecraft:rose_bush",
+      "world"
+    ],
+    "minecraft:scaffolding": [
+      "minecraft:scaffolding",
+      "exe"
+    ],
+    "minecraft:sculk": [
+      "minecraft:sculk",
+      "known"
+    ],
+    "minecraft:sculk_catalyst": [
+      "minecraft:sculk_catalyst",
+      "exe"
+    ],
+    "minecraft:sculk_shrieker": [
+      "minecraft:sculk_shrieker",
+      "exe"
+    ],
+    "minecraft:sculk_vein": [
+      "minecraft:sculk_vein",
+      "exe"
+    ],
+    "minecraft:seagrass": [
+      "minecraft:seagrass",
+      "world"
+    ],
+    "minecraft:short_dry_grass": [
+      "minecraft:short_dry_grass",
+      "world"
+    ],
+    "minecraft:shroomlight": [
+      "minecraft:shroomlight",
+      "exe"
+    ],
+    "minecraft:shulker_box": [
+      "minecraft:shulker_box",
+      "exe"
+    ],
+    "minecraft:skeleton_wall_skull": [
+      "minecraft:skeleton_skull",
+      "world"
+    ],
+    "minecraft:slime_block": [
+      "minecraft:slime",
+      "known"
+    ],
+    "minecraft:small_amethyst_bud": [
+      "minecraft:small_amethyst_bud",
+      "exe"
+    ],
+    "minecraft:small_dripleaf": [
+      "minecraft:small_dripleaf_block",
+      "known"
+    ],
+    "minecraft:smooth_quartz_stairs": [
+      "minecraft:smooth_quartz_stairs",
+      "exe"
+    ],
+    "minecraft:smooth_red_sandstone": [
+      "minecraft:smooth_red_sandstone",
+      "exe"
+    ],
+    "minecraft:smooth_red_sandstone_slab": [
+      "minecraft:smooth_red_sandstone_slab",
+      "exe"
+    ],
+    "minecraft:smooth_red_sandstone_stairs": [
+      "minecraft:smooth_red_sandstone_stairs",
+      "exe"
+    ],
+    "minecraft:sniffer_egg": [
+      "minecraft:sniffer_egg",
+      "exe"
+    ],
+    "minecraft:soul_campfire": [
+      "minecraft:soul_campfire",
+      "exe"
+    ],
+    "minecraft:soul_soil": [
+      "minecraft:soul_soil",
+      "exe"
+    ],
+    "minecraft:soul_torch": [
+      "minecraft:soul_torch",
+      "exe"
+    ],
+    "minecraft:soul_wall_torch": [
+      "minecraft:soul_torch",
+      "known"
+    ],
+    "minecraft:sponge": [
+      "minecraft:sponge",
+      "exe"
+    ],
+    "minecraft:spore_blossom": [
+      "minecraft:spore_blossom",
+      "exe"
+    ],
+    "minecraft:spruce_button": [
+      "minecraft:spruce_button",
+      "exe"
+    ],
+    "minecraft:spruce_hanging_sign": [
+      "minecraft:spruce_hanging_sign",
+      "exe"
+    ],
+    "minecraft:spruce_leaves": [
+      "minecraft:spruce_leaves",
+      "world"
+    ],
+    "minecraft:spruce_sapling": [
+      "minecraft:spruce_sapling",
+      "exe"
+    ],
+    "minecraft:spruce_shelf": [
+      "minecraft:spruce_shelf",
+      "exe"
+    ],
+    "minecraft:spruce_sign": [
+      "minecraft:spruce_sign",
+      "exe"
+    ],
+    "minecraft:spruce_wall_hanging_sign": [
+      "minecraft:spruce_hanging_sign",
+      "exe"
+    ],
+    "minecraft:stone_stairs": [
+      "minecraft:stone_stairs",
+      "world"
+    ],
+    "minecraft:stripped_acacia_wood": [
+      "minecraft:stripped_acacia_wood",
+      "exe"
+    ],
+    "minecraft:stripped_bamboo_block": [
+      "minecraft:stripped_bamboo_block",
+      "exe"
+    ],
+    "minecraft:stripped_birch_log": [
+      "minecraft:stripped_birch_log",
+      "exe"
+    ],
+    "minecraft:stripped_birch_wood": [
+      "minecraft:stripped_birch_wood",
+      "exe"
+    ],
+    "minecraft:stripped_cherry_log": [
+      "minecraft:stripped_cherry_log",
+      "exe"
+    ],
+    "minecraft:stripped_cherry_wood": [
+      "minecraft:stripped_cherry_wood",
+      "exe"
+    ],
+    "minecraft:stripped_crimson_hyphae": [
+      "minecraft:stripped_crimson_hyphae",
+      "exe"
+    ],
+    "minecraft:stripped_crimson_stem": [
+      "minecraft:stripped_crimson_stem",
+      "exe"
+    ],
+    "minecraft:stripped_dark_oak_log": [
+      "minecraft:stripped_dark_oak_log",
+      "exe"
+    ],
+    "minecraft:stripped_dark_oak_wood": [
+      "minecraft:stripped_dark_oak_wood",
+      "exe"
+    ],
+    "minecraft:stripped_jungle_log": [
+      "minecraft:stripped_jungle_log",
+      "exe"
+    ],
+    "minecraft:stripped_jungle_wood": [
+      "minecraft:stripped_jungle_wood",
+      "exe"
+    ],
+    "minecraft:stripped_mangrove_log": [
+      "minecraft:stripped_mangrove_log",
+      "exe"
+    ],
+    "minecraft:stripped_mangrove_wood": [
+      "minecraft:stripped_mangrove_wood",
+      "exe"
+    ],
+    "minecraft:stripped_pale_oak_log": [
+      "minecraft:stripped_pale_oak_log",
+      "exe"
+    ],
+    "minecraft:stripped_pale_oak_wood": [
+      "minecraft:stripped_pale_oak_wood",
+      "exe"
+    ],
+    "minecraft:stripped_warped_hyphae": [
+      "minecraft:stripped_warped_hyphae",
+      "exe"
+    ],
+    "minecraft:stripped_warped_stem": [
+      "minecraft:stripped_warped_stem",
+      "exe"
+    ],
+    "minecraft:structure_void": [
+      "minecraft:structure_void",
+      "exe"
+    ],
+    "minecraft:sugar_cane": [
+      "minecraft:sugar_cane",
+      "world"
+    ],
+    "minecraft:sunflower": [
+      "minecraft:sunflower",
+      "exe"
+    ],
+    "minecraft:suspicious_gravel": [
+      "minecraft:suspicious_gravel",
+      "exe"
+    ],
+    "minecraft:suspicious_sand": [
+      "minecraft:suspicious_sand",
+      "exe"
+    ],
+    "minecraft:sweet_berry_bush": [
+      "minecraft:sweet_berry_bush",
+      "world"
+    ],
+    "minecraft:tall_dry_grass": [
+      "minecraft:tall_dry_grass",
+      "world"
+    ],
+    "minecraft:tall_seagrass": [
+      "minecraft:seagrass",
+      "known"
+    ],
+    "minecraft:tinted_glass": [
+      "minecraft:tinted_glass",
+      "exe"
+    ],
+    "minecraft:torchflower": [
+      "minecraft:torchflower",
+      "exe"
+    ],
+    "minecraft:torchflower_crop": [
+      "minecraft:torchflower_crop",
+      "exe"
+    ],
+    "minecraft:tube_coral": [
+      "minecraft:tube_coral",
+      "exe"
+    ],
+    "minecraft:tube_coral_block": [
+      "minecraft:tube_coral_block",
+      "exe"
+    ],
+    "minecraft:tube_coral_fan": [
+      "minecraft:tube_coral_fan",
+      "exe"
+    ],
+    "minecraft:tube_coral_wall_fan": [
+      "minecraft:tube_coral_wall_fan",
+      "exe"
+    ],
+    "minecraft:tuff": [
+      "minecraft:tuff",
+      "known"
+    ],
+    "minecraft:tuff_brick_slab": [
+      "minecraft:tuff_brick_slab",
+      "exe"
+    ],
+    "minecraft:tuff_brick_stairs": [
+      "minecraft:tuff_brick_stairs",
+      "exe"
+    ],
+    "minecraft:tuff_brick_wall": [
+      "minecraft:tuff_brick_wall",
+      "exe"
+    ],
+    "minecraft:tuff_slab": [
+      "minecraft:tuff_slab",
+      "exe"
+    ],
+    "minecraft:tuff_stairs": [
+      "minecraft:tuff_stairs",
+      "exe"
+    ],
+    "minecraft:tuff_wall": [
+      "minecraft:tuff_wall",
+      "exe"
+    ],
+    "minecraft:turtle_egg": [
+      "minecraft:turtle_egg",
+      "exe"
+    ],
+    "minecraft:twisting_vines": [
+      "minecraft:twisting_vines",
+      "exe"
+    ],
+    "minecraft:twisting_vines_plant": [
+      "minecraft:twisting_vines",
+      "known"
+    ],
+    "minecraft:verdant_froglight": [
+      "minecraft:verdant_froglight",
+      "exe"
+    ],
+    "minecraft:warped_button": [
+      "minecraft:warped_button",
+      "exe"
+    ],
+    "minecraft:warped_door": [
+      "minecraft:warped_door",
+      "exe"
+    ],
+    "minecraft:warped_fence": [
+      "minecraft:warped_fence",
+      "exe"
+    ],
+    "minecraft:warped_fence_gate": [
+      "minecraft:warped_fence_gate",
+      "exe"
+    ],
+    "minecraft:warped_fungus": [
+      "minecraft:warped_fungus",
+      "exe"
+    ],
+    "minecraft:warped_hanging_sign": [
+      "minecraft:warped_hanging_sign",
+      "exe"
+    ],
+    "minecraft:warped_hyphae": [
+      "minecraft:warped_hyphae",
+      "exe"
+    ],
+    "minecraft:warped_nylium": [
+      "minecraft:warped_nylium",
+      "exe"
+    ],
+    "minecraft:warped_planks": [
+      "minecraft:warped_planks",
+      "exe"
+    ],
+    "minecraft:warped_pressure_plate": [
+      "minecraft:warped_pressure_plate",
+      "exe"
+    ],
+    "minecraft:warped_roots": [
+      "minecraft:warped_roots",
+      "exe"
+    ],
+    "minecraft:warped_shelf": [
+      "minecraft:warped_shelf",
+      "exe"
+    ],
+    "minecraft:warped_sign": [
+      "minecraft:warped_sign",
+      "exe"
+    ],
+    "minecraft:warped_slab": [
+      "minecraft:warped_slab",
+      "exe"
+    ],
+    "minecraft:warped_stairs": [
+      "minecraft:warped_stairs",
+      "exe"
+    ],
+    "minecraft:warped_stem": [
+      "minecraft:warped_stem",
+      "exe"
+    ],
+    "minecraft:warped_trapdoor": [
+      "minecraft:warped_trapdoor",
+      "exe"
+    ],
+    "minecraft:warped_wall_hanging_sign": [
+      "minecraft:warped_hanging_sign",
+      "exe"
+    ],
+    "minecraft:warped_wall_sign": [
+      "minecraft:warped_wall_sign",
+      "exe"
+    ],
+    "minecraft:warped_wart_block": [
+      "minecraft:warped_wart_block",
+      "exe"
+    ],
+    "minecraft:waxed_copper_bars": [
+      "minecraft:waxed_copper_bars",
+      "exe"
+    ],
+    "minecraft:waxed_copper_chain": [
+      "minecraft:waxed_copper_chain",
+      "exe"
+    ],
+    "minecraft:waxed_copper_chest": [
+      "minecraft:waxed_copper_chest",
+      "exe"
+    ],
+    "minecraft:waxed_copper_golem_statue": [
+      "minecraft:waxed_copper_golem_statue",
+      "exe"
+    ],
+    "minecraft:waxed_copper_lantern": [
+      "minecraft:waxed_copper_lantern",
+      "exe"
+    ],
+    "minecraft:waxed_copper_trapdoor": [
+      "minecraft:waxed_copper_trapdoor",
+      "exe"
+    ],
+    "minecraft:waxed_exposed_chiseled_copper": [
+      "minecraft:waxed_exposed_chiseled_copper",
+      "exe"
+    ],
+    "minecraft:waxed_exposed_copper": [
+      "minecraft:waxed_exposed_copper",
+      "exe"
+    ],
+    "minecraft:waxed_exposed_copper_bars": [
+      "minecraft:waxed_exposed_copper_bars",
+      "exe"
+    ],
+    "minecraft:waxed_exposed_copper_bulb": [
+      "minecraft:waxed_exposed_copper_bulb",
+      "exe"
+    ],
+    "minecraft:waxed_exposed_copper_chain": [
+      "minecraft:waxed_exposed_copper_chain",
+      "exe"
+    ],
+    "minecraft:waxed_exposed_copper_chest": [
+      "minecraft:waxed_exposed_copper_chest",
+      "exe"
+    ],
+    "minecraft:waxed_exposed_copper_door": [
+      "minecraft:waxed_exposed_copper_door",
+      "exe"
+    ],
+    "minecraft:waxed_exposed_copper_golem_statue": [
+      "minecraft:waxed_exposed_copper_golem_statue",
+      "exe"
+    ],
+    "minecraft:waxed_exposed_copper_grate": [
+      "minecraft:waxed_exposed_copper_grate",
+      "exe"
+    ],
+    "minecraft:waxed_exposed_copper_lantern": [
+      "minecraft:waxed_exposed_copper_lantern",
+      "exe"
+    ],
+    "minecraft:waxed_exposed_copper_trapdoor": [
+      "minecraft:waxed_exposed_copper_trapdoor",
+      "exe"
+    ],
+    "minecraft:waxed_exposed_cut_copper": [
+      "minecraft:waxed_exposed_cut_copper",
+      "exe"
+    ],
+    "minecraft:waxed_exposed_cut_copper_slab": [
+      "minecraft:waxed_exposed_cut_copper_slab",
+      "exe"
+    ],
+    "minecraft:waxed_exposed_cut_copper_stairs": [
+      "minecraft:waxed_exposed_cut_copper_stairs",
+      "exe"
+    ],
+    "minecraft:waxed_exposed_lightning_rod": [
+      "minecraft:waxed_exposed_lightning_rod",
+      "exe"
+    ],
+    "minecraft:waxed_lightning_rod": [
+      "minecraft:waxed_lightning_rod",
+      "exe"
+    ],
+    "minecraft:waxed_oxidized_copper_bars": [
+      "minecraft:waxed_oxidized_copper_bars",
+      "exe"
+    ],
+    "minecraft:waxed_oxidized_copper_bulb": [
+      "minecraft:waxed_oxidized_copper_bulb",
+      "exe"
+    ],
+    "minecraft:waxed_oxidized_copper_chain": [
+      "minecraft:waxed_oxidized_copper_chain",
+      "exe"
+    ],
+    "minecraft:waxed_oxidized_copper_chest": [
+      "minecraft:waxed_oxidized_copper_chest",
+      "exe"
+    ],
+    "minecraft:waxed_oxidized_copper_golem_statue": [
+      "minecraft:waxed_oxidized_copper_golem_statue",
+      "exe"
+    ],
+    "minecraft:waxed_oxidized_copper_lantern": [
+      "minecraft:waxed_oxidized_copper_lantern",
+      "exe"
+    ],
+    "minecraft:waxed_oxidized_lightning_rod": [
+      "minecraft:waxed_oxidized_lightning_rod",
+      "exe"
+    ],
+    "minecraft:waxed_weathered_chiseled_copper": [
+      "minecraft:waxed_weathered_chiseled_copper",
+      "exe"
+    ],
+    "minecraft:waxed_weathered_copper": [
+      "minecraft:waxed_weathered_copper",
+      "exe"
+    ],
+    "minecraft:waxed_weathered_copper_bars": [
+      "minecraft:waxed_weathered_copper_bars",
+      "exe"
+    ],
+    "minecraft:waxed_weathered_copper_bulb": [
+      "minecraft:waxed_weathered_copper_bulb",
+      "exe"
+    ],
+    "minecraft:waxed_weathered_copper_chain": [
+      "minecraft:waxed_weathered_copper_chain",
+      "exe"
+    ],
+    "minecraft:waxed_weathered_copper_chest": [
+      "minecraft:waxed_weathered_copper_chest",
+      "exe"
+    ],
+    "minecraft:waxed_weathered_copper_door": [
+      "minecraft:waxed_weathered_copper_door",
+      "exe"
+    ],
+    "minecraft:waxed_weathered_copper_golem_statue": [
+      "minecraft:waxed_weathered_copper_golem_statue",
+      "exe"
+    ],
+    "minecraft:waxed_weathered_copper_grate": [
+      "minecraft:waxed_weathered_copper_grate",
+      "exe"
+    ],
+    "minecraft:waxed_weathered_copper_lantern": [
+      "minecraft:waxed_weathered_copper_lantern",
+      "exe"
+    ],
+    "minecraft:waxed_weathered_copper_trapdoor": [
+      "minecraft:waxed_weathered_copper_trapdoor",
+      "exe"
+    ],
+    "minecraft:waxed_weathered_cut_copper": [
+      "minecraft:waxed_weathered_cut_copper",
+      "exe"
+    ],
+    "minecraft:waxed_weathered_cut_copper_slab": [
+      "minecraft:waxed_weathered_cut_copper_slab",
+      "exe"
+    ],
+    "minecraft:waxed_weathered_cut_copper_stairs": [
+      "minecraft:waxed_weathered_cut_copper_stairs",
+      "exe"
+    ],
+    "minecraft:waxed_weathered_lightning_rod": [
+      "minecraft:waxed_weathered_lightning_rod",
+      "exe"
+    ],
+    "minecraft:weathered_chiseled_copper": [
+      "minecraft:weathered_chiseled_copper",
+      "exe"
+    ],
+    "minecraft:weathered_copper": [
+      "minecraft:weathered_copper",
+      "exe"
+    ],
+    "minecraft:weathered_copper_bars": [
+      "minecraft:weathered_copper_bars",
+      "exe"
+    ],
+    "minecraft:weathered_copper_bulb": [
+      "minecraft:weathered_copper_bulb",
+      "exe"
+    ],
+    "minecraft:weathered_copper_chain": [
+      "minecraft:weathered_copper_chain",
+      "exe"
+    ],
+    "minecraft:weathered_copper_chest": [
+      "minecraft:weathered_copper_chest",
+      "exe"
+    ],
+    "minecraft:weathered_copper_door": [
+      "minecraft:weathered_copper_door",
+      "exe"
+    ],
+    "minecraft:weathered_copper_golem_statue": [
+      "minecraft:weathered_copper_golem_statue",
+      "exe"
+    ],
+    "minecraft:weathered_copper_grate": [
+      "minecraft:weathered_copper_grate",
+      "exe"
+    ],
+    "minecraft:weathered_copper_lantern": [
+      "minecraft:weathered_copper_lantern",
+      "exe"
+    ],
+    "minecraft:weathered_copper_trapdoor": [
+      "minecraft:weathered_copper_trapdoor",
+      "exe"
+    ],
+    "minecraft:weathered_cut_copper": [
+      "minecraft:weathered_cut_copper",
+      "exe"
+    ],
+    "minecraft:weathered_cut_copper_slab": [
+      "minecraft:weathered_cut_copper_slab",
+      "exe"
+    ],
+    "minecraft:weathered_cut_copper_stairs": [
+      "minecraft:weathered_cut_copper_stairs",
+      "exe"
+    ],
+    "minecraft:weathered_lightning_rod": [
+      "minecraft:weathered_lightning_rod",
+      "exe"
+    ],
+    "minecraft:weeping_vines": [
+      "minecraft:weeping_vines",
+      "exe"
+    ],
+    "minecraft:weeping_vines_plant": [
+      "minecraft:weeping_vines",
+      "known"
+    ],
+    "minecraft:wet_sponge": [
+      "minecraft:wet_sponge",
+      "exe"
+    ],
+    "minecraft:white_banner": [
+      "minecraft:standing_banner",
+      "exe"
+    ],
+    "minecraft:white_candle_cake": [
+      "minecraft:white_candle_cake",
+      "exe"
+    ],
+    "minecraft:white_concrete_powder": [
+      "minecraft:white_concrete_powder",
+      "exe"
+    ],
+    "minecraft:white_shulker_box": [
+      "minecraft:white_shulker_box",
+      "exe"
+    ],
+    "minecraft:white_tulip": [
+      "minecraft:white_tulip",
+      "world"
+    ],
+    "minecraft:wildflowers": [
+      "minecraft:wildflowers",
+      "world"
+    ],
+    "minecraft:wither_rose": [
+      "minecraft:wither_rose",
+      "exe"
+    ],
+    "minecraft:wither_skeleton_skull": [
+      "minecraft:wither_skeleton_skull",
+      "exe"
+    ],
+    "minecraft:wither_skeleton_wall_skull": [
+      "minecraft:wither_skeleton_skull",
+      "exe"
+    ],
+    "minecraft:yellow_banner": [
+      "minecraft:standing_banner",
+      "exe"
+    ],
+    "minecraft:yellow_candle": [
+      "minecraft:yellow_candle",
+      "exe"
+    ],
+    "minecraft:yellow_candle_cake": [
+      "minecraft:yellow_candle_cake",
+      "exe"
+    ],
+    "minecraft:yellow_concrete": [
+      "minecraft:yellow_concrete",
+      "exe"
+    ],
+    "minecraft:yellow_concrete_powder": [
+      "minecraft:yellow_concrete_powder",
+      "exe"
+    ],
+    "minecraft:yellow_shulker_box": [
+      "minecraft:yellow_shulker_box",
+      "exe"
+    ],
+    "minecraft:yellow_stained_glass": [
+      "minecraft:yellow_stained_glass",
+      "exe"
+    ],
+    "minecraft:yellow_wall_banner": [
+      "minecraft:wall_banner",
+      "world"
+    ],
+    "minecraft:zombie_head": [
+      "minecraft:zombie_head",
+      "exe"
+    ],
+    "minecraft:zombie_wall_head": [
+      "minecraft:zombie_head",
+      "exe"
+    ],
+    "minecraft:chain": [
+      "minecraft:iron_chain",
+      "chunker"
+    ],
+    "minecraft:chiseled_cinnabar": [
+      "minecraft:chiseled_cinnabar",
+      "chunker"
+    ],
+    "minecraft:chiseled_sulfur": [
+      "minecraft:chiseled_sulfur",
+      "chunker"
+    ],
+    "minecraft:cinnabar": [
+      "minecraft:cinnabar",
+      "chunker"
+    ],
+    "minecraft:cinnabar_brick_slab": [
+      "minecraft:cinnabar_brick_slab",
+      "chunker"
+    ],
+    "minecraft:cinnabar_brick_stairs": [
+      "minecraft:cinnabar_brick_stairs",
+      "chunker"
+    ],
+    "minecraft:cinnabar_brick_wall": [
+      "minecraft:cinnabar_brick_wall",
+      "chunker"
+    ],
+    "minecraft:cinnabar_bricks": [
+      "minecraft:cinnabar_bricks",
+      "chunker"
+    ],
+    "minecraft:cinnabar_slab": [
+      "minecraft:cinnabar_slab",
+      "chunker"
+    ],
+    "minecraft:cinnabar_stairs": [
+      "minecraft:cinnabar_stairs",
+      "chunker"
+    ],
+    "minecraft:cinnabar_wall": [
+      "minecraft:cinnabar_wall",
+      "chunker"
+    ],
+    "minecraft:grass": [
+      "minecraft:short_grass",
+      "chunker"
+    ],
+    "minecraft:grass_path": [
+      "minecraft:grass_path",
+      "chunker"
+    ],
+    "minecraft:polished_cinnabar": [
+      "minecraft:polished_cinnabar",
+      "chunker"
+    ],
+    "minecraft:polished_cinnabar_slab": [
+      "minecraft:polished_cinnabar_slab",
+      "chunker"
+    ],
+    "minecraft:polished_cinnabar_stairs": [
+      "minecraft:polished_cinnabar_stairs",
+      "chunker"
+    ],
+    "minecraft:polished_cinnabar_wall": [
+      "minecraft:polished_cinnabar_wall",
+      "chunker"
+    ],
+    "minecraft:polished_sulfur": [
+      "minecraft:polished_sulfur",
+      "chunker"
+    ],
+    "minecraft:polished_sulfur_slab": [
+      "minecraft:polished_sulfur_slab",
+      "chunker"
+    ],
+    "minecraft:polished_sulfur_stairs": [
+      "minecraft:polished_sulfur_stairs",
+      "chunker"
+    ],
+    "minecraft:polished_sulfur_wall": [
+      "minecraft:polished_sulfur_wall",
+      "chunker"
+    ],
+    "minecraft:potent_sulfur": [
+      "minecraft:potent_sulfur",
+      "chunker"
+    ],
+    "minecraft:potted_poplar_sapling": [
+      "minecraft:flower_pot",
+      "chunker"
+    ],
+    "minecraft:sign": [
+      "minecraft:standing_sign",
+      "chunker"
+    ],
+    "minecraft:sulfur": [
+      "minecraft:sulfur",
+      "chunker"
+    ],
+    "minecraft:sulfur_brick_slab": [
+      "minecraft:sulfur_brick_slab",
+      "chunker"
+    ],
+    "minecraft:sulfur_brick_stairs": [
+      "minecraft:sulfur_brick_stairs",
+      "chunker"
+    ],
+    "minecraft:sulfur_brick_wall": [
+      "minecraft:sulfur_brick_wall",
+      "chunker"
+    ],
+    "minecraft:sulfur_bricks": [
+      "minecraft:sulfur_bricks",
+      "chunker"
+    ],
+    "minecraft:sulfur_slab": [
+      "minecraft:sulfur_slab",
+      "chunker"
+    ],
+    "minecraft:sulfur_stairs": [
+      "minecraft:sulfur_stairs",
+      "chunker"
+    ],
+    "minecraft:sulfur_wall": [
+      "minecraft:sulfur_wall",
+      "chunker"
+    ],
+    "minecraft:wall_sign": [
+      "minecraft:wall_sign",
+      "chunker"
+    ]
+  },
+  "states": {
+    "minecraft:pointed_dripstone": {
+      "rename": {
+        "vertical_direction": [
+          "hanging",
+          {
+            "up": "false",
+            "down": "true"
+          }
+        ]
+      },
+      "evidence": "schema:bedrock pointed_dripstone(hanging)；waterlogged 保留（Bedrock 1.26 状态词表与 Java 同名）"
+    },
+    "minecraft:stone_slab": {
+      "add": {
+        "variant": "smoothstone"
+      },
+      "drop": [
+        "type"
+      ],
+      "when": [
+        {
+          "key": "type",
+          "is": "bottom",
+          "set": {
+            "half": "bottom"
+          }
+        },
+        {
+          "key": "type",
+          "is": "top",
+          "set": {
+            "half": "top"
+          }
+        },
+        {
+          "key": "type",
+          "is": "double",
+          "set": {
+            "half": "top"
+          }
+        }
+      ],
+      "evidence": "schema:bedrock stone_slab(half,variant)"
+    },
+    "minecraft:purpur_slab": {
+      "add": {
+        "variant": "default"
+      },
+      "drop": [
+        "type"
+      ],
+      "when": [
+        {
+          "key": "type",
+          "is": "bottom",
+          "set": {
+            "half": "bottom"
+          }
+        },
+        {
+          "key": "type",
+          "is": "top",
+          "set": {
+            "half": "top"
+          }
+        },
+        {
+          "key": "type",
+          "is": "double",
+          "set": {
+            "half": "top"
+          }
+        }
+      ],
+      "evidence": "schema:bedrock purpur_slab(half,variant)"
+    },
+    "minecraft:cobblestone_wall": {
+      "add": {
+        "variant": "cobblestone"
+      },
+      "evidence": "schema:bedrock cobblestone_wall(variant)"
+    },
+    "minecraft:tnt": {
+      "rename": {
+        "unstable": [
+          "explode",
+          {
+            "true": "true",
+            "false": "false"
+          }
+        ]
+      },
+      "evidence": "schema:bedrock tnt(explode)"
+    },
+    "minecraft:attached_pumpkin_stem": {
+      "add": {
+        "age": "7"
+      },
+      "evidence": "schema:bedrock pumpkin_stem(facing,age)"
+    },
+    "minecraft:attached_melon_stem": {
+      "add": {
+        "age": "7"
+      },
+      "evidence": "schema:bedrock melon_stem(facing,age)"
+    },
+    "minecraft:acacia_door": {
+      "rename": {
+        "facing": [
+          "minecraft:cardinal_direction",
+          {
+            "east": "east",
+            "north": "north",
+            "south": "south",
+            "west": "west"
+          }
+        ],
+        "hinge": [
+          "door_hinge_bit",
+          {
+            "left": "false",
+            "right": "true"
+          }
+        ],
+        "open": [
+          "open_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ]
+      },
+      "when": [
+        {
+          "key": "half",
+          "is": "lower",
+          "set": {
+            "upper_block_bit": "false"
+          }
+        },
+        {
+          "key": "half",
+          "is": "upper",
+          "set": {
+            "upper_block_bit": "true"
+          }
+        }
+      ],
+      "drop": [
+        "half",
+        "powered",
+        "waterlogged"
+      ],
+      "evidence": "schema:wiki/Door(be) —— Bedrock 1.21.60 起门用 minecraft:cardinal_direction 取代 minecraft:direction（字符串值 east/north/south/west）；door_hinge_bit=right、open_bit、upper_block_bit=half，Bedrock 无 powered/waterlogged"
+    },
+    "minecraft:dark_oak_door": {
+      "rename": {
+        "facing": [
+          "minecraft:cardinal_direction",
+          {
+            "east": "east",
+            "north": "north",
+            "south": "south",
+            "west": "west"
+          }
+        ],
+        "hinge": [
+          "door_hinge_bit",
+          {
+            "left": "false",
+            "right": "true"
+          }
+        ],
+        "open": [
+          "open_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ]
+      },
+      "when": [
+        {
+          "key": "half",
+          "is": "lower",
+          "set": {
+            "upper_block_bit": "false"
+          }
+        },
+        {
+          "key": "half",
+          "is": "upper",
+          "set": {
+            "upper_block_bit": "true"
+          }
+        }
+      ],
+      "drop": [
+        "half",
+        "powered",
+        "waterlogged"
+      ],
+      "evidence": "schema:wiki/Door(be) —— Bedrock 1.21.60 起门用 minecraft:cardinal_direction 取代 minecraft:direction（字符串值 east/north/south/west）；door_hinge_bit=right、open_bit、upper_block_bit=half，Bedrock 无 powered/waterlogged"
+    },
+    "minecraft:iron_door": {
+      "rename": {
+        "facing": [
+          "minecraft:cardinal_direction",
+          {
+            "east": "east",
+            "north": "north",
+            "south": "south",
+            "west": "west"
+          }
+        ],
+        "hinge": [
+          "door_hinge_bit",
+          {
+            "left": "false",
+            "right": "true"
+          }
+        ],
+        "open": [
+          "open_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ]
+      },
+      "when": [
+        {
+          "key": "half",
+          "is": "lower",
+          "set": {
+            "upper_block_bit": "false"
+          }
+        },
+        {
+          "key": "half",
+          "is": "upper",
+          "set": {
+            "upper_block_bit": "true"
+          }
+        }
+      ],
+      "drop": [
+        "half",
+        "powered",
+        "waterlogged"
+      ],
+      "evidence": "schema:wiki/Door(be) —— Bedrock 1.21.60 起门用 minecraft:cardinal_direction 取代 minecraft:direction（字符串值 east/north/south/west）；door_hinge_bit=right、open_bit、upper_block_bit=half，Bedrock 无 powered/waterlogged"
+    },
+    "minecraft:jungle_door": {
+      "rename": {
+        "facing": [
+          "minecraft:cardinal_direction",
+          {
+            "east": "east",
+            "north": "north",
+            "south": "south",
+            "west": "west"
+          }
+        ],
+        "hinge": [
+          "door_hinge_bit",
+          {
+            "left": "false",
+            "right": "true"
+          }
+        ],
+        "open": [
+          "open_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ]
+      },
+      "when": [
+        {
+          "key": "half",
+          "is": "lower",
+          "set": {
+            "upper_block_bit": "false"
+          }
+        },
+        {
+          "key": "half",
+          "is": "upper",
+          "set": {
+            "upper_block_bit": "true"
+          }
+        }
+      ],
+      "drop": [
+        "half",
+        "powered",
+        "waterlogged"
+      ],
+      "evidence": "schema:wiki/Door(be) —— Bedrock 1.21.60 起门用 minecraft:cardinal_direction 取代 minecraft:direction（字符串值 east/north/south/west）；door_hinge_bit=right、open_bit、upper_block_bit=half，Bedrock 无 powered/waterlogged"
+    },
+    "minecraft:oak_door": {
+      "rename": {
+        "facing": [
+          "minecraft:cardinal_direction",
+          {
+            "east": "east",
+            "north": "north",
+            "south": "south",
+            "west": "west"
+          }
+        ],
+        "hinge": [
+          "door_hinge_bit",
+          {
+            "left": "false",
+            "right": "true"
+          }
+        ],
+        "open": [
+          "open_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ]
+      },
+      "when": [
+        {
+          "key": "half",
+          "is": "lower",
+          "set": {
+            "upper_block_bit": "false"
+          }
+        },
+        {
+          "key": "half",
+          "is": "upper",
+          "set": {
+            "upper_block_bit": "true"
+          }
+        }
+      ],
+      "drop": [
+        "half",
+        "powered",
+        "waterlogged"
+      ],
+      "evidence": "schema:wiki/Door(be) —— Bedrock 1.21.60 起门用 minecraft:cardinal_direction 取代 minecraft:direction（字符串值 east/north/south/west）；door_hinge_bit=right、open_bit、upper_block_bit=half，Bedrock 无 powered/waterlogged"
+    },
+    "minecraft:spruce_door": {
+      "rename": {
+        "facing": [
+          "minecraft:cardinal_direction",
+          {
+            "east": "east",
+            "north": "north",
+            "south": "south",
+            "west": "west"
+          }
+        ],
+        "hinge": [
+          "door_hinge_bit",
+          {
+            "left": "false",
+            "right": "true"
+          }
+        ],
+        "open": [
+          "open_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ]
+      },
+      "when": [
+        {
+          "key": "half",
+          "is": "lower",
+          "set": {
+            "upper_block_bit": "false"
+          }
+        },
+        {
+          "key": "half",
+          "is": "upper",
+          "set": {
+            "upper_block_bit": "true"
+          }
+        }
+      ],
+      "drop": [
+        "half",
+        "powered",
+        "waterlogged"
+      ],
+      "evidence": "schema:wiki/Door(be) —— Bedrock 1.21.60 起门用 minecraft:cardinal_direction 取代 minecraft:direction（字符串值 east/north/south/west）；door_hinge_bit=right、open_bit、upper_block_bit=half，Bedrock 无 powered/waterlogged"
+    },
+    "minecraft:waxed_copper_door": {
+      "rename": {
+        "facing": [
+          "minecraft:cardinal_direction",
+          {
+            "east": "east",
+            "north": "north",
+            "south": "south",
+            "west": "west"
+          }
+        ],
+        "hinge": [
+          "door_hinge_bit",
+          {
+            "left": "false",
+            "right": "true"
+          }
+        ],
+        "open": [
+          "open_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ]
+      },
+      "when": [
+        {
+          "key": "half",
+          "is": "lower",
+          "set": {
+            "upper_block_bit": "false"
+          }
+        },
+        {
+          "key": "half",
+          "is": "upper",
+          "set": {
+            "upper_block_bit": "true"
+          }
+        }
+      ],
+      "drop": [
+        "half",
+        "powered",
+        "waterlogged"
+      ],
+      "evidence": "schema:wiki/Door(be) —— Bedrock 1.21.60 起门用 minecraft:cardinal_direction 取代 minecraft:direction（字符串值 east/north/south/west）；door_hinge_bit=right、open_bit、upper_block_bit=half，Bedrock 无 powered/waterlogged"
+    },
+    "minecraft:waxed_oxidized_copper_door": {
+      "rename": {
+        "facing": [
+          "minecraft:cardinal_direction",
+          {
+            "east": "east",
+            "north": "north",
+            "south": "south",
+            "west": "west"
+          }
+        ],
+        "hinge": [
+          "door_hinge_bit",
+          {
+            "left": "false",
+            "right": "true"
+          }
+        ],
+        "open": [
+          "open_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ]
+      },
+      "when": [
+        {
+          "key": "half",
+          "is": "lower",
+          "set": {
+            "upper_block_bit": "false"
+          }
+        },
+        {
+          "key": "half",
+          "is": "upper",
+          "set": {
+            "upper_block_bit": "true"
+          }
+        }
+      ],
+      "drop": [
+        "half",
+        "powered",
+        "waterlogged"
+      ],
+      "evidence": "schema:wiki/Door(be) —— Bedrock 1.21.60 起门用 minecraft:cardinal_direction 取代 minecraft:direction（字符串值 east/north/south/west）；door_hinge_bit=right、open_bit、upper_block_bit=half，Bedrock 无 powered/waterlogged"
+    },
+    "minecraft:iron_trapdoor": {
+      "rename": {
+        "facing": [
+          "minecraft:cardinal_direction",
+          {
+            "east": "east",
+            "north": "north",
+            "south": "south",
+            "west": "west"
+          }
+        ],
+        "open": [
+          "open_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ]
+      },
+      "when": [
+        {
+          "key": "half",
+          "is": "bottom",
+          "set": {
+            "upside_down_bit": "false"
+          }
+        },
+        {
+          "key": "half",
+          "is": "top",
+          "set": {
+            "upside_down_bit": "true"
+          }
+        }
+      ],
+      "drop": [
+        "half",
+        "powered",
+        "waterlogged"
+      ],
+      "evidence": "schema:wiki/Trapdoor(be) —— 与门同一轮扁平化：minecraft:cardinal_direction + open_bit + upside_down_bit=half；Bedrock 无 powered/waterlogged"
+    },
+    "minecraft:jungle_trapdoor": {
+      "rename": {
+        "facing": [
+          "minecraft:cardinal_direction",
+          {
+            "east": "east",
+            "north": "north",
+            "south": "south",
+            "west": "west"
+          }
+        ],
+        "open": [
+          "open_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ]
+      },
+      "when": [
+        {
+          "key": "half",
+          "is": "bottom",
+          "set": {
+            "upside_down_bit": "false"
+          }
+        },
+        {
+          "key": "half",
+          "is": "top",
+          "set": {
+            "upside_down_bit": "true"
+          }
+        }
+      ],
+      "drop": [
+        "half",
+        "powered",
+        "waterlogged"
+      ],
+      "evidence": "schema:wiki/Trapdoor(be) —— 与门同一轮扁平化：minecraft:cardinal_direction + open_bit + upside_down_bit=half；Bedrock 无 powered/waterlogged"
+    },
+    "minecraft:oak_trapdoor": {
+      "rename": {
+        "facing": [
+          "minecraft:cardinal_direction",
+          {
+            "east": "east",
+            "north": "north",
+            "south": "south",
+            "west": "west"
+          }
+        ],
+        "open": [
+          "open_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ]
+      },
+      "when": [
+        {
+          "key": "half",
+          "is": "bottom",
+          "set": {
+            "upside_down_bit": "false"
+          }
+        },
+        {
+          "key": "half",
+          "is": "top",
+          "set": {
+            "upside_down_bit": "true"
+          }
+        }
+      ],
+      "drop": [
+        "half",
+        "powered",
+        "waterlogged"
+      ],
+      "evidence": "schema:wiki/Trapdoor(be) —— 与门同一轮扁平化：minecraft:cardinal_direction + open_bit + upside_down_bit=half；Bedrock 无 powered/waterlogged"
+    },
+    "minecraft:oxidized_copper_trapdoor": {
+      "rename": {
+        "facing": [
+          "minecraft:cardinal_direction",
+          {
+            "east": "east",
+            "north": "north",
+            "south": "south",
+            "west": "west"
+          }
+        ],
+        "open": [
+          "open_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ]
+      },
+      "when": [
+        {
+          "key": "half",
+          "is": "bottom",
+          "set": {
+            "upside_down_bit": "false"
+          }
+        },
+        {
+          "key": "half",
+          "is": "top",
+          "set": {
+            "upside_down_bit": "true"
+          }
+        }
+      ],
+      "drop": [
+        "half",
+        "powered",
+        "waterlogged"
+      ],
+      "evidence": "schema:wiki/Trapdoor(be) —— 与门同一轮扁平化：minecraft:cardinal_direction + open_bit + upside_down_bit=half；Bedrock 无 powered/waterlogged"
+    },
+    "minecraft:spruce_trapdoor": {
+      "rename": {
+        "facing": [
+          "minecraft:cardinal_direction",
+          {
+            "east": "east",
+            "north": "north",
+            "south": "south",
+            "west": "west"
+          }
+        ],
+        "open": [
+          "open_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ]
+      },
+      "when": [
+        {
+          "key": "half",
+          "is": "bottom",
+          "set": {
+            "upside_down_bit": "false"
+          }
+        },
+        {
+          "key": "half",
+          "is": "top",
+          "set": {
+            "upside_down_bit": "true"
+          }
+        }
+      ],
+      "drop": [
+        "half",
+        "powered",
+        "waterlogged"
+      ],
+      "evidence": "schema:wiki/Trapdoor(be) —— 与门同一轮扁平化：minecraft:cardinal_direction + open_bit + upside_down_bit=half；Bedrock 无 powered/waterlogged"
+    },
+    "minecraft:waxed_oxidized_copper_trapdoor": {
+      "rename": {
+        "facing": [
+          "minecraft:cardinal_direction",
+          {
+            "east": "east",
+            "north": "north",
+            "south": "south",
+            "west": "west"
+          }
+        ],
+        "open": [
+          "open_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ]
+      },
+      "when": [
+        {
+          "key": "half",
+          "is": "bottom",
+          "set": {
+            "upside_down_bit": "false"
+          }
+        },
+        {
+          "key": "half",
+          "is": "top",
+          "set": {
+            "upside_down_bit": "true"
+          }
+        }
+      ],
+      "drop": [
+        "half",
+        "powered",
+        "waterlogged"
+      ],
+      "evidence": "schema:wiki/Trapdoor(be) —— 与门同一轮扁平化：minecraft:cardinal_direction + open_bit + upside_down_bit=half；Bedrock 无 powered/waterlogged"
+    },
+    "minecraft:acacia_fence_gate": {
+      "rename": {
+        "facing": [
+          "minecraft:cardinal_direction",
+          {
+            "east": "east",
+            "north": "north",
+            "south": "south",
+            "west": "west"
+          }
+        ],
+        "in_wall": [
+          "in_wall_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ],
+        "open": [
+          "open_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ]
+      },
+      "drop": [
+        "powered",
+        "waterlogged"
+      ],
+      "evidence": "schema:wiki/Fence Gate(be) —— 同轮扁平化：minecraft:cardinal_direction + open_bit + in_wall_bit；Bedrock 无 powered/waterlogged"
+    },
+    "minecraft:dark_oak_fence_gate": {
+      "rename": {
+        "facing": [
+          "minecraft:cardinal_direction",
+          {
+            "east": "east",
+            "north": "north",
+            "south": "south",
+            "west": "west"
+          }
+        ],
+        "in_wall": [
+          "in_wall_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ],
+        "open": [
+          "open_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ]
+      },
+      "drop": [
+        "powered",
+        "waterlogged"
+      ],
+      "evidence": "schema:wiki/Fence Gate(be) —— 同轮扁平化：minecraft:cardinal_direction + open_bit + in_wall_bit；Bedrock 无 powered/waterlogged"
+    },
+    "minecraft:jungle_fence_gate": {
+      "rename": {
+        "facing": [
+          "minecraft:cardinal_direction",
+          {
+            "east": "east",
+            "north": "north",
+            "south": "south",
+            "west": "west"
+          }
+        ],
+        "in_wall": [
+          "in_wall_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ],
+        "open": [
+          "open_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ]
+      },
+      "drop": [
+        "powered",
+        "waterlogged"
+      ],
+      "evidence": "schema:wiki/Fence Gate(be) —— 同轮扁平化：minecraft:cardinal_direction + open_bit + in_wall_bit；Bedrock 无 powered/waterlogged"
+    },
+    "minecraft:oak_fence_gate": {
+      "rename": {
+        "facing": [
+          "minecraft:cardinal_direction",
+          {
+            "east": "east",
+            "north": "north",
+            "south": "south",
+            "west": "west"
+          }
+        ],
+        "in_wall": [
+          "in_wall_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ],
+        "open": [
+          "open_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ]
+      },
+      "drop": [
+        "powered",
+        "waterlogged"
+      ],
+      "evidence": "schema:wiki/Fence Gate(be) —— 同轮扁平化：minecraft:cardinal_direction + open_bit + in_wall_bit；Bedrock 无 powered/waterlogged"
+    },
+    "minecraft:spruce_fence_gate": {
+      "rename": {
+        "facing": [
+          "minecraft:cardinal_direction",
+          {
+            "east": "east",
+            "north": "north",
+            "south": "south",
+            "west": "west"
+          }
+        ],
+        "in_wall": [
+          "in_wall_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ],
+        "open": [
+          "open_bit",
+          {
+            "false": "false",
+            "true": "true"
+          }
+        ]
+      },
+      "drop": [
+        "powered",
+        "waterlogged"
+      ],
+      "evidence": "schema:wiki/Fence Gate(be) —— 同轮扁平化：minecraft:cardinal_direction + open_bit + in_wall_bit；Bedrock 无 powered/waterlogged"
+    }
+  },
+  "stateNote": "状态键策略（2026-11-23 修订）：Bedrock 1.26 的状态词表与 Java **不同名**，2026-11-22 的\"同名\"结论取证是循环的（vanilla .nbt 模板本身就是 Java 格式）。门/活板门/栅栏门：门用 minecraft:cardinal_direction(字符串)+upper_block_bit+door_hinge_bit+open_bit，活板门用 minecraft:cardinal_direction+upside_down_bit+open_bit，栅栏门用 minecraft:cardinal_direction+in_wall_bit+open_bit；Bedrock 无 powered/waterlogged。见 docs/internal/STRUCTURES.md 与 evidence/2026-11-23-struct-door-state-mapping.md。其余家族（楼梯/栅栏连接位/pillar_axis/snow_layer.height…）尚未映射，运行期由 server/StructureNativeApron.cpp 逐键探测兜底并把\"不被接受的键\"写进日志。",
+  "unmapped": {
+    "minecraft:test_block": "开发用测试方块（1.21.5+ 实验内容），BDS 1.26.60 三源均无对应",
+    "minecraft:test_instance_block": "开发用测试方块实例，BDS 1.26.60 三源均无对应"
+  },
+  "nameCoverage": {
+    "javaBlocks": 1170,
+    "mapped": 1167,
+    "unmapped": 2,
+    "dropped": 1,
+    "bySource": {
+      "doc": 1,
+      "exe": 1000,
+      "filter": 2,
+      "j2b": 4,
+      "known": 37,
+      "schema": 20,
+      "world": 103
+    }
+  }
+}

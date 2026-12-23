@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "target": "1.26.60",
+  "mappingTarget": "1.26.60",
+  "note": "1.26.60 映射直接使用静态链接的 StructGen BlockMap；mapping 字段为空。"
+}

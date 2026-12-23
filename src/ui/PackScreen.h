@@ -2,6 +2,7 @@
 // mods/Tessera/resourcepacks/, laid out like Java's resource pack screen.
 #pragma once
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -15,8 +16,9 @@ struct GlobalPack {
     bool        on   = false;   // in the global stack
     bool        java = false;   // has Java-format files (assets/minecraft) Tessera reads
 };
-// The game's language code ("zh_TW", "zh_CN", "en_US"...): the window speaks Traditional or
-// Simplified Chinese, or English for anything else.
+// Loads the saved screen language ("packScreenLanguage" in settings.json); missing = Simplified.
+void init(std::filesystem::path const& settingsFile);
+// Explicit language selection ("zh-Hans", "zh-Hant", "en", "ja", or a game code).
 void setLanguage(std::string const& code);
 // Main thread, before open(): the global packs, switched-on ones top first.
 void setGlobalPacks(std::vector<GlobalPack> packs);

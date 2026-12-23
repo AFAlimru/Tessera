@@ -1,8 +1,11 @@
 add_rules("mode.debug", "mode.release")
 
-add_repositories("levimc-repo https://github.com/LiteLDev/xmake-repo.git")
+-- Local/offline builds can pre-register levimc-repo globally and set TESSERA_USE_GLOBAL_REPO=1.
+if os.getenv("TESSERA_USE_GLOBAL_REPO") ~= "1" then
+    add_repositories("levimc-repo https://github.com/LiteLDev/xmake-repo.git")
+end
 
-add_requires("levilamina 26.60.0", {configs = {target_type = "client"}})
+add_requires("levilamina 26.60.9", {configs = {target_type = "client"}})
 add_requires("levibuildscript")
 add_requires("nlohmann_json v3.12.0", "stb 2025.03.14", "zlib v1.3.2")
 -- The pack screen (Tessera's own window over the game).
@@ -11,6 +14,9 @@ add_requires("imgui v1.91.9", {configs = {shared = false, win32 = true, dx11 = t
 if not has_config("vs_runtime") then
     set_runtimes("MD")
 end
+
+local sgDir = path.join(os.projectdir(), "third_party", "StructGen")
+includes(sgDir)
 
 -- LeviLamina 26.60 headers need the clang frontend (LLVM 22, clang-cl).
 set_toolchains("clang-cl")
@@ -37,6 +43,7 @@ target("Tessera")
     )
     add_defines("NOMINMAX", "UNICODE")
     add_packages("levilamina", "nlohmann_json", "stb", "zlib", "imgui")
+    add_deps("StructGen")
     add_syslinks("user32", "shell32", "imm32", "d3d11", "d3d12", "dxgi") -- keys, the pack screen's overlay
     set_kind("shared")
     set_languages("c++20")
@@ -47,6 +54,11 @@ target("Tessera")
         local dir = path.join(os.projectdir(), "bin", "Tessera")
         os.mkdir(dir)
         os.cp(path.join(os.projectdir(), "icon.png"), dir)
+        os.cp(path.join(os.projectdir(), "versions"), dir)
+        local blockmap = path.join(dir, "data", "blockmap")
+        os.mkdir(blockmap)
+        os.cp(path.join(sgDir, "data", "blockmap", "blockmap.json"), blockmap)
+        os.cp(path.join(sgDir, "data", "blockmap", "state_families.json"), blockmap)
     end)
 
 -- Offline check of the Java-pack baker (src/core/java) against tools/convert_java_pack.py.
@@ -57,9 +69,10 @@ target("bake_test")
     set_languages("c++20")
     add_cxflags("/utf-8", "/EHs")
     add_defines("NOMINMAX", "UNICODE")
-    add_files("tools/bake_test/main.cpp", "src/core/java/*.cpp", "src/core/item/*.cpp")
+    add_files("tools/bake_test/main.cpp", "src/core/java/*.cpp", "src/core/item/*.cpp", "src/core/versions/Profiles.cpp")
     add_includedirs("src")
     add_packages("nlohmann_json", "stb", "zlib")
+    add_deps("StructGen")
 
 -- Pack author tool (no game needed): check / preview / pack. See docs/tool.md.
 -- Build: xmake build tessera_tool
@@ -70,7 +83,9 @@ target("tessera_tool")
     set_languages("c++20")
     add_cxflags("/utf-8", "/EHs")
     add_defines("NOMINMAX", "UNICODE")
-    add_files("tools/tessera_tool/main.cpp", "src/core/java/*.cpp", "src/core/item/*.cpp", "src/core/ctm/*.cpp")
+    add_files("tools/tessera_tool/main.cpp", "src/core/java/*.cpp", "src/core/item/*.cpp", "src/core/ctm/*.cpp",
+        "src/core/versions/Profiles.cpp")
     add_includedirs("src")
     add_packages("nlohmann_json", "stb", "zlib")
+    add_deps("StructGen")
     add_syslinks("shell32")

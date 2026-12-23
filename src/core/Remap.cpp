@@ -111,7 +111,7 @@ static V3 unrotatePoint(V3 p, uint8_t rx, uint8_t ry) {
     for (int i = 0; i < rx; ++i) p = {p.x, 1 - p.z, p.y};
     return p;
 }
-static Side unrotateSide(Side s, uint8_t rx, uint8_t ry) {
+Side unrotateSide(Side s, uint8_t rx, uint8_t ry) {
     int v[3];
     switch (s) {
     case Side::Top: v[0] = 0, v[1] = 1, v[2] = 0; break;

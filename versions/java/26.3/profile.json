@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "version": "26.3",
+  "dataVersion": 5023,
+  "packFormats": [
+    97
+  ],
+  "minPackFormat": 97,
+  "maxPackFormat": 97,
+  "note": "Java 26.3 资源包（resource format 97.1）；data version 5023；未知版本的默认目标。"
+}

@@ -18,8 +18,11 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -62,14 +65,14 @@ constexpr Texts kTexts[] = {
         "材質包",
         "可用的材質包",
         "已啟用（上面的優先，可拖曳排序）",
-        "資料夾裡還沒有材質包。把給 Tessera 用的 .mcpack 放進去，再打開這個視窗。",
-        "不是基岩版材質包（沒有 manifest.json），沒有載入：",
+        "資料夾裡還沒有材質包。把 .mcpack / Java 的 .zip 或解開的資料夾放進去，再打開這個視窗。",
+        "不是可用的資源包（沒有 manifest.json / pack.mcmeta / assets/minecraft），沒有載入：",
         "沒有啟用的材質包",
         "全部都啟用了",
         "開啟材質包資料夾",
         "取消",
         "完成",
-        "只讀取材質包裡給 Tessera 的部分，排在「全域資源」之上。按「完成」套用並重新載入。",
+        "Java 材質包只從 Tessera 資料夾讀取。按「完成」套用並重新載入。",
         "（沒有說明）",
         "Tessera 資料夾",
         "全域資源",
@@ -77,11 +80,11 @@ constexpr Texts kTexts[] = {
         "已啟用的全域資源（上面的優先）",
         "沒有啟用的全域資源",
         "沒有其他材質包",
-        "與遊戲「設定 → 全域資源」是同一份清單。標著「Tessera 效果」的含有給 Tessera 讀的檔案，排在 Tessera 資料夾的材質包之下。按「完成」套用並重新載入。",
+        "與遊戲「設定 → 全域資源」是同一份清單。標著「Tessera 效果」的含有給 Tessera 用的 state_textures.json 規則；Java 材質包只從 Tessera 資料夾讀取。按「完成」套用並重新載入。",
         "Tessera 效果",
         "說明",
-        "Tessera 資料夾（mods/Tessera/resourcepacks）放給 Tessera 用的 .mcpack：Tessera 只讀其中給它的檔案，排在全域資源之上。沒有 manifest.json 的純 Java 材質包不會載入。\n\n"
-        "全域資源與遊戲「設定 → 全域資源」是同一份清單，標著「Tessera 效果」的含有給 Tessera 讀的檔案。\n\n"
+        "Tessera 資料夾（mods/Tessera/resourcepacks）可放 .mcpack、純 Java 的 .zip 或解開的資料夾：Tessera 只從這個資料夾讀 Java 檔案，不再從全域資源讀 Java 檔案。純 Java 包以 pack.mcmeta 判斷版本，不需要 manifest.json。\n\n"
+        "全域資源與遊戲「設定 → 全域資源」是同一份清單；標著「Tessera 效果」的含有 state_textures.json 規則。Java 材質包只從 Tessera 資料夾讀取，不再從全域資源讀 Java 檔案。\n\n"
         "點箭頭或拖曳來啟用、停用、排順序，上面的優先。按「完成」套用並重新載入，按「取消」或 Esc 不變更。\n\n"
         "Tab 鍵切換分頁。在世界裡按 F3+P 打開這個視窗，F3+R 重新載入材質包。",
         "載入畫面",
@@ -91,14 +94,14 @@ constexpr Texts kTexts[] = {
         "资源包",
         "可用的资源包",
         "已启用（上面的优先，可拖动排序）",
-        "文件夹里还没有资源包。把给 Tessera 用的 .mcpack 放进去，再打开这个窗口。",
-        "不是基岩版资源包（没有 manifest.json），没有加载：",
+        "文件夹里还没有资源包。把 .mcpack、Java 的 .zip 或解开的文件夹放进去，再打开这个窗口。",
+        "不是可用的资源包（没有 manifest.json / pack.mcmeta / assets/minecraft），没有加载：",
         "没有启用的资源包",
         "全部都启用了",
         "打开资源包文件夹",
         "取消",
         "完成",
-        "只读取资源包里给 Tessera 的部分，排在“全局资源”之上。按“完成”应用并重新加载。",
+        "Java 资源包只从 Tessera 文件夹读取。按“完成”应用并重新加载。",
         "（没有说明）",
         "Tessera 文件夹",
         "全局资源",
@@ -106,11 +109,11 @@ constexpr Texts kTexts[] = {
         "已启用的全局资源（上面的优先）",
         "没有启用的全局资源",
         "没有其他资源包",
-        "与游戏“设置 → 全局资源”是同一份列表。标着“Tessera 效果”的含有给 Tessera 读取的文件，排在 Tessera 文件夹的资源包之下。按“完成”应用并重新加载。",
+        "与游戏“设置 → 全局资源”是同一份列表。标着“Tessera 效果”的含有给 Tessera 用的 state_textures.json 规则；Java 资源包只从 Tessera 文件夹读取。按“完成”应用并重新加载。",
         "Tessera 效果",
         "说明",
-        "Tessera 文件夹（mods/Tessera/resourcepacks）放给 Tessera 用的 .mcpack：Tessera 只读取其中给它的文件，排在全局资源之上。没有 manifest.json 的纯 Java 资源包不会加载。\n\n"
-        "全局资源与游戏“设置 → 全局资源”是同一份列表，标着“Tessera 效果”的含有给 Tessera 读取的文件。\n\n"
+        "Tessera 文件夹（mods/Tessera/resourcepacks）可放 .mcpack、纯 Java 的 .zip 或解开的文件夹：Tessera 只读取其中给它的 Java 文件，排在全局资源之上。纯 Java 包按 pack.mcmeta 判断版本，不需要 manifest.json。\n\n"
+        "全局资源与游戏“设置 → 全局资源”是同一份列表；标着“Tessera 效果”的含有 state_textures.json 规则。Java 资源包只从 Tessera 文件夹读取，不再从全局资源读取 Java 文件。\n\n"
         "点箭头或拖动来启用、停用、排顺序，上面的优先。按“完成”应用并重新加载，按“取消”或 Esc 不更改。\n\n"
         "Tab 键切换页签。在世界里按 F3+P 打开这个窗口，F3+R 重新加载资源包。",
         "加载画面",
@@ -120,14 +123,14 @@ constexpr Texts kTexts[] = {
         "Resource Packs",
         "Available",
         "Selected (top wins, drag to reorder)",
-        "No packs in the folder yet. Put .mcpack files made for Tessera in it, then open this window again.",
-        "Not Bedrock packs (no manifest.json), not loaded: ",
+        "No packs in the folder yet. Put .mcpack files, Java .zip files or unpacked folders in it, then open this window again.",
+        "Not usable packs (no manifest.json / pack.mcmeta / assets/minecraft), not loaded: ",
         "No packs selected",
         "All packs are selected",
         "Open Pack Folder",
         "Cancel",
         "Done",
-        "Only the files for Tessera are read from these packs, above Global Resources. Done applies and reloads.",
+        "Java files are read only from the Tessera folder. Done applies and reloads.",
         "(no description)",
         "Tessera Folder",
         "Global Resources",
@@ -135,19 +138,48 @@ constexpr Texts kTexts[] = {
         "Active global packs (top wins)",
         "No global packs active",
         "No other packs",
-        "The same list as the game's Settings > Global Resources. Packs tagged \"Tessera\" have files for Tessera, read below the Tessera folder's packs. Done applies and reloads.",
+        "The same list as the game's Settings > Global Resources. Packs tagged \"Tessera\" have state_textures.json rules for Tessera; Java files are read only from the Tessera folder. Done applies and reloads.",
         "Tessera",
         "Help",
-        "The Tessera folder (mods/Tessera/resourcepacks) holds .mcpack files made for Tessera: Tessera reads only the files meant for it, above Global Resources. Plain Java packs (no manifest.json) are not loaded.\n\n"
-        "Global Resources is the same list as the game's Settings > Global Resources; packs tagged \"Tessera\" have files for Tessera.\n\n"
+        "The Tessera folder (mods/Tessera/resourcepacks) holds .mcpack files, plain Java .zip files or unpacked folders: Tessera reads Java files only from this folder, never from Global Resources. Plain Java packs use pack.mcmeta for their version and need no manifest.json.\n\n"
+        "Global Resources is the same list as the game's Settings > Global Resources; packs tagged \"Tessera\" have state_textures.json rules. Java files are read only from the Tessera folder, not from Global Resources.\n\n"
         "Click the arrows or drag to switch packs on and off and to reorder them; the top one wins. Done applies and reloads; Cancel or Esc keeps everything as it was.\n\n"
         "Tab switches tabs. In a world, F3+P opens this window and F3+R reloads the resource packs.",
         "Loading Screen",
         "Cover the game with a loading screen while resource packs reload (off: watch it reload)",
     },
+    {
+        "リソースパック",
+        "利用可能",
+        "有効（上優先、ドラッグで並べ替え）",
+        "フォルダーにパックがありません。.mcpack / Java の .zip / 展開したフォルダーを入れて、開き直してください。",
+        "使用できないパック（manifest.json / pack.mcmeta / assets/minecraft がない）は読み込まれません：",
+        "有効なパックはありません",
+        "すべて有効です",
+        "パックフォルダーを開く",
+        "キャンセル",
+        "完了",
+        "Java ファイルは Tessera フォルダーからのみ読み込みます。「完了」で適用・再読み込み。",
+        "（説明なし）",
+        "Tessera フォルダー",
+        "グローバルリソース",
+        "利用可能なグローバルパック",
+        "有効なグローバルパック（上優先）",
+        "有効なグローバルパックはありません",
+        "その他のパックはありません",
+        "ゲームの「設定 → グローバルリソース」と同じリスト。state_textures.json ルールを含むパックには「Tessera」と表示されます。Java ファイルは Tessera フォルダーからのみ読み込みます。完了で適用・再読み込み。",
+        "Tessera",
+        "ヘルプ",
+        "Tessera フォルダー（mods/Tessera/resourcepacks）には .mcpack / Java の .zip / 展開したフォルダーを入れます：Tessera はこのフォルダーから Java ファイルだけを読み込み、Global Resources からは読みません。純粋な Java パックには pack.mcmeta が必要で、manifest.json は不要です。\n\n"
+        "Global Resources はゲームの「設定 → グローバルリソース」と同じリストで、state_textures.json ルールを持つパックが「Tessera」と表示されます。\n\n"
+        "矢印またはドラッグで有効・無効・順序を変更できます（上優先）。完了で適用・再読み込み、キャンセル/Esc で変更を破棄。\n\n"
+        "Tab でタブ切替。ワールド内で F3+P を押すとこの画面が開き、F3+R で再読み込みされます。",
+        "ロード画面",
+        "リソースパック再読み込み時にロード画面で覆う（オフ：そのまま読み込みを見る）",
+    },
 };
-std::atomic<int> gLang{0};
-Texts const&     T() { return kTexts[std::clamp(gLang.load(), 0, 2)]; }
+std::atomic<int> gLang{1}; // default: Simplified Chinese
+Texts const&     T() { return kTexts[std::clamp(gLang.load(), 0, 3)]; }
 #define kTitle       (T().title)
 #define kAvailable   (T().available)
 #define kSelected    (T().selected)
@@ -168,6 +200,55 @@ Texts const&     T() { return kTexts[std::clamp(gLang.load(), 0, 2)]; }
 #define kGlobalRest  (T().globalRest)
 #define kGlobalNote  (T().globalNote)
 #define kJavaBadge   (T().badge)
+
+constexpr int kLangHant = 0;
+constexpr int kLangHans = 1;
+constexpr int kLangEn   = 2;
+constexpr int kLangJa   = 3;
+
+constexpr char const* kLanguageNames[] = {"中文简体", "中文繁體", "English", "日本語"};
+constexpr int         kLanguageOrder[] = {kLangHans, kLangHant, kLangEn, kLangJa};
+
+std::filesystem::path gSettingsFile;
+
+char const* languageCode(int lang) {
+    switch (lang) {
+    case kLangHant: return "zh-Hant";
+    case kLangHans: return "zh-Hans";
+    case kLangEn: return "en";
+    case kLangJa: return "ja";
+    default: return "zh-Hans";
+    }
+}
+
+int languageFromCode(std::string_view code) {
+    if (code.starts_with("zh_TW") || code.starts_with("zh_HK") || code.starts_with("zh_MO") || code.starts_with("zh-Hant"))
+        return kLangHant;
+    if (code.starts_with("ja")) return kLangJa;
+    if (code.starts_with("en")) return kLangEn;
+    return kLangHans;
+}
+
+void saveLanguage() {
+    if (gSettingsFile.empty()) return;
+    try {
+        nlohmann::ordered_json j = nlohmann::ordered_json::object();
+        if (std::ifstream in(gSettingsFile); in) {
+            auto parsed = nlohmann::ordered_json::parse(in, nullptr, false, true);
+            if (!parsed.is_discarded() && parsed.is_object()) j = std::move(parsed);
+        }
+        j["packScreenLanguage"] = languageCode(gLang.load());
+        std::ofstream(gSettingsFile) << j.dump(2) << '\n';
+    } catch (...) {}
+}
+
+void chooseLanguage(int lang) {
+    lang = std::clamp(lang, 0, 3);
+    if (gLang.load() == lang) return;
+    gLang            = lang;
+    fonts::setSimplified(lang == kLangHans || lang == kLangJa);
+    saveLanguage();
+}
 
 bool gShowHelp = false; // render thread
 
@@ -276,10 +357,21 @@ Pack loadPack(std::string const& name) {
                 if (auto d = h->find("description"); d != h->end() && d->is_string() && !d->get<std::string>().starts_with("pack."))
                     p.description = flatten(*d);
             }
-    if (p.title.empty()) p.title = name;
+    if (auto meta = game::folderpacks::readFrom(name, "pack.mcmeta"))
+        if (auto j = nlohmann::json::parse(*meta, nullptr, false, true); j.is_object())
+            if (auto pack = j.find("pack"); pack != j.end() && pack->is_object())
+                if (auto d = pack->find("description"); d != pack->end()) p.description = flatten(*d);
+    if (p.title.empty()) {
+        p.title = std::filesystem::path(name).stem().string();
+        if (p.title.empty()) p.title = name;
+    }
     if (auto png = game::folderpacks::readFrom(name, "pack_icon.png"))
         if (auto img = java::decodePng(*png); img && !img->empty() && img->width <= 1024 && img->height <= 1024)
             p.icon = std::move(*img);
+    if (p.icon.empty())
+        if (auto png = game::folderpacks::readFrom(name, "pack.png"))
+            if (auto img = java::decodePng(*png); img && !img->empty() && img->width <= 1024 && img->height <= 1024)
+                p.icon = std::move(*img);
     fonts::note(p.title);
     fonts::note(p.description);
     return p;
@@ -633,6 +725,13 @@ void drawFrame() {
     if (ore::button("##tab0", kTabFolder, gTab == 0 ? ore::Variant::Primary : ore::Variant::Dark, {0, s(40)})) gTab = 0;
     ImGui::SameLine(0, s(8));
     if (ore::button("##tab1", kTabGlobal, gTab == 1 ? ore::Variant::Primary : ore::Variant::Dark, {0, s(40)})) gTab = 1;
+    int langSel = 0;
+    for (int i = 0; i < 4; ++i)
+        if (kLanguageOrder[i] == gLang.load()) langSel = i;
+    ImGui::SetCursorScreenPos({max.x - s(94) - s(204), min.y + (headerH - ImGui::GetFrameHeight()) * 0.5f});
+    ImGui::PushItemWidth(s(188));
+    if (ImGui::Combo("##language", &langSel, kLanguageNames, 4)) chooseLanguage(kLanguageOrder[langSel]);
+    ImGui::PopItemWidth();
     ImGui::SetCursorScreenPos({max.x - s(48), min.y + (headerH - s(38)) * 0.5f});
     bool closed = ore::iconButton("##close", "X", ore::Variant::Dark, s(38));
     ImGui::SetCursorScreenPos({max.x - s(94), min.y + (headerH - s(38)) * 0.5f});
@@ -742,10 +841,11 @@ bool blocksGameInput() { return gOpen; }
 
 std::vector<std::string> allStrings() {
     std::vector<std::string> out{"X", "?"};
+    for (char const* name : kLanguageNames) out.emplace_back(name);
     for (auto const& t : kTexts)
         for (char const* s : {t.title, t.available, t.selected, t.emptyFolder, t.skipped, t.noneOn, t.allOn, t.openFolder, t.cancel,
                               t.done, t.note, t.noDesc, t.tabFolder, t.tabGlobal, t.globalOff, t.globalOn, t.globalNone,
-                              t.globalRest, t.globalNote, t.badge, t.helpTitle, t.help})
+                              t.globalRest, t.globalNote, t.badge, t.helpTitle, t.help, t.loading, t.loadingTip})
             out.emplace_back(s);
     return out;
 }
@@ -778,11 +878,22 @@ void testToggleGlobalAndApply(std::string const& nameContains) {
     gTestGlobalApply = true;
 }
 
+void init(std::filesystem::path const& settingsFile) {
+    gSettingsFile = settingsFile;
+    int lang      = kLangHans;
+    try {
+        if (std::ifstream in(gSettingsFile); in) {
+            auto const j = nlohmann::json::parse(in, nullptr, false, true);
+            if (j.is_object() && j.contains("packScreenLanguage") && j["packScreenLanguage"].is_string())
+                lang = languageFromCode(j["packScreenLanguage"].get<std::string>());
+        }
+    } catch (...) {}
+    gLang = lang;
+    fonts::setSimplified(lang == kLangHans || lang == kLangJa);
+}
+
 void setLanguage(std::string const& code) {
-    int lang = 2; // English
-    if (code.starts_with("zh_TW") || code.starts_with("zh_HK") || code.starts_with("zh_MO")) lang = 0;
-    else if (code.starts_with("zh")) lang = 1;
-    if (gLang.exchange(lang) != lang) fonts::setSimplified(lang == 1);
+    chooseLanguage(languageFromCode(code));
 }
 
 void setGlobalPacks(std::vector<GlobalPack> packs) {

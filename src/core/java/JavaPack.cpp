@@ -3,6 +3,7 @@
 // output matches the Python prototype.
 #include "core/java/JavaPack.h"
 #include "core/item/ItemDef.h"
+#include "core/versions/Profiles.h"
 
 #include <nlohmann/json.hpp>
 
@@ -1581,7 +1582,7 @@ private:
     }
 
     Image const& partImage(Layer const& l, int w, int h, std::array<double, 8> const& quad) {
-        std::string key(sizeof(void*) + sizeof(int) * 2 + sizeof(quad) + sizeof(int) * 4, ' ');
+        std::string key(sizeof(void*) + sizeof(int) * 2 + sizeof(quad) + sizeof(int) * 4, '\x00');
         char*       at = key.data();
         auto        put = [&](void const* p, size_t n) {
             std::memcpy(at, p, n);
@@ -2711,7 +2712,12 @@ BakeResult Baker::run() {
 } // namespace
 
 std::string builtinStamp(); // Builtin.cpp: the stand-ins are part of a bake too
-std::string bakerVersion() { return std::string("java-bake ") + __DATE__ + " " + __TIME__ + " / " + builtinStamp(); }
+std::string bakerVersion() {
+    auto const java    = versions::activeJava();
+    auto const bedrock = versions::activeBedrock();
+    return std::string("java-bake ") + __DATE__ + " " + __TIME__ + " / " + builtinStamp() + " / " +
+           (java ? java->name : "latest") + " -> " + (bedrock ? bedrock->name : "default");
+}
 
 struct ItemIcons::Impl {
     explicit Impl(BakeOptions const& options) : baker(options) {}

@@ -40,14 +40,14 @@ Contents: [What it can do](#what-it-can-do) · [How it works](#how-it-works) · 
 - A Java model that names a texture the pack only has as a Bedrock texture (`block/stone` → `textures/blocks/stone.png`) uses that picture. You don't have to copy your textures into the Java folders.
 
 ### For players and authors
-- **Tessera's pack folder** `mods/Tessera/resourcepacks/`: drop in `.mcpack` files (or unpacked Bedrock pack folders) made for Tessera. Tessera reads their Java-format files itself, above the packs of Global Resources; their other Bedrock content is not loaded from here. Plain Java packs (no `manifest.json`) are not taken: Tessera is for packs their authors made for Bedrock. New packs are on. **F3+P** in a world opens Tessera's pack screen (laid out like Java's: available packs on the left, switched-on packs on the right, top first, with each pack's `pack_icon.png`, name and description from `manifest.json`); **Done** saves the choice to `mods/Tessera/data/resourcepacks.json` and reloads. A second tab, **Global Resources**, lists the game's global resource packs the same way (packs with files for Tessera are tagged) and switches them in the world too. With [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) installed, Tessera's **Config** button there opens the same screen.
+- **Tessera's pack folder** `mods/Tessera/resourcepacks/`: this is the **only** place Tessera reads Java-format files from. Drop in `.mcpack` files, plain Java `.zip` files, or unpacked pack folders (Bedrock packs with `manifest.json`, or Java packs with `pack.mcmeta` / `assets/minecraft/`). Java files from Global Resources are not read. Plain Java packs need no `manifest.json`. New packs are on. **F3+P** in a world opens Tessera's pack screen (laid out like Java's: available packs on the left, switched-on packs on the right, top first, with each pack's `pack_icon.png` or Java `pack.png`, name and description from `manifest.json` / `pack.mcmeta`); **Done** saves the choice to `mods/Tessera/data/resourcepacks.json` and reloads. A second tab, **Global Resources**, manages the game's global Bedrock packs; packs with `state_textures.json` rules are tagged, but Java-format files there are ignored. With [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) installed, Tessera's **Config** button there opens the same screen.
 - **F3+R** reloads resource packs without leaving the world (experimental).
 - **Example pack:** `TesseraRedstoneInfo.mcpack` on the [releases page](https://github.com/AFAlimru/Tessera/releases/latest) shows redstone power, note pitch, levels and enchantment / potion levels as pixel digits, fluid flow arrows, plus seamless glass and a 3D crafting table and lantern. Everything in it is drawn by Tessera's own script (`tools/make_info_pack.py`).
 - **tessera-tool** checks, previews and packages packs without the game ([below](#tessera-tool)).
 
 ## How it works
 
-1. **Reading.** Tessera reads Java files from two places: the switched-on `.mcpack` packs of its own folder `mods/Tessera/resourcepacks/` (read by Tessera, top first), then the packs active in Global Resources, in their order (through the game's own resource loader). Java Edition does not have to be installed. Common vanilla models a pack builds on (cubes, buttons, redstone dust, repeaters, comparators, pressure plates, daylight detectors, hoppers, pistons, observers, scaffolding, cauldrons, composters, potions...) have stand-ins written for Tessera, drawn with the game's own Bedrock textures. When the player has a Java client (`%APPDATA%\.minecraft\versions`), its vanilla models and textures are used instead (read only, never copied); a pack that ships every model it uses needs neither.
+1. **Reading.** Tessera reads Java files **only** from the switched-on packs of its own folder `mods/Tessera/resourcepacks/` (top first). Java-format files in Global Resources are ignored. Java Edition does not have to be installed. Common vanilla models a pack builds on (cubes, buttons, redstone dust, repeaters, comparators, pressure plates, daylight detectors, hoppers, pistons, observers, scaffolding, cauldrons, composters, potions...) have stand-ins written for Tessera, drawn with the game's own Bedrock textures. When the player has a Java client (`%APPDATA%\.minecraft\versions`), its vanilla models and textures are used instead (read only, never copied); a pack that ships every model it uses needs neither.
 2. **Baking.** For every block a pack touches, every Java block state is matched to the Bedrock block and states it corresponds to (Chunker's Java-to-Bedrock table). Each state's models are "baked":
    - a plain cube becomes six face pictures;
    - anything else becomes a list of quads with their own pictures.
@@ -102,7 +102,7 @@ tessera-tool preview MyPack     → tessera-preview/preview.html
 The report lists what will not work and why. The preview draws every block state, the connected-texture walls and the item icons as Tessera will show them.
 
 ### 4. Try it in game
-Copy the pack folder into `resource_packs`, turn it on in Global Resources, and join a world. A pack whose Tessera part is all Java-format files can go into `mods/Tessera/resourcepacks/` as an `.mcpack` instead. After changing files, press **F3+R** in the world to reload.
+Copy the pack folder or `.zip` into `mods/Tessera/resourcepacks/` and join a world; Java files are read only there, never from Global Resources. After changing files, press **F3+R** in the world to reload.
 
 ### 5. Publish
 ```
@@ -129,7 +129,7 @@ Build it with `xmake build tessera_tool` → `build/windows/x64/release/tessera-
 
 ## API for mods
 
-Header-only, no link dependency: `include/Tessera/Api.h` finds `Tessera.dll` at runtime. Every call returns false (or 0) when Tessera is not installed. Full reference (Traditional Chinese): [docs/api.md](../api.md).
+Header-only, no link dependency: `include/Tessera/Api.h` finds `Tessera.dll` at runtime. Every call returns false (or 0) when Tessera is not installed. Full reference: [ABI reference](../reference/abi.en.md).
 
 **State values** (API 1). Give any block position a value that pack rules can test:
 ```cpp
@@ -160,7 +160,14 @@ int n = tessera.itemModel(&itemStack, quads.data(), int(quads.size()));
 // cut per texel, one RGBA colour each; cross(p1 - p0, p3 - p0) faces out.
 ```
 
-Keys must have a namespace; `tessera:` and `minecraft:` are reserved. All calls are thread-safe. C exports: `tessera_api_version` (3), `tessera_set_state_int/bool/string`, `tessera_clear_state`, `tessera_register_provider`, `tessera_unregister_provider`, `tessera_mark_dirty`, `tessera_item_model`.
+Keys must have a namespace; `tessera:` and `minecraft:` are reserved. All calls are thread-safe. C exports: `tessera_api_version` (6), `tessera_set_state_int/bool/string`, `tessera_clear_state`, `tessera_register_provider`, `tessera_unregister_provider`, `tessera_mark_dirty`, `tessera_item_model`.
+
+**Direct block visuals / version** (API 5/6). For mods that need the Java results themselves (for example a
+distant-terrain mod): `tessera_revision()`, `tessera_java_rules_json()`, `tessera_texture_png(name)`
+and `tessera_set_block_rules_suppressed(bool)` (thread-local, for a private
+`BlockTessellator` bake). API 5 adds direct `blockFaces(block, states, ...)` and
+`blockGeometry(block, states, ...)`; API 6 adds CTM face query and tile list for LOD renderers;
+see the [ABI reference](../reference/abi.en.md).
 
 ## Limits
 

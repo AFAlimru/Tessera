@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "target": "1.26.20",
+  "mapping": "mapping.tsv.z",
+  "mappingTarget": "1.26.20",
+  "note": "由 StructGen tools/blockmap/tessera_export.py 从 third_party/chunker 导出；不要手改 mapping.tsv.z。"
+}

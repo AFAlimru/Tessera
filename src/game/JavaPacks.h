@@ -29,6 +29,8 @@ void uninstall();
 // The rules made from Java assets at the last terrain atlas build, in the
 // state_textures.json format; empty when no active pack has Java assets.
 std::string rulesJson();
+// Baked PNG for a Java texture name ("tessera_java_..."), or empty when it is not in the atlas.
+std::string texturePng(std::string const& name);
 
 // For a quick update without rebuilding the atlas: the stack baked again now (rules and the
 // images by texture name), leaving what the game uses as it is. Null when nothing is baked.

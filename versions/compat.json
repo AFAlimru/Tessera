@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "default": {
+    "java": "26.3",
+    "bedrock": "1.26.60"
+  },
+  "fallback": "nearest-lower",
+  "java": [
+    "1.21.4",
+    "26.1.2",
+    "26.3"
+  ],
+  "bedrock": [
+    "1.26.20",
+    "1.26.60"
+  ],
+  "pairs": [
+    {
+      "java": "1.21.4",
+      "bedrock": "1.26.60"
+    },
+    {
+      "java": "26.1.2",
+      "bedrock": "1.26.60"
+    },
+    {
+      "java": "26.3",
+      "bedrock": "1.26.60"
+    }
+  ],
+  "note": "Java 轴与 Bedrock 轴分开维护；pairs 只声明已验证组合。未知版本按 nearest-lower 回退。"
+}

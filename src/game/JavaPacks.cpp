@@ -3,6 +3,7 @@
 
 #include "core/java/Font.h"
 #include "core/java/JavaPack.h"
+#include "core/versions/Profiles.h"
 #include "game/Ctm.h"
 #include "game/FolderPacks.h"
 #include "game/Engine.h"
@@ -98,8 +99,8 @@ uint64_t fnv(void const* data, size_t size, uint64_t h = 1469598103934665603ull)
 
 constexpr std::string_view kBlockstates = "assets/minecraft/blockstates/";
 
-// Tessera's own pack folder on top of the active pack stack, seen as one Java pack (the
-// highest pack holding a file wins).
+// Tessera's own pack folder, seen as one Java pack (the highest pack holding a file wins).
+// Java-format assets are never read from the game's resource pack stack.
 // Diagnostics: when data/dump_fallback.txt exists, stand-in textures are written to data/fallback/.
 std::filesystem::path gDumpDir;
 
@@ -111,8 +112,7 @@ public:
 
     std::optional<std::string> read(std::string const& path) const override {
         if (!mayHave(path)) return std::nullopt;
-        if (auto r = mFolder->read(path)) return r;
-        return gameRead(path);
+        return mFolder->read(path);
     }
 
     // False for a model, texture or blockstate file that no pack lists: asking the game's
@@ -169,42 +169,12 @@ public:
         return out;
     }
 
-    // The game's pack stack only.
-    std::optional<std::string> gameRead(std::string const& path) const {
-        std::string out;
-        try {
-            if (static_cast<ResourceLoader const&>(mPacks).load(userPath(path), out)) return out;
-        } catch (...) {}
-        return std::nullopt;
-    }
-
-    // Every pack's copy of a blockstate file, highest pack first. Only files that list()
-    // saw in more than one pack are looked up pack by pack.
+    // Every pack's copy of a blockstate file, highest pack first.
     std::vector<std::string> readAll(std::string const& path) const override {
-        std::vector<std::string> out = mFolder->readAll(path);
-        auto const               top = gameRead(path);
-        if (!top) return out;
-        if (std::find(out.begin(), out.end(), *top) == out.end()) out.push_back(*top);
-        if (!path.starts_with(kBlockstates)) return out;
-        (void)list(std::string(kBlockstates));
-        {
-            std::lock_guard lock(mListMutex);
-            if (auto it = mCopies.find(path); it == mCopies.end() || it->second < 2) return out;
-        }
-        try {
-            mPacks.iteratePacks([&](PackInstance const& instance) {
-                std::string text;
-                if (instance.mPack->getResource(Core::PathView{path}, text, instance.mSubpackIndex)
-                    && std::find(out.begin(), out.end(), text) == out.end())
-                    out.push_back(std::move(text));
-            });
-        } catch (...) {
-            if (gLog) gLog->warn("Java packs: reading every copy of {} failed", path);
-        }
-        return out;
+        return mFolder->readAll(path);
     }
 
-    // Files under assets/minecraft/<blockstates|models|textures>/ of every pack in the stack
+    // Files under assets/minecraft/<blockstates|models|textures>/ of Tessera's pack folder
     // (blockstates directly in that folder; models and textures in any subfolder).
     std::vector<std::string> list(std::string const& prefix) const override {
         if (!prefix.starts_with("assets/minecraft/") || !prefix.ends_with("/")) return {};
@@ -213,33 +183,7 @@ public:
             if (auto it = mListed.find(prefix); it != mListed.end()) return it->second;
         }
         bool const            flat = prefix == kBlockstates;
-        std::set<std::string>      names;
-        std::map<std::string, int> copies; // blockstate file -> packs holding it
-        int                        packs = 0;
-        try {
-            mPacks.iteratePacks([&](PackInstance const& instance) {
-                ++packs;
-                ResourcePack const& pack = *instance.mPack;
-                pack.forEachIn(
-                    Core::Path{prefix.substr(0, prefix.size() - 1)},
-                    [&](Core::Path const& file) {
-                        std::string path = file.value;
-                        std::replace(path.begin(), path.end(), '\\', '/');
-                        auto const at = path.rfind(prefix);
-                        if (at == std::string::npos) return;
-                        std::string const name = path.substr(at + prefix.size());
-                        if (flat && name.find('/') != std::string::npos) return;
-                        if (name.ends_with(".json") || name.ends_with(".png")) {
-                            names.insert(name);
-                            if (flat) ++copies[prefix + name];
-                        }
-                    },
-                    instance.mSubpackIndex, !flat
-                );
-            });
-        } catch (...) {
-            if (gLog) gLog->warn("Java packs: listing pack files failed");
-        }
+        std::set<std::string> names;
         for (auto const& path : mFolder->list(prefix)) {
             std::string const name = path.substr(prefix.size());
             if (flat && name.find('/') != std::string::npos) continue;
@@ -248,11 +192,10 @@ public:
         std::vector<std::string> out;
         for (auto const& n : names) out.push_back(prefix + n);
         if (gLog && flat && !out.empty())
-            gLog->info("Java packs: {} blockstate file(s) in {} pack(s) and {} pack(s) of Tessera's pack folder", out.size(), packs,
+            gLog->info("Java packs: {} blockstate file(s) from {} pack(s) of Tessera's pack folder", out.size(),
                        mFolder->names().size());
         std::lock_guard lock(mListMutex);
         mListed[prefix] = out;
-        if (flat) mCopies = std::move(copies);
         return out;
     }
 
@@ -354,7 +297,6 @@ private:
     mutable std::mutex                                        mListMutex;
     mutable std::map<std::string, std::vector<std::string>> mListed;
     mutable std::map<std::string, std::unordered_set<std::string>> mKnown; // see mayHave
-    mutable std::map<std::string, int>                      mCopies;
     mutable std::optional<std::set<std::string>>            mUserTextures; // textures/blocks|items/<name> in user packs
 };
 
@@ -872,6 +814,7 @@ void saveStore() {
 // Bakes the stack's Java assets: units whose inputs are as an earlier bake saw them are taken
 // from the store, the rest baked now. Empty rules: nothing to bake. Call with gStoreMutex held.
 Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(float)> const& progress = {}) {
+    versions::setActiveJava(versions::selectJava(assets.read("pack.mcmeta")));
     auto const start = std::chrono::steady_clock::now();
     auto       ms    = [&] {
         return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
@@ -1732,6 +1675,13 @@ bool flowSidesMiddle(bool lava) { return gFlowSidesMiddle[lava].load(std::memory
 std::string rulesJson() {
     std::lock_guard lock(gMutex);
     return gRules;
+}
+
+std::string texturePng(std::string const& name) {
+    std::lock_guard lock(gMutex);
+    auto it = gPng.find(std::string(kSpriteDir) + name);
+    if (it == gPng.end()) it = gPng.find(name);
+    return it == gPng.end() ? std::string{} : it->second;
 }
 
 void prebake(ResourcePackManager& packs, std::function<void(float)> const& progress) {

@@ -1,0 +1,2020 @@
+{
+ "version": 1,
+ "note": "Bedrock 1.26.60 的**规范状态模型**（每个状态的键名/值域）与 Java→Bedrock 的键/值映射。来源只有三处：① BDS 自己写进世界库的 subchunk 调色板（tools/world_palette.py，地面真值）；② bedrock_server_mod.exe 的 NUL 字符串表（名字与枚举 token 存在性）；③ 官方结构模板（只用于名字存在性，模板本身是 Java 状态词表，不能当 Bedrock 状态用）。没有 '我觉得'：每条都带 evidence。",
+ "sources": {
+  "world": "worlds/RupinaTec/db → tools/world_palette.py（BDS 1.26.60 写库结果，166 个方块）",
+  "exe": "bedrock_server_mod.exe 的 NUL 结尾字符串表",
+  "template": ".testserver/behavior_packs/vanilla*/structures/**.nbt（Java 格式，只作名字证据）"
+ },
+ "observedGate": {
+  "why": "2026-11-23 客户端进服报错（关键词 Ladder）：schema.domain 是从 Java 词表外推的『可能值域』，被当成了『实测值域』。ladder 的 facing_direction domain 是 0..5，world 实测只有 0。给错值的代价是客户端进服崩，不给值的代价只是客户端用默认状态 —— 所以只有实测见过的值才允许写出去。",
+  "authority": "bedrock_states.json 的 blocks[name].states[key].observed（逐方块，唯一生效依据）",
+  "familyObserved": "本文件每条族规则的 observed 是该族在实测表里的逐键实测值并集，只作文档与校验锚点（tools/gen_family_observed.py 生成，不许手填）。运行期与转换器用的是逐方块 observed，比族并集更严：同族里 oak_stairs 一个键都没实测，acacia_stairs 却有 3 个。",
+  "rule": "值 ∈ observed → 输出；值 ∈ domain 但不在 observed → 丢键；键不在实测表 → 丢键；方块 states 为空 → 只写方块名；方块不在实测表 → 只写方块名。",
+  "switch": "环境变量 RUPINA_STRUCT_STATES=off → 完全不写任何状态，只写方块名（真机二分用）。",
+  "consumers": "tools/blockmap_rules.py（转换器，blockmap_rules.Rules.gate_states）+ mods/StructGen ObservedStates（运行时）+ tools/state_validate.py（离线复核）"
+ },
+ "valueAliases": {
+  "bool": [
+   "0",
+   "1",
+   "false",
+   "true"
+  ]
+ },
+ "families": {
+  "stairs": {
+   "match": [
+    "*_stairs"
+   ],
+   "schema": {
+    "weirdo_direction": {
+     "type": "int",
+     "domain": [
+      "0",
+      "1",
+      "2",
+      "3"
+     ]
+    },
+    "upside_down_bit": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    },
+    "minecraft:corner": {
+     "type": "string",
+     "domain": [
+      "none",
+      "inner_left",
+      "inner_right",
+      "outer_left",
+      "outer_right"
+     ]
+    }
+   },
+   "observed": {
+    "minecraft:corner": [
+     "none"
+    ],
+    "upside_down_bit": [
+     "0"
+    ],
+    "weirdo_direction": [
+     "0"
+    ]
+   },
+   "java": {
+    "facing": {
+     "to": "weirdo_direction",
+     "type": "int",
+     "map": {
+      "east": 0,
+      "west": 1,
+      "south": 2,
+      "north": 3
+     }
+    },
+    "half": {
+     "to": "upside_down_bit",
+     "type": "bool",
+     "map": {
+      "bottom": 0,
+      "top": 1
+     }
+    },
+    "shape": {
+     "to": "minecraft:corner",
+     "map": {
+      "straight": "none",
+      "inner_left": "inner_left",
+      "inner_right": "inner_right",
+      "outer_left": "outer_left",
+      "outer_right": "outer_right"
+     }
+    },
+    "waterlogged": {
+     "drop": true
+    }
+   },
+   "evidence": "world: oak/spruce/deepslate_*/stone_brick/polished_deepslate/waxed_oxidized_cut_copper 共 9 族实测三键；exe: minecraft:corner + inner_left/inner_right/outer_left/outer_right/straight 各 1 次；Bedrock 楼梯无 waterlogged（1.26.50 blocks.brarchive 用 liquid_detection 组件）"
+  },
+  "slab": {
+   "match": [
+    "*_slab"
+   ],
+   "schema": {
+    "minecraft:vertical_half": {
+     "type": "string",
+     "domain": [
+      "bottom",
+      "top"
+     ]
+    }
+   },
+   "observed": {
+    "minecraft:vertical_half": [
+     "bottom"
+    ]
+   },
+   "java": {
+    "type": {
+     "to": "minecraft:vertical_half",
+     "map": {
+      "bottom": "bottom",
+      "top": "top"
+     }
+    },
+    "half": {
+     "to": "minecraft:vertical_half",
+     "map": {
+      "bottom": "bottom",
+      "top": "top"
+     }
+    },
+    "waterlogged": {
+     "drop": true
+    },
+    "variant": {
+     "drop": true
+    }
+   },
+   "doubleName": {
+    "from": "type",
+    "is": "double",
+    "clearStates": true
+   },
+   "evidence": "world: oak/spruce/dark_oak/stone_brick/deepslate_*/polished_tuff/waxed_*_cut_copper_slab 全部只有 minecraft:vertical_half=bottom；exe: 85 个 *_double_slab（stone 例外为 double_stone_slab）；1.26.50 blocks.brarchive 的 slab_block.double_slab_block 指向独立双半砖方块"
+  },
+  "wall": {
+   "match": [
+    "*_wall"
+   ],
+   "schema": {
+    "wall_connection_type_east": {
+     "type": "string",
+     "domain": [
+      "none",
+      "short",
+      "tall"
+     ]
+    },
+    "wall_connection_type_north": {
+     "type": "string",
+     "domain": [
+      "none",
+      "short",
+      "tall"
+     ]
+    },
+    "wall_connection_type_south": {
+     "type": "string",
+     "domain": [
+      "none",
+      "short",
+      "tall"
+     ]
+    },
+    "wall_connection_type_west": {
+     "type": "string",
+     "domain": [
+      "none",
+      "short",
+      "tall"
+     ]
+    },
+    "wall_post_bit": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    }
+   },
+   "observed": {
+    "wall_connection_type_east": [
+     "none"
+    ],
+    "wall_connection_type_north": [
+     "none"
+    ],
+    "wall_connection_type_south": [
+     "none"
+    ],
+    "wall_connection_type_west": [
+     "none"
+    ],
+    "wall_post_bit": [
+     "0"
+    ]
+   },
+   "java": {
+    "east": {
+     "to": "wall_connection_type_east",
+     "map": {
+      "none": "none",
+      "low": "short",
+      "tall": "tall"
+     }
+    },
+    "north": {
+     "to": "wall_connection_type_north",
+     "map": {
+      "none": "none",
+      "low": "short",
+      "tall": "tall"
+     }
+    },
+    "south": {
+     "to": "wall_connection_type_south",
+     "map": {
+      "none": "none",
+      "low": "short",
+      "tall": "tall"
+     }
+    },
+    "west": {
+     "to": "wall_connection_type_west",
+     "map": {
+      "none": "none",
+      "low": "short",
+      "tall": "tall"
+     }
+    },
+    "up": {
+     "to": "wall_post_bit",
+     "type": "bool",
+     "map": {
+      "true": 1,
+      "false": 0
+     }
+    },
+    "waterlogged": {
+     "drop": true
+    }
+   },
+   "evidence": "world: cobblestone/mossy_cobblestone/deepslate_brick/deepslate_tile/polished_deepslate_wall 实测 5 键；exe: wall_connection_type_east/wall_post_bit + short/tall token"
+  },
+  "fence": {
+   "match": [
+    "*_fence",
+    "*_fence_gate_post"
+   ],
+   "schema": {
+    "minecraft:connection_east": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    },
+    "minecraft:connection_north": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    },
+    "minecraft:connection_south": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    },
+    "minecraft:connection_west": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    }
+   },
+   "observed": {
+    "minecraft:connection_east": [
+     "0"
+    ],
+    "minecraft:connection_north": [
+     "0"
+    ],
+    "minecraft:connection_south": [
+     "0"
+    ],
+    "minecraft:connection_west": [
+     "0"
+    ]
+   },
+   "java": {
+    "east": {
+     "to": "minecraft:connection_east",
+     "type": "bool",
+     "map": {
+      "true": 1,
+      "false": 0
+     }
+    },
+    "north": {
+     "to": "minecraft:connection_north",
+     "type": "bool",
+     "map": {
+      "true": 1,
+      "false": 0
+     }
+    },
+    "south": {
+     "to": "minecraft:connection_south",
+     "type": "bool",
+     "map": {
+      "true": 1,
+      "false": 0
+     }
+    },
+    "west": {
+     "to": "minecraft:connection_west",
+     "type": "bool",
+     "map": {
+      "true": 1,
+      "false": 0
+     }
+    },
+    "waterlogged": {
+     "drop": true
+    }
+   },
+   "evidence": "world: oak/spruce/dark_oak_fence 实测 4 键；exe: minecraft:connection_east"
+  },
+  "pane": {
+   "match": [
+    "*_pane",
+    "*_pane_*"
+   ],
+   "schema": {
+    "minecraft:connection_east": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    },
+    "minecraft:connection_north": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    },
+    "minecraft:connection_south": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    },
+    "minecraft:connection_west": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    }
+   },
+   "observed": {
+    "minecraft:connection_east": [
+     "0"
+    ],
+    "minecraft:connection_north": [
+     "0"
+    ],
+    "minecraft:connection_south": [
+     "0"
+    ],
+    "minecraft:connection_west": [
+     "0"
+    ]
+   },
+   "java": {
+    "east": {
+     "to": "minecraft:connection_east",
+     "type": "bool",
+     "map": {
+      "true": 1,
+      "false": 0
+     }
+    },
+    "north": {
+     "to": "minecraft:connection_north",
+     "type": "bool",
+     "map": {
+      "true": 1,
+      "false": 0
+     }
+    },
+    "south": {
+     "to": "minecraft:connection_south",
+     "type": "bool",
+     "map": {
+      "true": 1,
+      "false": 0
+     }
+    },
+    "west": {
+     "to": "minecraft:connection_west",
+     "type": "bool",
+     "map": {
+      "true": 1,
+      "false": 0
+     }
+    },
+    "waterlogged": {
+     "drop": true
+    }
+   },
+   "evidence": "world: glass_pane 实测 4 键；exe: minecraft:connection_east（与 fence 同族）"
+  },
+  "bars": {
+   "match": [
+    "iron_bars",
+    "*_bars"
+   ],
+   "schema": {
+    "minecraft:connection_east": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    },
+    "minecraft:connection_north": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    },
+    "minecraft:connection_south": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    },
+    "minecraft:connection_west": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    }
+   },
+   "observed": {
+    "minecraft:connection_east": [
+     "0"
+    ],
+    "minecraft:connection_north": [
+     "0"
+    ],
+    "minecraft:connection_south": [
+     "0"
+    ],
+    "minecraft:connection_west": [
+     "0"
+    ]
+   },
+   "java": {
+    "east": {
+     "to": "minecraft:connection_east",
+     "type": "bool",
+     "map": {
+      "true": 1,
+      "false": 0
+     }
+    },
+    "north": {
+     "to": "minecraft:connection_north",
+     "type": "bool",
+     "map": {
+      "true": 1,
+      "false": 0
+     }
+    },
+    "south": {
+     "to": "minecraft:connection_south",
+     "type": "bool",
+     "map": {
+      "true": 1,
+      "false": 0
+     }
+    },
+    "west": {
+     "to": "minecraft:connection_west",
+     "type": "bool",
+     "map": {
+      "true": 1,
+      "false": 0
+     }
+    },
+    "waterlogged": {
+     "drop": true
+    }
+   },
+   "evidence": "world: iron_bars 实测 4 键"
+  },
+  "door": {
+   "match": [
+    "*_door"
+   ],
+   "schema": {
+    "minecraft:cardinal_direction": {
+     "type": "string",
+     "domain": [
+      "north",
+      "south",
+      "east",
+      "west"
+     ]
+    },
+    "upper_block_bit": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    },
+    "door_hinge_bit": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    },
+    "open_bit": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    }
+   },
+   "observed": {
+    "door_hinge_bit": [
+     "0"
+    ],
+    "minecraft:cardinal_direction": [
+     "south"
+    ],
+    "open_bit": [
+     "0"
+    ],
+    "upper_block_bit": [
+     "0"
+    ]
+   },
+   "java": {
+    "facing": {
+     "to": "minecraft:cardinal_direction",
+     "map": {
+      "north": "north",
+      "south": "south",
+      "east": "east",
+      "west": "west"
+     }
+    },
+    "half": {
+     "to": "upper_block_bit",
+     "type": "bool",
+     "map": {
+      "lower": 0,
+      "upper": 1
+     }
+    },
+    "hinge": {
+     "to": "door_hinge_bit",
+     "type": "bool",
+     "map": {
+      "left": 0,
+      "right": 1
+     }
+    },
+    "open": {
+     "to": "open_bit",
+     "type": "bool",
+     "map": {
+      "false": 0,
+      "true": 1
+     }
+    },
+    "powered": {
+     "drop": true
+    },
+    "waterlogged": {
+     "drop": true
+    }
+   },
+   "evidence": "world: waxed_copper_door 实测 4 键；exe: door_hinge_bit/upper_block_bit/open_bit/minecraft:cardinal_direction；1.21.60 起门用字符串 cardinal_direction"
+  },
+  "trapdoor": {
+   "match": [
+    "*_trapdoor",
+    "trapdoor"
+   ],
+   "schema": {
+    "minecraft:cardinal_direction": {
+     "type": "string",
+     "domain": [
+      "north",
+      "south",
+      "east",
+      "west"
+     ]
+    },
+    "upside_down_bit": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    },
+    "open_bit": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    }
+   },
+   "observed": {
+    "direction": [
+     "0"
+    ],
+    "open_bit": [
+     "0"
+    ],
+    "upside_down_bit": [
+     "0"
+    ]
+   },
+   "java": {
+    "facing": {
+     "to": "minecraft:cardinal_direction",
+     "map": {
+      "north": "north",
+      "south": "south",
+      "east": "east",
+      "west": "west"
+     }
+    },
+    "half": {
+     "to": "upside_down_bit",
+     "type": "bool",
+     "map": {
+      "bottom": 0,
+      "top": 1
+     }
+    },
+    "open": {
+     "to": "open_bit",
+     "type": "bool",
+     "map": {
+      "false": 0,
+      "true": 1
+     }
+    },
+    "powered": {
+     "drop": true
+    },
+    "waterlogged": {
+     "drop": true
+    }
+   },
+   "evidence": "current .bin 已按此映射；exe: upside_down_bit/open_bit/minecraft:cardinal_direction；Bedrock 活板门无 powered/waterlogged（world 无 waterlogged 状态）"
+  },
+  "fence_gate": {
+   "match": [
+    "*_fence_gate",
+    "fence_gate"
+   ],
+   "schema": {
+    "minecraft:cardinal_direction": {
+     "type": "string",
+     "domain": [
+      "north",
+      "south",
+      "east",
+      "west"
+     ]
+    },
+    "in_wall_bit": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    },
+    "open_bit": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    }
+   },
+   "observed": {},
+   "java": {
+    "facing": {
+     "to": "minecraft:cardinal_direction",
+     "map": {
+      "north": "north",
+      "south": "south",
+      "east": "east",
+      "west": "west"
+     }
+    },
+    "in_wall": {
+     "to": "in_wall_bit",
+     "type": "bool",
+     "map": {
+      "false": 0,
+      "true": 1
+     }
+    },
+    "open": {
+     "to": "open_bit",
+     "type": "bool",
+     "map": {
+      "false": 0,
+      "true": 1
+     }
+    },
+    "powered": {
+     "drop": true
+    }
+   },
+   "evidence": "exe: in_wall_bit/open_bit/minecraft:cardinal_direction；world 未见栅栏门（村门未生成），结构沿用同一轮扁平化"
+  },
+  "log": {
+   "match": [
+    "*_log",
+    "*_wood",
+    "*_stem",
+    "*_hyphae",
+    "stripped_*",
+    "*_pillar",
+    "deepslate",
+    "basalt",
+    "polished_basalt",
+    "bone_block",
+    "muddy_mangrove_roots",
+    "hay_block"
+   ],
+   "schema": {
+    "pillar_axis": {
+     "type": "string",
+     "domain": [
+      "x",
+      "y",
+      "z"
+     ]
+    }
+   },
+   "observed": {
+    "facing_direction": [
+     "0"
+    ],
+    "growth": [
+     "0",
+     "1"
+    ],
+    "pillar_axis": [
+     "y"
+    ]
+   },
+   "java": {
+    "axis": {
+     "to": "pillar_axis",
+     "map": {
+      "x": "x",
+      "y": "y",
+      "z": "z"
+     }
+    }
+   },
+   "evidence": "world: oak/spruce/birch/jungle/acacia/dark_oak/cherry/poplar/deepslate/hay_block 共 10 类实测 pillar_axis；exe: pillar_axis"
+  },
+  "leaves": {
+   "match": [
+    "*_leaves"
+   ],
+   "schema": {
+    "persistent_bit": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    },
+    "update_bit": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    }
+   },
+   "observed": {
+    "persistent_bit": [
+     "0"
+    ],
+    "update_bit": [
+     "0"
+    ]
+   },
+   "java": {
+    "persistent": {
+     "to": "persistent_bit",
+     "type": "bool",
+     "map": {
+      "false": 0,
+      "true": 1
+     }
+    },
+    "distance": {
+     "drop": true
+    },
+    "waterlogged": {
+     "drop": true
+    }
+   },
+   "evidence": "world: oak/spruce/birch/acacia/cherry/dark_oak/poplar_leaves 实测 persistent_bit/update_bit；Bedrock 树叶无 distance/waterlogged"
+  },
+  "chest": {
+   "match": [
+    "chest",
+    "trapped_chest",
+    "*_chest"
+   ],
+   "schema": {
+    "minecraft:cardinal_direction": {
+     "type": "string",
+     "domain": [
+      "north",
+      "south",
+      "east",
+      "west"
+     ]
+    }
+   },
+   "observed": {
+    "minecraft:cardinal_direction": [
+     "north"
+    ]
+   },
+   "java": {
+    "facing": {
+     "to": "minecraft:cardinal_direction",
+     "map": {
+      "north": "north",
+      "south": "south",
+      "east": "east",
+      "west": "west"
+     }
+    },
+    "type": {
+     "drop": true
+    },
+    "waterlogged": {
+     "drop": true
+    }
+   },
+   "evidence": "world: chest 实测 minecraft:cardinal_direction（无 type）；Bedrock 双箱由相邻推断"
+  },
+  "barrel": {
+   "match": [
+    "barrel"
+   ],
+   "schema": {
+    "facing_direction": {
+     "type": "int",
+     "domain": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+     ]
+    },
+    "open_bit": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    }
+   },
+   "observed": {
+    "facing_direction": [
+     "0"
+    ],
+    "open_bit": [
+     "0"
+    ]
+   },
+   "java": {
+    "facing": {
+     "to": "facing_direction",
+     "type": "int",
+     "map": {
+      "down": 0,
+      "up": 1,
+      "north": 2,
+      "south": 3,
+      "west": 4,
+      "east": 5
+     }
+    },
+    "open": {
+     "to": "open_bit",
+     "type": "bool",
+     "map": {
+      "false": 0,
+      "true": 1
+     }
+    }
+   },
+   "evidence": "world: barrel 实测 facing_direction/open_bit；facing_direction 语义见 Bedrock 六向枚举（0=down…5=east），exe 有 facing_direction"
+  },
+  "bed": {
+   "match": [
+    "*_bed",
+    "bed"
+   ],
+   "schema": {
+    "direction": {
+     "type": "int",
+     "domain": [
+      "0",
+      "1",
+      "2",
+      "3"
+     ]
+    },
+    "head_piece_bit": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    },
+    "occupied_bit": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    }
+   },
+   "observed": {
+    "direction": [
+     "0",
+     "1",
+     "2",
+     "3"
+    ],
+    "head_piece_bit": [
+     "0",
+     "1"
+    ],
+    "occupied_bit": [
+     "0",
+     "1"
+    ]
+   },
+   "java": {
+    "facing": {
+     "to": "direction",
+     "type": "int",
+     "map": {
+      "south": 0,
+      "west": 1,
+      "north": 2,
+      "east": 3
+     }
+    },
+    "part": {
+     "to": "head_piece_bit",
+     "type": "bool",
+     "map": {
+      "foot": 0,
+      "head": 1
+     }
+    },
+    "occupied": {
+     "to": "occupied_bit",
+     "type": "bool",
+     "map": {
+      "false": 0,
+      "true": 1
+     }
+    }
+   },
+   "evidence": "BDS 1.26.60.6 延后回读覆盖四向、床头床尾及占用位；这不验证客户端模型。"
+  },
+  "torch": {
+   "match": [
+    "torch"
+   ],
+   "schema": {},
+   "observed": {
+    "torch_facing_direction": [
+     "unknown"
+    ]
+   },
+   "java": {},
+   "evidence": "world: torch 实测 torch_facing_direction=unknown（直立火把）"
+  },
+  "wall_torch": {
+   "match": [
+    "wall_torch"
+   ],
+   "schema": {
+    "torch_facing_direction": {
+     "type": "string",
+     "domain": [
+      "unknown",
+      "west",
+      "east",
+      "north",
+      "south"
+     ]
+    }
+   },
+   "observed": {},
+   "java": {
+    "facing": {
+     "to": "torch_facing_direction",
+     "map": {
+      "north": "north",
+      "south": "south",
+      "east": "east",
+      "west": "west"
+     }
+    }
+   },
+   "evidence": "world: redstone_torch 实测 torch_facing_direction；Bedrock 墙火把并入 torch 方块（exe 无 wall_torch 名）"
+  },
+  "lantern": {
+   "match": [
+    "lantern",
+    "soul_lantern",
+    "*_lantern"
+   ],
+   "schema": {
+    "hanging": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    }
+   },
+   "observed": {
+    "hanging": [
+     "0"
+    ]
+   },
+   "java": {
+    "hanging": {
+     "to": "hanging",
+     "type": "bool",
+     "map": {
+      "false": 0,
+      "true": 1
+     }
+    },
+    "waterlogged": {
+     "drop": true
+    }
+   },
+   "evidence": "world: soul_lantern 实测 hanging（值域 0/1，非 true/false）"
+  },
+  "candle": {
+   "match": [
+    "candle",
+    "*_candle"
+   ],
+   "schema": {
+    "candles": {
+     "type": "int",
+     "domain": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4"
+     ]
+    },
+    "lit": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    }
+   },
+   "observed": {
+    "candles": [
+     "0"
+    ],
+    "lit": [
+     "0"
+    ]
+   },
+   "java": {
+    "candles": {
+     "to": "candles"
+    },
+    "lit": {
+     "to": "lit",
+     "type": "bool",
+     "map": {
+      "false": 0,
+      "true": 1
+     }
+    },
+    "waterlogged": {
+     "drop": true
+    }
+   },
+   "evidence": "world: candle/red_candle 实测 candles/lit"
+  },
+  "snow_layer": {
+   "match": [
+    "snow_layer",
+    "snow"
+   ],
+   "schema": {
+    "height": {
+     "type": "int",
+     "domain": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7"
+     ]
+    },
+    "covered_bit": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    }
+   },
+   "observed": {},
+   "java": {
+    "layers": {
+     "to": "height",
+     "type": "int",
+     "map": {
+      "1": 0,
+      "2": 1,
+      "3": 2,
+      "4": 3,
+      "5": 4,
+      "6": 5,
+      "7": 6,
+      "8": 7
+     }
+    },
+    "covered": {
+     "to": "covered_bit",
+     "type": "bool"
+    }
+   },
+   "evidence": "world: snow_layer 实测 height/covered_bit；Java layers 1..8 ↔ Bedrock height 0..7"
+  },
+  "redstone_wire": {
+   "match": [
+    "redstone_wire"
+   ],
+   "schema": {
+    "redstone_east": {
+     "type": "string",
+     "domain": [
+      "none",
+      "side",
+      "up"
+     ]
+    },
+    "redstone_north": {
+     "type": "string",
+     "domain": [
+      "none",
+      "side",
+      "up"
+     ]
+    },
+    "redstone_south": {
+     "type": "string",
+     "domain": [
+      "none",
+      "side",
+      "up"
+     ]
+    },
+    "redstone_west": {
+     "type": "string",
+     "domain": [
+      "none",
+      "side",
+      "up"
+     ]
+    },
+    "redstone_signal": {
+     "type": "int",
+     "domain": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15"
+     ]
+    }
+   },
+   "observed": {
+    "redstone_east": [
+     "none",
+     "side"
+    ],
+    "redstone_north": [
+     "none",
+     "side"
+    ],
+    "redstone_signal": [
+     "0",
+     "13",
+     "14",
+     "15"
+    ],
+    "redstone_south": [
+     "none",
+     "side"
+    ],
+    "redstone_west": [
+     "none",
+     "side"
+    ]
+   },
+   "java": {
+    "east": {
+     "to": "redstone_east",
+     "map": {
+      "none": "none",
+      "side": "side",
+      "up": "up"
+     }
+    },
+    "north": {
+     "to": "redstone_north",
+     "map": {
+      "none": "none",
+      "side": "side",
+      "up": "up"
+     }
+    },
+    "south": {
+     "to": "redstone_south",
+     "map": {
+      "none": "none",
+      "side": "side",
+      "up": "up"
+     }
+    },
+    "west": {
+     "to": "redstone_west",
+     "map": {
+      "none": "none",
+      "side": "side",
+      "up": "up"
+     }
+    },
+    "power": {
+     "to": "redstone_signal"
+    },
+    "attached": {
+     "drop": true
+    }
+   },
+   "evidence": "world: redstone_wire 实测 redstone_east/north/south/west + redstone_signal（观测到 13/14/15，证明 Java 的 power 被 BDS 别名翻译）"
+  },
+  "crop": {
+   "match": [
+    "wheat",
+    "carrots",
+    "potatoes",
+    "beetroots",
+    "nether_wart",
+    "torchflower_crop",
+    "pitcher_crop"
+   ],
+   "schema": {
+    "age": {
+     "type": "int",
+     "domain": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7"
+     ]
+    }
+   },
+   "observed": {
+    "growth": [
+     "0",
+     "1"
+    ]
+   },
+   "java": {
+    "age": {
+     "to": "age"
+    }
+   },
+   "evidence": "world: cactus age 实测；Java/Bedrock 作物 age 同名同值域"
+  },
+  "sweet_berry_bush": {
+   "match": [
+    "sweet_berry_bush"
+   ],
+   "schema": {
+    "growth": {
+     "type": "int",
+     "domain": [
+      "0",
+      "1",
+      "2",
+      "3"
+     ]
+    }
+   },
+   "observed": {},
+   "java": {
+    "age": {
+     "to": "growth"
+    }
+   },
+   "evidence": "world: sweet_berry_bush 实测 growth"
+  },
+  "fluid": {
+   "match": [
+    "water",
+    "lava",
+    "flowing_water",
+    "flowing_lava"
+   ],
+   "schema": {
+    "liquid_depth": {
+     "type": "int",
+     "domain": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15"
+     ]
+    }
+   },
+   "observed": {
+    "liquid_depth": [
+     "0"
+    ]
+   },
+   "java": {
+    "level": {
+     "to": "liquid_depth"
+    }
+   },
+   "evidence": "world: water/lava 实测 liquid_depth"
+  },
+  "grass_block": {
+   "match": [
+    "grass_block",
+    "podzol",
+    "mycelium",
+    "dirt_path"
+   ],
+   "schema": {},
+   "observed": {},
+   "java": {
+    "snowy": {
+     "drop": true
+    }
+   },
+   "evidence": "world: grass_block/podzol 无 snowy 状态（雪是独立 snow_layer）"
+  },
+  "ladder": {
+   "match": [
+    "ladder"
+   ],
+   "schema": {
+    "facing_direction": {
+     "type": "int",
+     "domain": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+     ]
+    }
+   },
+   "observed": {
+    "facing_direction": [
+     "0"
+    ]
+   },
+   "java": {
+    "facing": {
+     "to": "facing_direction",
+     "type": "int",
+     "map": {
+      "down": 0,
+      "up": 1,
+      "north": 2,
+      "south": 3,
+      "west": 4,
+      "east": 5
+     }
+    },
+    "waterlogged": {
+     "drop": true
+    }
+   },
+   "evidence": "world: ladder 实测 facing_direction（默认 0）"
+  },
+  "double_plant": {
+   "match": [
+    "sunflower",
+    "lilac",
+    "rose_bush",
+    "peony",
+    "large_fern",
+    "tall_grass",
+    "double_plant"
+   ],
+   "schema": {
+    "upper_block_bit": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    }
+   },
+   "observed": {
+    "upper_block_bit": [
+     "0"
+    ]
+   },
+   "java": {
+    "half": {
+     "to": "upper_block_bit",
+     "type": "bool",
+     "map": {
+      "lower": 0,
+      "upper": 1
+     }
+    }
+   },
+   "evidence": "definitions/features/*_double_plant_*_feature.json（BDS 1.26.60 自带）用 upper_block_bit；exe: upper_block_bit"
+  },
+  "copper_bulb": {
+   "match": [
+    "*_copper_bulb"
+   ],
+   "schema": {
+    "lit": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    },
+    "powered_bit": {
+     "type": "bool",
+     "domain": [
+      "0",
+      "1"
+     ]
+    }
+   },
+   "observed": {
+    "lit": [
+     "0"
+    ],
+    "powered_bit": [
+     "0"
+    ]
+   },
+   "java": {
+    "lit": {
+     "to": "lit",
+     "type": "bool",
+     "map": {
+      "false": 0,
+      "true": 1
+     }
+    },
+    "powered": {
+     "to": "powered_bit",
+     "type": "bool",
+     "map": {
+      "false": 0,
+      "true": 1
+     }
+    }
+   },
+   "evidence": "world: waxed_copper_bulb 实测 lit/powered_bit"
+  },
+  "glazed_terracotta": {
+   "match": [
+    "*_glazed_terracotta"
+   ],
+   "schema": {
+    "facing_direction": {
+     "type": "int",
+     "domain": [
+      "2",
+      "3",
+      "4",
+      "5"
+     ]
+    }
+   },
+   "observed": {
+    "facing_direction": [
+     "0"
+    ]
+   },
+   "java": {
+    "facing": {
+     "to": "facing_direction",
+     "type": "int",
+     "map": {
+      "north": 2,
+      "south": 3,
+      "west": 4,
+      "east": 5
+     }
+    }
+   },
+   "evidence": "world: purple/red_glazed_terracotta 实测 facing_direction；facing_direction 2..5 = north/south/west/east（Bedrock 六向枚举，0/1 是 down/up）"
+  },
+  "pumpkin": {
+   "match": [
+    "pumpkin",
+    "carved_pumpkin",
+    "jack_o_lantern"
+   ],
+   "schema": {
+    "minecraft:cardinal_direction": {
+     "type": "string",
+     "domain": [
+      "north",
+      "south",
+      "east",
+      "west"
+     ]
+    }
+   },
+   "observed": {},
+   "java": {
+    "facing": {
+     "to": "minecraft:cardinal_direction",
+     "map": {
+      "north": "north",
+      "south": "south",
+      "east": "east",
+      "west": "west"
+     }
+    }
+   },
+   "evidence": "world: pumpkin/carved_pumpkin 实测 minecraft:cardinal_direction"
+  },
+  "attached_stem": {
+   "match": [
+    "attached_melon_stem",
+    "attached_pumpkin_stem"
+   ],
+   "schema": {
+    "facing_direction": {
+     "type": "int",
+     "domain": [
+      "2",
+      "3",
+      "4",
+      "5"
+     ]
+    },
+    "age": {
+     "type": "int",
+     "domain": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7"
+     ]
+    }
+   },
+   "observed": {},
+   "java": {
+    "facing": {
+     "to": "facing_direction",
+     "type": "int",
+     "map": {
+      "north": 2,
+      "south": 3,
+      "west": 4,
+      "east": 5
+     }
+    }
+   },
+   "add": {
+    "age": "7"
+   },
+   "evidence": "blockmap 旧规则 add age=7（Java 附着茎成熟）；facing_direction 2..5 同 barrel/glazed 六向枚举；world 无附着茎实测，标 unverified"
+  }
+ },
+ "global": {
+  "age": {
+   "to": "age",
+   "evidence": "world: cactus age 实测；Java/Bedrock age 同名"
+  },
+  "attached": {
+   "drop": true,
+   "evidence": "world 无 attached；Bedrock 用 redstone_* / vine_direction_bits 等专用键"
+  },
+  "attachment": {
+   "to": "attachment",
+   "map": {
+    "floor": "standing",
+    "ceiling": "hanging",
+    "single_wall": "side",
+    "double_wall": "multiple"
+   },
+   "evidence": "j2b：bell 的 attachment 四值 floor/ceiling/single_wall/double_wall → standing/hanging/side/multiple；world 实测 bell.attachment=standing"
+  },
+  "axis": {
+   "to": "pillar_axis",
+   "evidence": "world: 原木/柱状方块实测 pillar_axis"
+  },
+  "berries": {
+   "drop": true,
+   "evidence": "Bedrock cave_vines 用**方块名**区分（cave_vines / cave_vines_head_with_berries），无 berries 键（j2b 只给 growing_plant_age）"
+  },
+  "bites": {
+   "to": "bite_counter",
+   "type": "int",
+   "evidence": "j2b：cake 的 bites 0..6 → bite_counter 0..6"
+  },
+  "bloom": {
+   "to": "bloom",
+   "type": "bool",
+   "evidence": "j2b：sculk_catalyst 的 bloom 同名同值"
+  },
+  "bottom": {
+   "drop": true,
+   "evidence": "scaffolding 在 Bedrock 用 stability(0..7)，语义不同；pale_moss_carpet 无对应键"
+  },
+  "can_summon": {
+   "to": "can_summon",
+   "type": "bool",
+   "evidence": "j2b：sculk_shrieker 的 can_summon 同名同值"
+  },
+  "candles": {
+   "to": "candles",
+   "evidence": "world: candle 实测 candles"
+  },
+  "charges": {
+   "to": "respawn_anchor_charge",
+   "type": "int",
+   "evidence": "j2b：respawn_anchor 的 charges 0..4 → respawn_anchor_charge 0..4"
+  },
+  "conditional": {
+   "to": "conditional_bit",
+   "type": "bool",
+   "evidence": "j2b：三种命令方块的 conditional → conditional_bit"
+  },
+  "crafting": {
+   "drop": true,
+   "evidence": "crafter 是 1.21 方块，j2b 无条目、world 无模型"
+  },
+  "creaking_heart_state": {
+   "drop": true,
+   "evidence": "creaking_heart 是 1.21.4 方块，无 1.26.60 模型证据"
+  },
+  "delay": {
+   "to": "repeater_delay",
+   "type": "int",
+   "map": {
+    "1": 0,
+    "2": 1,
+    "3": 2,
+    "4": 3
+   },
+   "evidence": "j2b：repeater 的 delay 1..4 → repeater_delay 0..3"
+  },
+  "distance": {
+   "drop": true,
+   "evidence": "world: leaves 只有 persistent_bit/update_bit"
+  },
+  "down": {
+   "drop": true,
+   "evidence": "蘑菇块 huge_mushroom_bits / 多面附着 multi_face_direction_bits 是**位掩码**，单键无法等价；墙类的 up 由 wall 族单独处理"
+  },
+  "dusted": {
+   "to": "brushed_progress",
+   "type": "int",
+   "evidence": "j2b：suspicious_sand/gravel 的 dusted 0..3 → brushed_progress 0..3"
+  },
+  "eggs": {
+   "to": "turtle_egg_count",
+   "map": {
+    "1": "one_egg",
+    "2": "two_egg",
+    "3": "three_egg",
+    "4": "four_egg"
+   },
+   "evidence": "j2b：turtle_egg 的 eggs 1..4 → turtle_egg_count one_egg..four_egg"
+  },
+  "extended": {
+   "drop": true,
+   "evidence": "Bedrock 活塞无 extended 键（world 无该键；j2b 只给 facing_direction）"
+  },
+  "eye": {
+   "to": "end_portal_eye_bit",
+   "type": "bool",
+   "evidence": "j2b：end_portal_frame 的 eye → end_portal_eye_bit"
+  },
+  "face": {
+   "drop": true,
+   "evidence": "Bedrock 把按钮/拉杆朝向编进 facing_direction / lever_direction，face 与 facing 必须**合并**，单键规则做不到（合并要按方块类型分叉）"
+  },
+  "flower_amount": {
+   "to": "growth",
+   "type": "int",
+   "map": {
+    "1": 0,
+    "2": 1,
+    "3": 2,
+    "4": 3
+   },
+   "evidence": "j2b：pink_petals 的 flower_amount 1..4 → growth 0..3"
+  },
+  "hanging": {
+   "to": "hanging",
+   "evidence": "world: soul_lantern 实测 hanging"
+  },
+  "has_bottle_0": {
+   "to": "brewing_stand_slot_a_bit",
+   "type": "bool",
+   "evidence": "j2b：brewing_stand 的 has_bottle_0 → brewing_stand_slot_a_bit（world 实测该键存在）"
+  },
+  "has_bottle_1": {
+   "to": "brewing_stand_slot_b_bit",
+   "type": "bool",
+   "evidence": "j2b：brewing_stand 的 has_bottle_1 → brewing_stand_slot_b_bit"
+  },
+  "has_bottle_2": {
+   "to": "brewing_stand_slot_c_bit",
+   "type": "bool",
+   "evidence": "j2b：brewing_stand 的 has_bottle_2 → brewing_stand_slot_c_bit"
+  },
+  "hatch": {
+   "to": "cracked_state",
+   "map": {
+    "0": "no_cracks",
+    "1": "cracked",
+    "2": "max_cracked"
+   },
+   "evidence": "j2b：turtle_egg/sniffer_egg 的 hatch 0..2 → cracked_state"
+  },
+  "honey_level": {
+   "to": "honey_level",
+   "type": "int",
+   "evidence": "j2b：beehive/bee_nest 的 honey_level 0..5 同名同值"
+  },
+  "hydration": {
+   "drop": true,
+   "evidence": "dried_ghast 是 1.21.5 方块，无模型证据"
+  },
+  "inverted": {
+   "drop": true,
+   "evidence": "Bedrock 是**独立方块** daylight_detector_inverted（名字级差异），状态层不表达"
+  },
+  "leaves": {
+   "to": "bamboo_leaf_size",
+   "map": {
+    "none": "no_leaves",
+    "small": "small_leaves",
+    "large": "large_leaves"
+   },
+   "evidence": "j2b：bamboo 的 leaves → bamboo_leaf_size（none/small/large）"
+  },
+  "lit": {
+   "to": "lit",
+   "evidence": "world: candle/bulb/lamp 实测 lit"
+  },
+  "locked": {
+   "drop": true,
+   "evidence": "Bedrock repeater 无 locked 键（j2b 只给 direction/repeater_delay）"
+  },
+  "map": {
+   "drop": true,
+   "evidence": "Bedrock frame/glow_frame 的 map 语义走方块实体 NBT，不在方块状态"
+  },
+  "mode": {
+   "drop": true,
+   "evidence": "comparator 用 output_subtract_bit、structure_block 用 structure_block_type，语义按方块分叉；未逐块确认前丢弃"
+  },
+  "moisture": {
+   "to": "moisture",
+   "evidence": "exe: moisture token；Java/Bedrock 农田同名"
+  },
+  "ominous": {
+   "to": "ominous",
+   "type": "bool",
+   "evidence": "j2b：vault/trial_spawner 的 ominous；world 实测 vault.ominous=0"
+  },
+  "orientation": {
+   "drop": true,
+   "evidence": "crafter/jigsaw 的 12 向编解码不明（j2b 只给 facing_direction+rotation 且全 0）；jigsaw 本身在 filter 里"
+  },
+  "persistent": {
+   "to": "persistent_bit",
+   "evidence": "world: leaves 实测 persistent_bit"
+  },
+  "pickles": {
+   "to": "cluster_count",
+   "type": "int",
+   "map": {
+    "1": 0,
+    "2": 1,
+    "3": 2,
+    "4": 3
+   },
+   "evidence": "j2b：sea_pickle 的 pickles 1..4 → cluster_count 0..3"
+  },
+  "powered": {
+   "drop": true,
+   "evidence": "Bedrock 无通用 powered（红石类改为 redstone_signal/powered_bit/button_pressed_bit），未逐族确认前丢弃"
+  },
+  "sculk_sensor_phase": {
+   "to": "sculk_sensor_phase",
+   "map": {
+    "inactive": 0,
+    "active": 1,
+    "cooldown": 2
+   },
+   "evidence": "j2b：sculk_sensor 的 active/inactive/cooldown → 1/0/2；world 实测 sculk_sensor.sculk_sensor_phase=0"
+  },
+  "segment_amount": {
+   "drop": true,
+   "evidence": "leaf_litter 是 1.21.5 方块，无模型证据"
+  },
+  "short": {
+   "drop": true,
+   "evidence": "piston_head 的 short 在 Bedrock 无对应键（j2b 只给 facing_direction）"
+  },
+  "side_chain": {
+   "drop": true,
+   "evidence": "shelf 系列是 1.21.9 方块，无模型证据"
+  },
+  "slot_0_occupied": {
+   "drop": true,
+   "evidence": "chiseled_bookshelf 在 Bedrock 用 books_stored 位掩码，单槽无法逐位对应"
+  },
+  "slot_1_occupied": {
+   "drop": true,
+   "evidence": "chiseled_bookshelf 在 Bedrock 用 books_stored 位掩码，单槽无法逐位对应"
+  },
+  "slot_2_occupied": {
+   "drop": true,
+   "evidence": "chiseled_bookshelf 在 Bedrock 用 books_stored 位掩码，单槽无法逐位对应"
+  },
+  "slot_3_occupied": {
+   "drop": true,
+   "evidence": "chiseled_bookshelf 在 Bedrock 用 books_stored 位掩码，单槽无法逐位对应"
+  },
+  "slot_4_occupied": {
+   "drop": true,
+   "evidence": "chiseled_bookshelf 在 Bedrock 用 books_stored 位掩码，单槽无法逐位对应"
+  },
+  "slot_5_occupied": {
+   "drop": true,
+   "evidence": "chiseled_bookshelf 在 Bedrock 用 books_stored 位掩码，单槽无法逐位对应"
+  },
+  "snowy": {
+   "drop": true,
+   "evidence": "world: grass_block/podzol 无 snowy"
+  },
+  "stage": {
+   "drop": true,
+   "evidence": "world 无 sapling stage；Bedrock 树苗无此状态"
+  },
+  "thickness": {
+   "to": "dripstone_thickness",
+   "map": {
+    "base": "base",
+    "frustum": "frustum",
+    "middle": "middle",
+    "tip": "tip",
+    "tip_merge": "merge"
+   },
+   "evidence": "j2b：pointed_dripstone 的 thickness → dripstone_thickness（tip_merge→merge）"
+  },
+  "tilt": {
+   "to": "big_dripleaf_tilt",
+   "map": {
+    "none": "none",
+    "unstable": "unstable",
+    "partial": "partial_tilt",
+    "full": "full_tilt"
+   },
+   "evidence": "j2b：big_dripleaf 的 tilt → big_dripleaf_tilt"
+  },
+  "tip": {
+   "drop": true,
+   "evidence": "pale_hanging_moss 是 1.21.4 方块，无模型证据"
+  },
+  "trial_spawner_state": {
+   "drop": true,
+   "evidence": "trial_spawner 的状态机未在 1.26.60 实测（world 无该方块样本），不猜"
+  },
+  "triggered": {
+   "drop": true,
+   "evidence": "crafter 是 1.21 方块，j2b 无条目、world 无模型"
+  },
+  "vault_state": {
+   "to": "vault_state",
+   "evidence": "world 实测 vault.vault_state=inactive；j2b 同名"
+  },
+  "waterlogged": {
+   "drop": true,
+   "evidence": "world: 166 个方块无任何 waterlogged 状态；1.26.50 blocks.brarchive 用 liquid_detection 组件"
+  }
+ },
+ "nameOverrides": {
+  "minecraft:oak_slab": {
+   "whenType": "double",
+   "name": "minecraft:oak_double_slab",
+   "clearStates": true
+  },
+  "minecraft:stone_slab": {
+   "whenType": "double",
+   "name": "minecraft:double_stone_slab",
+   "clearStates": true
+  },
+  "minecraft:purpur_slab": {
+   "whenType": "double",
+   "name": "minecraft:purpur_double_slab",
+   "clearStates": true
+  }
+ }
+}
