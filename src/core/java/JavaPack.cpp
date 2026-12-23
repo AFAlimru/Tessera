@@ -2454,7 +2454,13 @@ Baker::UnitRules Baker::blockUnit(std::string const& block) {
                     && !(block == "tripwire" && k == "suspended_bit")
                     // Suspicious sand / gravel: Bedrock's "hanging" (no block below) has no Java
                     // counterpart and is true when placed by command.
-                    && !(block.starts_with("suspicious_") && k == "hanging"))
+                    && !(block.starts_with("suspicious_") && k == "hanging")
+                    // Bedrock 1.26.60 connection states (minecraft:connection_<side>,
+                    // redstone_<side>): Tessera works these out itself (tessera:pane_<side>,
+                    // tessera:tripwire_<side>, tessera:redstone_<side>), the way Java does.
+                    && !((block.ends_with("_pane") || block == "tripwire") && k.starts_with("minecraft:connection_"))
+                    && !(block == "redstone_wire"
+                         && (k == "redstone_north" || k == "redstone_east" || k == "redstone_south" || k == "redstone_west")))
                     when[k] = typed(v);
             for (auto const& [jk, bk] : bridge)
                 if (auto it = state.find(jk); it != state.end()) when[bk] = typed(it->second);

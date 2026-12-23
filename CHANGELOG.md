@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Poplar blocks (Java 26.3: orange, red and yellow poplar leaves, logs, planks, doors, signs and the rest of the set) had no Bedrock counterpart, so packs' models for them were not used ([#2](https://github.com/AFAlimru/Tessera/issues/2)). The Java→Bedrock block table is now generated from the current Chunker for Bedrock 1.26.60 (`tools/chunker_mappings/`). It also brings the 1.26.60 stair corner state: each stair shape (straight, inner and outer corners) now gets its own rule instead of all shapes sharing one.
+
 ## [1.2.0] - 2026-12-15
 
 Guide: [English](docs/guide/en.md) · [简体中文](docs/guide/zh-Hans.md) · [繁體中文](docs/guide/zh-Hant.md)
