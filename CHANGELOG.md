@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-24
+
+### Fixed
+
+- 3D doors in generated structures (villages, for example) no longer have their upper half turned another way than the lower one. The game leaves a wrong facing on the upper half of such doors and goes by the lower half; Tessera now does too.
+
 ## [1.3.0] - 2026-12-24
 
 Guide: [English](docs/guide/en.md) · [简体中文](docs/guide/zh-Hans.md) · [繁體中文](docs/guide/zh-Hant.md)

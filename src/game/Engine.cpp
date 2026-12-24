@@ -759,7 +759,8 @@ uint64_t computeVirtual(BlockSource& region, BlockInfo const& info, BlockPos con
         packed |= uint64_t(extended);
     }
     // tessera:door_open / tessera:door_hinge - Bedrock keeps a door's open state on its lower
-    // half and its hinge side on the upper half; each half gets both.
+    // half and its hinge side on the upper half; each half gets both. The facing counts on the
+    // lower half only: doors of generated structures have a wrong one left on the upper half.
     if (info.name.ends_with("_door") && !info.name.ends_with("trapdoor")) {
         bool const  upper = intState(info.states, "upper_block_bit", 0) != 0;
         BlockInfo const& lower = upper ? infoFor(region.getBlock(BlockPos{pos.x, pos.y - 1, pos.z})) : info;
@@ -775,6 +776,11 @@ uint64_t computeVirtual(BlockSource& region, BlockInfo const& info, BlockPos con
         h.s    = right ? "right" : "left";
         out.insert_or_assign("tessera:door_hinge", h);
         packed |= (uint64_t(open) << 11) | (uint64_t(right) << 12);
+        static constexpr std::string_view kFacing = "minecraft:cardinal_direction";
+        if (auto const it = lower.states.find(kFacing); upper && lower.name == info.name && it != lower.states.end()) {
+            out.insert_or_assign(std::string(kFacing), it->second);
+            packed |= uint64_t(dirFromName(it->second.s) & 7) << 13;
+        }
     }
     // tessera:signal - what a signal source (target, sculk sensors) puts out, read
     // from the redstone dust beside it (dust next to a source carries its strength).
