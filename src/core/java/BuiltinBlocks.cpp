@@ -20,6 +20,7 @@ struct Face {
     int                   rotation = 0;
     bool                  cull     = false;
     bool                  tint     = false;
+    char const*           cullBy   = nullptr; // hidden by the block on this side instead of the face's own
 };
 
 std::string num(double v) { return std::format("{}", v); }
@@ -31,7 +32,7 @@ std::string element(Vec from, Vec to, std::vector<Face> const& faces) {
         if (face.uv[0] >= 0)
             body += std::format(R"(,"uv":[{},{},{},{}])", num(face.uv[0]), num(face.uv[1]), num(face.uv[2]), num(face.uv[3]));
         if (face.rotation) body += std::format(R"(,"rotation":{})", face.rotation);
-        if (face.cull) body += std::format(R"(,"cullface":"{}")", face.dir);
+        if (face.cull) body += std::format(R"(,"cullface":"{}")", face.cullBy ? face.cullBy : face.dir);
         if (face.tint) body += R"(,"tintindex":0)";
         f += std::format(R"({}"{}":{{{}}})", f.empty() ? "" : ",", face.dir, body);
     }
@@ -43,7 +44,7 @@ std::string element(Vec from, Vec to, std::vector<Face> const& faces) {
 std::string model(std::string const& textures, std::vector<std::string> const& elements, bool ao = true) {
     std::string els;
     for (auto const& e : elements) els += (els.empty() ? "" : ",") + e;
-    return std::format(R"({{{}"textures":{{{}}},"elements":[{}]}})", ao ? "" : R"("ambientocclusion":false,)", textures, els);
+    return std::format(R"({{"parent":"block/block",{}"textures":{{{}}},"elements":[{}]}})", ao ? "" : R"("ambientocclusion":false,)", textures, els);
 }
 
 std::string tex(std::initializer_list<std::pair<char const*, std::string>> list) {
@@ -67,16 +68,17 @@ std::string torch(double x, double z, double height, std::string const& t) {
                    {{"up", t, {7, 6, 9, 8}}, {"north", t, side}, {"south", t, side}, {"west", t, side}, {"east", t, side}});
 }
 
-// The glow of a lit torch: a 3-pixel shell around its tip, faces looking inwards.
-void glow(std::vector<std::string>& out, double cx, double cy, double cz) {
-    std::array<double, 4> const uv{6, 5, 7, 6};
+// The glow of a lit torch: a 3-pixel shell around its tip, faces looking inwards. Repeaters show another
+// pixel of the torch on each side, comparators the same one on all.
+void glow(std::vector<std::string>& out, double cx, double cy, double cz, bool repeater) {
+    auto const pixel = [&](double u, double v) { return repeater ? std::array<double, 4>{u, v, u + 1, v + 1} : std::array<double, 4>{6, 5, 7, 6}; };
     double const                x0 = cx - 1.5, x1 = cx + 1.5, y0 = cy - 1.5, y1 = cy + 1.5, z0 = cz - 1.5, z1 = cz + 1.5;
-    out.push_back(element({x0, y0 - 3, z0}, {x1, y0, z1}, {{"up", "#lit", uv}}));
-    out.push_back(element({x0, y1, z0}, {x1, y1 + 3, z1}, {{"down", "#lit", uv}}));
-    out.push_back(element({x0, y0, z0 - 3}, {x1, y1, z0}, {{"south", "#lit", uv}}));
-    out.push_back(element({x0, y0, z1}, {x1, y1, z1 + 3}, {{"north", "#lit", uv}}));
-    out.push_back(element({x0 - 3, y0, z0}, {x0, y1, z1}, {{"east", "#lit", uv}}));
-    out.push_back(element({x1, y0, z0}, {x1 + 3, y1, z1}, {{"west", "#lit", uv}}));
+    out.push_back(element({x0, y0 - 3, z0}, {x1, y0, z1}, {{"up", "#lit", pixel(8, 5)}}));
+    out.push_back(element({x0, y1, z0}, {x1, y1 + 3, z1}, {{"down", "#lit", pixel(7, 5)}}));
+    out.push_back(element({x0, y0, z0 - 3}, {x1, y1, z0}, {{"south", "#lit", pixel(9, 6)}}));
+    out.push_back(element({x0, y0, z1}, {x1, y1, z1 + 3}, {{"north", "#lit", pixel(6, 6)}}));
+    out.push_back(element({x0 - 3, y0, z0}, {x0, y1, z1}, {{"east", "#lit", pixel(9, 7)}}));
+    out.push_back(element({x1, y0, z0}, {x1 + 3, y1, z1}, {{"west", "#lit", pixel(6, 7)}}));
 }
 
 std::string box(Vec from, Vec to, std::string const& all, bool cull = false) {
@@ -103,8 +105,8 @@ void addBlockStandIns(std::map<std::string, std::string>& m) {
             std::string const top = on ? "block/comparator_on" : "block/comparator";
             std::vector<std::string> els{slab(), torch(4, 11, 5, on ? "#lit" : "#unlit"), torch(10, 11, 5, on ? "#lit" : "#unlit"),
                                          torch(7, 2, 3, subtract ? "#lit" : "#unlit")};
-            if (on) glow(els, 5, 6, 12), glow(els, 11, 6, 12);
-            if (subtract) glow(els, 8, 4, 3);
+            if (on) glow(els, 5, 6, 12, false), glow(els, 11, 6, 12, false);
+            if (subtract) glow(els, 8, 4, 3, false);
             m[std::format("block/comparator{}{}", on ? "_on" : "", subtract ? "_subtract" : "")] =
                 model(tex({{"particle", top}, {"slab", "block/smooth_stone"}, {"top", top}, {"unlit", "block/redstone_torch_off"},
                            {"lit", "block/redstone_torch"}}),
@@ -127,10 +129,10 @@ void addBlockStandIns(std::map<std::string, std::string>& m) {
                                            {"east", "#lock", {6, 7, 8, 9}}}));
                 else {
                     els.push_back(torch(7, z, 5, t));
-                    if (on) glow(els, 8, 6, z + 1);
+                    if (on) glow(els, 8, 6, z + 1, true);
                 }
                 els.push_back(torch(7, 2, 5, t));
-                if (on) glow(els, 8, 6, 3);
+                if (on) glow(els, 8, 6, 3, true);
                 m[std::format("block/repeater_{}tick{}{}", delay, on ? "_on" : "", locked ? "_locked" : "")] =
                     model(tex({{"particle", top}, {"slab", "block/smooth_stone"}, {"top", top}, {"lock", "block/bedrock"},
                                {"unlit", "block/redstone_torch_off"}, {"lit", "block/redstone_torch"}}),
@@ -160,36 +162,12 @@ void addBlockStandIns(std::map<std::string, std::string>& m) {
             model(t + R"(,"line":"block/redstone_dust_line0")", {wall("#line", true), wall("#overlay", false)}, false);
     }
 
-    // Weighted pressure plates: 14x14 pixels, 1 pixel high (half a pixel while pressed).
-    for (auto const& [name, texture] : {std::pair{"light_weighted_pressure_plate", "block/gold_block"},
-                                        std::pair{"heavy_weighted_pressure_plate", "block/iron_block"}})
-        for (bool down : {false, true}) {
-            double const                h = down ? 0.5 : 1;
-            std::array<double, 4> const edge{1, 15, 15, 15 + h};
-            m[std::format("block/{}{}", name, down ? "_down" : "")] =
-                model(tex({{"particle", texture}, {"texture", texture}}),
-                      {element({1, 0, 1}, {15, h, 15},
-                               {{"down", "#texture", {1, 1, 15, 15}, 0, true}, {"up", "#texture", {1, 1, 15, 15}},
-                                {"north", "#texture", edge}, {"south", "#texture", edge}, {"west", "#texture", edge},
-                                {"east", "#texture", edge}})});
-        }
-
-    // Daylight detectors: a 6-pixel slab.
-    for (bool inverted : {false, true}) {
-        std::string const           top = inverted ? "block/daylight_detector_inverted_top" : "block/daylight_detector_top";
-        std::array<double, 4> const edge{0, 10, 16, 16};
-        m[inverted ? "block/daylight_detector_inverted" : "block/daylight_detector"] =
-            model(tex({{"particle", top}, {"top", top}, {"side", "block/daylight_detector_side"}}),
-                  {element({0, 0, 0}, {16, 6, 16},
-                           {{"down", "#side", {0, 0, 16, 16}, 0, true}, {"up", "#top", {0, 0, 16, 16}}, {"north", "#side", edge, 0, true},
-                            {"south", "#side", edge, 0, true}, {"west", "#side", edge, 0, true}, {"east", "#side", edge, 0, true}})});
-    }
-
     // Composter: a floor and four 2-pixel walls.
     {
-        auto w = [](Vec a, Vec b, bool sides) {
-            std::vector<Face> f{{"up", "#top"}, {"north", "#side"}, {"south", "#side"}};
-            if (sides) f.push_back({"west", "#side"}), f.push_back({"east", "#side"});
+        auto w = [](Vec a, Vec b, bool sides) { // what lies on the block's outside is hidden against a full block
+            std::vector<Face> f{{"up", "#top", {-1, 0, 0, 0}, 0, true}, {"north", "#side", {-1, 0, 0, 0}, 0, a[2] == 0},
+                                {"south", "#side", {-1, 0, 0, 0}, 0, b[2] == 16}};
+            if (sides) f.push_back({"west", "#side", {-1, 0, 0, 0}, 0, a[0] == 0}), f.push_back({"east", "#side", {-1, 0, 0, 0}, 0, b[0] == 16});
             return element(a, b, f);
         };
         m["block/composter"] = model(tex({{"particle", "block/composter_side"}, {"top", "block/composter_top"},
@@ -210,10 +188,10 @@ void addBlockStandIns(std::map<std::string, std::string>& m) {
 
     // Hopper: a rim and bowl, a narrower middle, and the spout (down, or sideways towards north).
     for (bool side : {false, true}) {
-        auto rim = [](Vec a, Vec b, bool sides) {
-            std::vector<Face> f{{"up", "#top", {-1, 0, 0, 0}, 0, true}, {"north", "#side", {-1, 0, 0, 0}, 0, true},
-                                {"south", "#side", {-1, 0, 0, 0}, 0, true}};
-            if (sides) f.push_back({"west", "#side", {-1, 0, 0, 0}, 0, true}), f.push_back({"east", "#side", {-1, 0, 0, 0}, 0, true});
+        auto rim = [](Vec a, Vec b, bool sides) { // its insides are hidden by the block above only
+            auto face = [](char const* d, bool outside) { return Face{d, "#side", {-1, 0, 0, 0}, 0, true, false, outside ? nullptr : "up"}; };
+            std::vector<Face> f{{"up", "#top", {-1, 0, 0, 0}, 0, true}, face("north", a[2] == 0), face("south", b[2] == 16)};
+            if (sides) f.push_back(face("west", a[0] == 0)), f.push_back(face("east", b[0] == 16));
             return element(a, b, f);
         };
         std::vector<std::string> els{
@@ -288,10 +266,10 @@ void addBlockStandIns(std::map<std::string, std::string>& m) {
                                    {"south", "#side", {-1, 0, 0, 0}, 0, z == 14}, {"west", "#side", {-1, 0, 0, 0}, 0, x == 0},
                                    {"down", "#bottom", {-1, 0, 0, 0}, 0, true}}));
         auto frame = [&](double y) {
-            els.push_back(element({2, y, 0}, {14, y + 2, 2}, {{"north", "#side", {2, 0, 14, 2}, 0, true}, {"south", "#side", {2, 2, 14, 4}}, {"down", "#bottom"}}));
-            els.push_back(element({2, y, 14}, {14, y + 2, 16}, {{"north", "#side", {14, 0, 2, 2}}, {"south", "#side", {2, 0, 14, 2}, 0, true}, {"down", "#bottom"}}));
-            els.push_back(element({14, y, 2}, {16, y + 2, 14}, {{"east", "#side", {14, 0, 2, 2}, 0, true}, {"west", "#side", {14, 2, 2, 4}}, {"down", "#bottom"}}));
-            els.push_back(element({0, y, 2}, {2, y + 2, 14}, {{"east", "#side", {2, 0, 14, 2}}, {"west", "#side", {14, 0, 2, 2}, 0, true}, {"down", "#bottom"}}));
+            els.push_back(element({2, y, 0}, {14, y + 2, 2}, {{"north", "#side", {2, 0, 14, 2}, 0, true}, {"south", "#side", {2, 2, 14, 4}}, {"down", "#bottom", {-1, 0, 0, 0}, 0, y == 0}}));
+            els.push_back(element({2, y, 14}, {14, y + 2, 16}, {{"north", "#side", {14, 0, 2, 2}}, {"south", "#side", {2, 0, 14, 2}, 0, true}, {"down", "#bottom", {-1, 0, 0, 0}, 0, y == 0}}));
+            els.push_back(element({14, y, 2}, {16, y + 2, 14}, {{"east", "#side", {14, 0, 2, 2}, 0, true}, {"west", "#side", {14, 2, 2, 4}}, {"down", "#bottom", {-1, 0, 0, 0}, 0, y == 0}}));
+            els.push_back(element({0, y, 2}, {2, y + 2, 14}, {{"east", "#side", {2, 0, 14, 2}}, {"west", "#side", {14, 0, 2, 2}, 0, true}, {"down", "#bottom", {-1, 0, 0, 0}, 0, y == 0}}));
         };
         frame(14);
         if (unstable) {
@@ -306,9 +284,9 @@ void addBlockStandIns(std::map<std::string, std::string>& m) {
                                                  .substr(1);
     }
 
-    // Water cauldrons: the cauldron (walls on four legs) and the water at the level's height.
-    for (auto const& [name, height] : {std::pair{"water_cauldron_level1", 9.0}, std::pair{"water_cauldron_level2", 12.0},
-                                       std::pair{"water_cauldron_full", 15.0}}) {
+    // Cauldrons (walls on four legs): empty, and with their content at the level's height.
+    for (auto const& [name, height] : {std::pair{"cauldron", 0.0}, std::pair{"template_cauldron_level1", 9.0},
+                                       std::pair{"template_cauldron_level2", 12.0}, std::pair{"template_cauldron_full", 15.0}}) {
         std::vector<std::string> els;
         auto                     wall = [&](Vec a, Vec b, std::vector<Face> f) {
             f.push_back({"up", "#top", {-1, 0, 0, 0}, 0, true});
@@ -332,10 +310,10 @@ void addBlockStandIns(std::map<std::string, std::string>& m) {
         els.push_back(element({0, 0, 12}, {2, 3, 14}, {ni, ei, w, down}));
         els.push_back(element({12, 0, 14}, {16, 3, 16}, {ni, e, s, wi, down}));
         els.push_back(element({14, 0, 12}, {16, 3, 14}, {ni, e, wi, down}));
-        els.push_back(element({2, 4, 2}, {14, height, 14}, {{"up", "#content", {-1, 0, 0, 0}, 0, false, true}}));
+        if (height > 0) els.push_back(element({2, 4, 2}, {14, height, 14}, {{"up", "#content", {-1, 0, 0, 0}, 0, false, true}}));
         m[std::string("block/") + name] =
             model(tex({{"particle", "block/cauldron_side"}, {"top", "block/cauldron_top"}, {"bottom", "block/cauldron_bottom"},
-                       {"side", "block/cauldron_side"}, {"inside", "block/cauldron_inner"}, {"content", "block/water_still"}}),
+                       {"side", "block/cauldron_side"}, {"inside", "block/cauldron_inner"}}),
                   els, false);
     }
 

@@ -1,3 +1,4 @@
+#include "game/StudioLink.h"
 #include "game/Ctm.h"
 #include "game/Engine.h"
 #include "game/FolderPacks.h"
@@ -660,6 +661,8 @@ std::vector<Sprite> collect(ResourcePackManager& packs) {
         }
         loaded->rules.push_back(std::move(*rule));
     }
+    studiolink::count("ctm_rules", loaded->rules.size());
+    studiolink::count("ctm_tiles", sprites.size());
     if (gLog && (!loaded->rules.empty() || failed))
         gLog->info("CTM: {} rule(s), {} tile image(s) from {} file(s)", loaded->rules.size(), sprites.size(), files.size());
     {

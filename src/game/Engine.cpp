@@ -1,3 +1,4 @@
+#include "game/StudioLink.h"
 #include "game/Engine.h"
 #include "game/ApiSelfTest.h"
 #include "game/Providers.h"
@@ -57,6 +58,7 @@
 #include "mc/resources/ResourcePackListener.h"
 #include "mc/resources/ResourcePackManager.h"
 #include "mc/world/level/BlockPos.h"
+#include "mc/world/phys/HitResult.h"
 #include "mc/world/level/BlockSource.h"
 #include "mc/world/level/block/Block.h"
 #include "mc/world/level/block/NoteBlock.h"
@@ -191,6 +193,9 @@ void loadRules(ResourcePackManager& packs, char const* reason) {
         else gLog->info("[{}] loaded {} rule(s) ({} from Java packs)", reason, set->rules.size(), javaCount);
         for (auto const& w : set->warnings) gLog->warn("{}: {}", kRulesFile, w);
     }
+    studiolink::count("rules", set->rules.size());
+    studiolink::count("java_block_rules", javaCount);
+    studiolink::loaded();
     {
         std::lock_guard lock(gSnapMutex);
         gRules = std::move(set);
@@ -1759,12 +1764,39 @@ LL_TYPE_INSTANCE_HOOK(LocalPlayerTickHook, ll::memory::HookPriority::Normal, Loc
     } catch (...) {}
 }
 
+// F3+S: the block the player looks at, for Tessera Studio (which turns it into the Java block and
+// state it edits). Returns the block's name, or "" when no block is looked at.
+std::string sendPickToStudio() {
+    auto* client = ll::service::getClientInstance().as_ptr();
+    if (!client) return {};
+    auto* level  = client->getLevel();
+    auto* region = client->getRegion();
+    if (!level || !region) return {};
+    HitResult const& hit = level->getHitResult();
+    if (hit.mType != HitResultType::Tile) return {};
+    std::string    name;
+    StateMap const states = readStates(region->getBlock(hit.mBlock).mSerializationId.get(), name);
+    if (name.empty()) return {};
+    nlohmann::json st = nlohmann::json::object();
+    for (auto const& [k, v] : states) st[k] = v.toString();
+    nlohmann::json const j{
+        {"at",     std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()},
+        {"bedrock", name},
+        {"states",  std::move(st)},
+        {"pos",     {hit.mBlock.x, hit.mBlock.y, hit.mBlock.z}},
+        {"face",    int(hit.mFacing)},
+    };
+    studiolink::writePick(j);
+    return name;
+}
+
 // Every pack reload (Tessera's own and the game's): Tessera's pack folder is looked at again,
 // so what the reload builds sees the packs and files as they are now.
 LL_TYPE_INSTANCE_HOOK(
     PacksChangedHook, ll::memory::HookPriority::Normal, MinecraftGame, &MinecraftGame::_onActiveResourcePacksChanged, void,
     ResourcePackManager& packs, bool fullVanillaPackOnStack
 ) {
+    studiolink::beginLoad("packs", true);
     folderpacks::refresh();
     origin(packs, fullVanillaPackOnStack);
 }
@@ -1790,6 +1822,7 @@ LL_TYPE_INSTANCE_HOOK(EndFrameHook, ll::memory::HookPriority::Normal, MinecraftG
         } catch (...) {
             gHotStage.store(0, std::memory_order_release);
             if (gLog) gLog->error("hot reload threw");
+            studiolink::loaded();
             loading::hide();
         }
     };
@@ -1799,6 +1832,7 @@ LL_TYPE_INSTANCE_HOOK(EndFrameHook, ll::memory::HookPriority::Normal, MinecraftG
     if (stage == 1 && waited > 60 * 30) { // the atlas never came back
         gHotStage.store(0, std::memory_order_release);
         if (gLog) gLog->warn("hot reload: no terrain atlas after the reload request; giving up");
+        studiolink::loaded();
         say("Tessera: reload did not finish");
         loading::hide();
     }
@@ -1821,8 +1855,10 @@ LL_TYPE_INSTANCE_HOOK(EndFrameHook, ll::memory::HookPriority::Normal, MinecraftG
                 gLog->info("hot reload: atlas ready but no world is open");
                 loading::hide();
             }
+            if (!level) studiolink::loaded(); // (with a world, the rules just loaded say so)
         } catch (...) {
             if (gLog) gLog->error("hot reload: reloading block textures threw");
+            studiolink::loaded();
             loading::hide();
         }
     }
@@ -1845,10 +1881,24 @@ LL_TYPE_INSTANCE_HOOK(EndFrameHook, ll::memory::HookPriority::Normal, MinecraftG
     static bool wasDown = false;
     bool        down    = false;
     DWORD       pid     = 0;
-    if (HWND const fg = GetForegroundWindow(); fg && GetWindowThreadProcessId(fg, &pid) && pid == GetCurrentProcessId())
-        down = (GetAsyncKeyState(VK_F3) & 0x8000) && (GetAsyncKeyState('R') & 0x8000);
+    bool const  focused = [&] {
+        HWND const fg = GetForegroundWindow();
+        return fg && GetWindowThreadProcessId(fg, &pid) && pid == GetCurrentProcessId();
+    }();
+    if (focused) down = (GetAsyncKeyState(VK_F3) & 0x8000) && (GetAsyncKeyState('R') & 0x8000);
     bool const pressed   = down && !wasDown;
     wasDown              = down;
+    // Tessera Studio: what it reads back (status, load report), and F3+S sends it the block looked at.
+    studiolink::tick(isInGame());
+    static bool pickWasDown = false;
+    bool const  pickDown    = focused && (GetAsyncKeyState(VK_F3) & 0x8000) && (GetAsyncKeyState('S') & 0x8000);
+    if (pickDown && !pickWasDown) {
+        try {
+            if (std::string const name = sendPickToStudio(); !name.empty()) say("Tessera Studio: " + name);
+            else say("Tessera Studio: look at a block, then press F3+S");
+        } catch (...) {}
+    }
+    pickWasDown = pickDown;
     // Studio's signal, looked at twice a second.
     static int                             signalWait = 0;
     static std::filesystem::file_time_type signalSeen{};
@@ -1865,6 +1915,7 @@ LL_TYPE_INSTANCE_HOOK(EndFrameHook, ll::memory::HookPriority::Normal, MinecraftG
                 bool done = false;
                 if (kind.starts_with("quick") && stage == 0) {
                     std::string why;
+                    studiolink::beginLoad("quick");
                     try {
                         folderpacks::refresh(); // the pictures as saved now
                         done = quickPatch(*this, why);
@@ -1872,7 +1923,7 @@ LL_TYPE_INSTANCE_HOOK(EndFrameHook, ll::memory::HookPriority::Normal, MinecraftG
                         why = "threw";
                     }
                     if (gLog) gLog->info("Tessera Studio: quick update {} ({})", done ? "done" : "not possible", why.empty() ? "ok" : why);
-                    if (done) say("Tessera: updated the changed pictures");
+                    if (done) say("Tessera: updated the changed pictures"), studiolink::loaded();
                 }
                 if (!done) {
                     if (gLog) gLog->info("Tessera Studio saved a pack: reloading");
@@ -1887,6 +1938,7 @@ LL_TYPE_INSTANCE_HOOK(EndFrameHook, ll::memory::HookPriority::Normal, MinecraftG
     static bool                               covered = false;
     static std::shared_ptr<std::atomic<bool>> baking;
     auto const startBake = [this] {
+        studiolink::beginLoad("reload");
         folderpacks::refresh(); // the packs as the reload will see them
         auto done = std::make_shared<std::atomic<bool>>(false);
         baking    = done;
@@ -1966,6 +2018,7 @@ void chat(std::string const& text) { say(text); }
 bool install(ll::io::Logger& logger, std::filesystem::path const& dataDir) {
     if (gInstalled) return true;
     gLog = &logger;
+    studiolink::init(logger, dataDir);
     world::setLogger(&logger);
     ctm::setLogger(&logger);
     ctm::setDiagFile(dataDir / "ctm_diag.log");

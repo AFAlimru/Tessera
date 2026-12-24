@@ -91,8 +91,8 @@ struct BakeUnit {
 struct BakeOptions {
     // The pack itself (always read first).
     Assets const* pack = nullptr;
-    // Optional vanilla Java assets, read when the pack lacks a file. Blocks whose
-    // vanilla models or textures the pack overrides are then baked as well.
+    // Optional vanilla Java assets, read when the pack lacks a file (built-in stand-ins are used
+    // for what it does not have).
     Assets const* vanilla = nullptr;
     // Optional: the pack's own Bedrock texture for a Java texture name ("block/stone" ->
     // textures/blocks/stone.png of a Bedrock pack), used before the vanilla Java texture, so a
@@ -138,6 +138,10 @@ struct BakeResult {
 };
 
 BakeResult bake(BakeOptions const& options);
+// Java's "uvlock": where a UV (0..16) of a face (0 down 1 up 2 north 3 south 4 west 5 east) goes when
+// its model is turned by the blockstate's x, then y (degrees), so the picture keeps its place in the
+// world. Java moves every corner's UV this way, explicit ones and those of turned elements included.
+std::pair<double, double> lockedUv(int face, int rx, int ry, double u, double v);
 // Why the baker leaves a Java block (no namespace) to the game on purpose, or nullopt.
 std::optional<std::string> blockSkipReason(std::string const& javaBlock);
 
@@ -213,8 +217,15 @@ std::string bakerVersion();
 // Stand-ins for vanilla Java models packs inherit from without shipping them
 // ("block/cube_all", "block/oak_button", ...). Used when neither source has the model.
 std::optional<std::string> builtinModel(std::string const& name);
+// A vanilla blockstate file or item definition (assets/minecraft/blockstates/*.json, items/*.json),
+// or the ones there are: from the player's jar (may be null), else as Tessera knows them.
+std::optional<std::string> readVanilla(Assets const* jar, std::string const& path);
+std::vector<std::string>   listVanilla(Assets const* jar, std::string const& prefix);
 // Bedrock texture names (under textures/blocks/) to try for a Java texture.
 std::vector<std::string> bedrockTextureNames(std::string const& javaTexture);
+// The Bedrock picture for a Java texture, laid out as Java's (a few lie turned in Bedrock, a chain is
+// two pictures there). load: a Bedrock texture by name, as bedrockTextureNames gives it.
+std::optional<Image> bedrockAsJava(std::string const& javaTexture, std::function<std::optional<Image>(std::string const& bedrockName)> const& load);
 
 // Java block name (no namespace) -> its Java states -> Bedrock name and states.
 struct BedrockState {

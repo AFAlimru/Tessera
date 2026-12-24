@@ -422,6 +422,25 @@ std::array<int, 3> rotDir(std::array<int, 3> d, int rx, int ry) {
     return d;
 }
 
+} // namespace
+
+std::pair<double, double> lockedUv(int face, int rx, int ry, double u, double v) {
+    if (face < 0 || face > 5) return {u, v};
+    std::string const from = kFaces[face];
+    // The point of the block's face where the picture has (u, v) when it is laid over the whole face...
+    P3 const p = from == "up"      ? P3{u, 16, v}
+               : from == "down"  ? P3{u, 0, 16 - v}
+               : from == "north" ? P3{16 - u, 16 - v, 0}
+               : from == "south" ? P3{u, 16 - v, 16}
+               : from == "west"  ? P3{0, 16 - v, u}
+                                 : P3{16, 16 - v, 16 - u};
+    // ...goes with the turn to another face: what that face shows there is what is wanted.
+    P3 const at = faceCoords(faceOfDir(rotDir(*dirOf(from), rx, ry)), rotPoint(p, rx, ry));
+    return {at.x, at.y};
+}
+
+namespace {
+
 P3 turnPoint(P3 const& p, Turn const& t) {
     double x = p.x - t.origin.x, y = p.y - t.origin.y, z = p.z - t.origin.z;
     double const r = t.angle * 3.14159265358979323846 / 180.0, c = std::cos(r), s = std::sin(r);
@@ -459,8 +478,19 @@ std::array<double, 6> affineFrom(std::array<std::pair<double, double>, 3> const&
 struct Part {
     std::string model;
     int         rx = 0, ry = 0;
-    bool        operator<(Part const& o) const { return std::tie(model, rx, ry) < std::tie(o.model, o.rx, o.ry); }
+    bool        uvlock = false; // Java's "uvlock": textures keep their place in the world as the model turns
+    bool        operator<(Part const& o) const {
+        return std::tie(model, rx, ry, uvlock) < std::tie(o.model, o.rx, o.ry, o.uvlock);
+    }
 };
+
+// Java's uvlock for the UVs of a face of a part turned by quarter turns (the face's own `rotation`
+// already applied): see lockedUv.
+void lockUvs(std::string const& fdir, int rx, int ry, std::array<std::pair<double, double>, 4>& uvs) {
+    for (int i = 0; i < 6; ++i)
+        if (fdir == kFaces[i])
+            for (auto& uv : uvs) uv = lockedUv(i, rx, ry, uv.first, uv.second);
+}
 
 using Tints = std::map<int, std::array<int, 3>>;
 
@@ -516,19 +546,19 @@ public:
     TrackedAssets(Assets const* inner, bool vanilla, Note note) : mInner(inner), mVanilla(vanilla), mNote(std::move(note)) {}
     std::optional<std::string> read(std::string const& path) const override {
         mNote(mVanilla ? 'v' : 'r', mVanilla ? std::string() : path);
-        return mInner->read(path);
+        return mInner ? mInner->read(path) : std::nullopt;
     }
     std::vector<std::string> readAll(std::string const& path) const override {
         mNote(mVanilla ? 'v' : 'a', mVanilla ? std::string() : path);
-        return mInner->readAll(path);
+        return mInner ? mInner->readAll(path) : std::vector<std::string>{};
     }
     std::vector<std::string> list(std::string const& prefix) const override {
         mNote(mVanilla ? 'v' : 'l', mVanilla ? std::string() : prefix);
-        return mInner->list(prefix);
+        return mInner ? mInner->list(prefix) : std::vector<std::string>{};
     }
 
 private:
-    Assets const* mInner;
+    Assets const* mInner; // null: nothing there, but asking is noted (a later one may have it)
     bool          mVanilla;
     Note          mNote;
 };
@@ -540,10 +570,8 @@ public:
         auto note = [this](char kind, std::string const& key) { this->note(kind, key); };
         mTrackedPack = std::make_unique<TrackedAssets>(mOpt.pack, false, note);
         mOpt.pack    = mTrackedPack.get();
-        if (mOpt.vanilla) {
-            mTrackedVanilla = std::make_unique<TrackedAssets>(mOpt.vanilla, true, note);
-            mOpt.vanilla    = mTrackedVanilla.get();
-        }
+        mTrackedVanilla = std::make_unique<TrackedAssets>(mOpt.vanilla, true, note);
+        mOpt.vanilla    = mTrackedVanilla.get();
         if (mOpt.packBedrockTexture)
             mOpt.packBedrockTexture = [this, f = mOpt.packBedrockTexture](std::string const& n) {
                 this->note('u', n);
@@ -1496,6 +1524,9 @@ private:
     }
 
     static std::optional<std::string> resolveRef(Model const& m, std::string ref) {
+        // Java takes a face's texture as one of the model's keys with or without the '#' (its own
+        // heavy core leaves it out).
+        if (!ref.starts_with("#") && m.textures.contains(ref)) ref.insert(ref.begin(), '#');
         for (int i = 0; i < 8; ++i) {
             if (!ref.starts_with("#")) return ref;
             auto it = m.textures.find(ref.substr(1));
@@ -1550,6 +1581,7 @@ private:
                     std::array<std::pair<double, double>, 4> uvs{{{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}}};
                     int const r = ((fc.rotation / 90) % 4 + 4) % 4;
                     if (r) std::rotate(uvs.begin(), uvs.end() - r, uvs.end());
+                    if (part.uvlock) lockUvs(fdir, part.rx, part.ry, uvs); // a turned element's too, as in Java
                     auto ref = resolveRef(*m, fc.texture);
                     if (!ref || ref->empty()) continue;
                     Image const* tex = javaTex(*ref);
@@ -1703,6 +1735,7 @@ private:
                     std::array<std::pair<double, double>, 4> uvs{{{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}}};
                     int const r = ((fc.rotation / 90) % 4 + 4) % 4;
                     if (r) std::rotate(uvs.begin(), uvs.end() - r, uvs.end());
+                    if (part.uvlock) lockUvs(fdir, part.rx, part.ry, uvs); // a turned element's too, as in Java
                     if (insideOut(fdir, el.from, el.to)) { // wound the other way: its other side shows
                         std::swap(oc->corners[1], oc->corners[3]);
                         std::swap(uvs[1], uvs[3]);
@@ -2066,7 +2099,7 @@ private:
 
     std::map<std::string, std::string> const& facesFor(std::vector<Part> const& parts, Tints const& tints) {
         std::string key;
-        for (auto const& p : parts) key += std::format("{}|{}|{};", p.model, p.rx, p.ry);
+        for (auto const& p : parts) key += std::format("{}|{}|{}{};", p.model, p.rx, p.ry, p.uvlock ? "|u" : "");
         for (auto const& [i, c] : tints) key += std::format("t{}={},{},{};", i, c[0], c[1], c[2]);
         if (mSideTintMask) key += "mask;";
         if (auto it = mFaceCache.find(key); it != mFaceCache.end()) {
@@ -2127,6 +2160,22 @@ private:
         return mFaceCache[key] = std::move(rep);
     }
 
+    // A value written as another type (text, say) counts as not written: value() would throw, and
+    // one slip in one file would stop the whole bake.
+    static int intOf(Json const& e, char const* key, int fallback) {
+        auto const it = e.find(key);
+        return it != e.end() && it->is_number() ? it->get<int>() : fallback;
+    }
+    static Part partOf(Json const& e) {
+        Part p;
+        if (!e.is_object()) return p;
+        if (auto const m = e.find("model"); m != e.end() && m->is_string()) p.model = m->get<std::string>();
+        p.rx = intOf(e, "x", 0);
+        p.ry = intOf(e, "y", 0);
+        if (auto const u = e.find("uvlock"); u != e.end() && u->is_boolean()) p.uvlock = u->get<bool>();
+        return p;
+    }
+
     // The alternatives a state can come out as: Java picks one of a variant's list by block
     // position, weighted. Multipart files give one (their first "apply" stands for all).
     struct Choice {
@@ -2150,8 +2199,8 @@ private:
                 std::vector<Choice> out;
                 auto add = [&](Json const& e) {
                     if (!e.is_object()) return;
-                    Part const p{e.value("model", std::string{}), e.value("x", 0), e.value("y", 0)};
-                    int const  w = std::max(1, e.value("weight", 1));
+                    Part const p = partOf(e);
+                    int const  w = std::max(1, intOf(e, "weight", 1));
                     for (auto& c : out)
                         if (!(c.parts[0] < p) && !(p < c.parts[0])) { // the same again: one alternative, heavier
                             c.weight += w;
@@ -2183,15 +2232,16 @@ private:
         std::vector<Json> out;
         for (auto const& text : mOpt.pack->readAll(path))
             if (auto j = parseJson(text); j && j->is_object()) out.push_back(std::move(*j));
-        if (out.empty() && mOpt.vanilla)
-            if (auto j = parseJson(mOpt.vanilla->read(path)); j && j->is_object()) out.push_back(std::move(*j));
+        if (out.empty())
+            if (auto j = parseJson(readVanilla(mOpt.vanilla, path)); j && j->is_object()) out.push_back(std::move(*j));
         return out;
     }
+
 
     static std::vector<Part> blockstateParts(Json const& bs, StateMap const& state) {
         auto pick = [](Json const& v) {
             Json const& e = v.is_array() ? (v.empty() ? Json::object() : v[0]) : v;
-            return Part{e.value("model", std::string{}), e.value("x", 0), e.value("y", 0)};
+            return partOf(e);
         };
         if (auto variants = bs.find("variants"); variants != bs.end() && variants->is_object()) {
             for (auto const& [key, v] : variants->items()) {
@@ -2266,19 +2316,19 @@ private:
     }
 
     std::set<std::string> touchedBlocks() {
-        auto names = [](Assets const& src, std::string const& dir, std::string const& ext) {
+        std::string const kStatesDir = "assets/minecraft/blockstates/";
+        auto names = [](std::vector<std::string> const& paths, std::string const& dir, std::string const& ext) {
             std::set<std::string> out;
-            for (auto const& path : src.list(dir))
+            for (auto const& path : paths)
                 if (path.size() > dir.size() + ext.size() && path.ends_with(ext))
                     out.insert(path.substr(dir.size(), path.size() - dir.size() - ext.size()));
             return out;
         };
         std::set<std::string> touched;
-        for (auto const& n : names(*mOpt.pack, "assets/minecraft/blockstates/", ".json"))
+        for (auto const& n : names(mOpt.pack->list(kStatesDir), kStatesDir, ".json"))
             if (n.find('/') == std::string::npos) touched.insert(n);
-        if (!mOpt.vanilla) return touched;
-        auto const packModels   = names(*mOpt.pack, "assets/minecraft/models/", ".json");
-        auto const packTextures = names(*mOpt.pack, "assets/minecraft/textures/", ".png");
+        auto const packModels   = names(mOpt.pack->list("assets/minecraft/models/"), "assets/minecraft/models/", ".json");
+        auto const packTextures = names(mOpt.pack->list("assets/minecraft/textures/"), "assets/minecraft/textures/", ".png");
         auto       modelTouched = [&](std::string const& ref) {
             std::string const name = stripNs(ref);
             if (packModels.contains(name)) return true;
@@ -2292,9 +2342,9 @@ private:
                 if (t.plain && packTextures.contains(stripNs(t.value))) return true;
             return false;
         };
-        for (auto const& n : names(*mOpt.vanilla, "assets/minecraft/blockstates/", ".json")) {
+        for (auto const& n : names(listVanilla(mOpt.vanilla, kStatesDir), kStatesDir, ".json")) {
             if (n.find('/') != std::string::npos || touched.contains(n)) continue;
-            auto bs = parseJson(mOpt.vanilla->read("assets/minecraft/blockstates/" + n + ".json"));
+            auto bs = parseJson(readVanilla(mOpt.vanilla, kStatesDir + n + ".json"));
             if (!bs || !bs->is_object()) continue;
             for (auto const& m : blockstateModels(*bs))
                 if (modelTouched(m)) {
@@ -2437,7 +2487,21 @@ Baker::UnitRules Baker::blockUnit(std::string const& block) {
 
         std::set<std::string> seen;
         int                   count = 0;
-        for (auto const& [jprops, row] : rows) {
+        // The table goes back to old versions of Java, which named some states otherwise (a creaking heart was
+        // "active" before it had a "creaking_heart_state"). Today's come first: where a pack's file still has the
+        // old names too, theirs must not take the Bedrock state they share with a new one.
+        auto propertyNames = [](std::string const& props) {
+            std::string names;
+            for (auto const& [k, v] : parseProps(props)) names += k + ",";
+            return names;
+        };
+        std::string today;
+        int         newest = -1;
+        for (auto const& [jprops, row] : rows)
+            if (row.dataVersion > newest) newest = row.dataVersion, today = propertyNames(jprops);
+        std::vector<std::pair<std::string, BedrockState>> ordered(rows.begin(), rows.end());
+        std::stable_partition(ordered.begin(), ordered.end(), [&](auto const& r) { return propertyNames(r.first) == today; });
+        for (auto const& [jprops, row] : ordered) {
             StateMap state = parseProps(jprops);
             // Panes, bars, fences and walls: Bedrock keeps no connection states, so the table's
             // rows leave them out. Their faces are baked as if joined on every side (the full
@@ -2508,7 +2572,9 @@ Baker::UnitRules Baker::blockUnit(std::string const& block) {
                 mSideTintMask = block == "grass_block";
                 if (geometry.is_array() && !geometry.empty()) {
                     // P5: drawn as its own shape; no face images needed
-                } else if (parts.size() == 1) { // one model: bake it unrotated, let Tessera turn it
+                } else if (parts.size() == 1 && !(parts[0].uvlock && (parts[0].rx || parts[0].ry))) {
+                    // one model: bake it unrotated, let Tessera turn it (with uvlock the textures
+                    // must not turn with it, so that one is baked turned, below)
                     rx  = parts[0].rx;
                     ry  = parts[0].ry;
                     rep = facesFor({Part{parts[0].model, 0, 0}}, tints);
@@ -2558,10 +2624,9 @@ std::vector<std::pair<std::string, bool>> Baker::itemList() {
         own.insert(path);
         out.emplace_back(path, false);
     }
-    if (mOpt.vanilla)
-        for (auto const& path : mOpt.vanilla->list(std::string(kItemsDir)))
-            if (path.ends_with(".json") && path.find('/', kItemsDir.size()) == std::string::npos && !own.contains(path))
-                out.emplace_back(path, true);
+    for (auto const& path : listVanilla(mOpt.vanilla, std::string(kItemsDir)))
+        if (path.ends_with(".json") && path.find('/', kItemsDir.size()) == std::string::npos && !own.contains(path))
+            out.emplace_back(path, true);
     return out;
 }
 
@@ -2637,7 +2702,7 @@ Baker::UnitRules Baker::itemUnit(std::string const& path, bool vanilla, std::str
                 ++mResult.itemShapes;
             }
         };
-        add(path, vanilla ? mOpt.vanilla->read(path) : mOpt.pack->read(path), vanilla);
+        add(path, vanilla ? readVanilla(mOpt.vanilla, path) : mOpt.pack->read(path), vanilla);
     });
 }
 

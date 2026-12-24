@@ -3,6 +3,7 @@
 // not copied from the game.
 #include "core/java/JavaPack.h"
 
+#include <algorithm>
 #include <format>
 #include <map>
 #include <string_view>
@@ -11,9 +12,13 @@ namespace tessera::java {
 namespace detail {
 void addBlockStandIns(std::map<std::string, std::string>& m); // BuiltinBlocks.cpp
 std::string blocksStamp();
+void addShapeStandIns(std::map<std::string, std::string>& m); // BuiltinShapes.cpp
+std::string shapesStamp();
+std::string statesStamp(); // BuiltinStates.cpp
+std::string renamedBlockTexture(std::string_view name); // BedrockNames.cpp
 }
 
-std::string builtinStamp() { return std::string(__DATE__ " " __TIME__ " ") + detail::blocksStamp(); }
+std::string builtinStamp() { return std::string(__DATE__ " " __TIME__ " ") + detail::blocksStamp() + " " + detail::shapesStamp() + " " + detail::statesStamp(); }
 namespace {
 
 std::string cube(std::string_view down, std::string_view up, std::string_view north, std::string_view south,
@@ -24,10 +29,11 @@ std::string cube(std::string_view down, std::string_view up, std::string_view no
     );
 }
 
-std::string box(double x0, double y0, double z0, double x1, double y1, double z1, std::string_view texture) {
+std::string box(double x0, double y0, double z0, double x1, double y1, double z1, std::string_view texture, bool cullDown) {
     std::string faces;
     for (auto const* f : {"down", "up", "north", "south", "west", "east"})
-        faces += std::format(R"({}"{}":{{"texture":"{}"}})", faces.empty() ? "" : ",", f, texture);
+        faces += std::format(R"({}"{}":{{"texture":"{}"{}}})", faces.empty() ? "" : ",", f, texture,
+                             cullDown && f[0] == 'd' ? R"(,"cullface":"down")" : "");
     return std::format(
         R"({{"parent":"block/block","elements":[{{"from":[{},{},{}],"to":[{},{},{}],"faces":{{{}}}}}]}})", x0, y0, z0, x1, y1,
         z1, faces
@@ -37,11 +43,12 @@ std::string box(double x0, double y0, double z0, double x1, double y1, double z1
 std::map<std::string, std::string> const& templates() {
     static std::map<std::string, std::string> const t = [] {
         std::map<std::string, std::string> m;
-        m["block/block"]      = "{}";
+        m["block/block"]      = R"({"textures":{}})"; // (how it is shown: BuiltinViews.inc)
         // Item models: flat icons from layer0, layer1, ...
         m["item/generated"] = R"({"parent":"builtin/generated"})";
         m["item/handheld"]  = R"({"parent":"item/generated"})";
         m["item/handheld_rod"] = R"({"parent":"item/handheld"})";
+        m["item/handheld_mace"] = R"({"parent":"item/handheld"})";
         m["block/thin_block"] = R"({"parent":"block/block"})";
         m["block/cube"] =
             R"({"parent":"block/block","elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{)"
@@ -49,15 +56,12 @@ std::map<std::string, std::string> const& templates() {
             R"("north":{"texture":"#north","cullface":"north"},"south":{"texture":"#south","cullface":"south"},)"
             R"("west":{"texture":"#west","cullface":"west"},"east":{"texture":"#east","cullface":"east"}}}]})";
         m["block/cube_all"]               = cube("#all", "#all", "#all", "#all", "#all", "#all", "#all");
-        m["block/cube_mirrored_all"]      = cube("#all", "#all", "#all", "#all", "#all", "#all", "#all");
         m["block/cube_column"]            = cube("#end", "#end", "#side", "#side", "#side", "#side", "#side");
-        m["block/cube_column_horizontal"] = cube("#side", "#side", "#end", "#end", "#side", "#side", "#side");
         m["block/cube_bottom_top"]        = cube("#bottom", "#top", "#side", "#side", "#side", "#side", "#side");
         m["block/cube_top"]               = cube("#side", "#top", "#side", "#side", "#side", "#side", "#side");
         m["block/orientable"]             = cube("#top", "#top", "#front", "#side", "#side", "#side", "#front");
         m["block/orientable_with_bottom"] = cube("#bottom", "#top", "#front", "#side", "#side", "#side", "#front");
         m["block/orientable_vertical"]    = cube("#side", "#front", "#side", "#side", "#side", "#side", "#side");
-        // A button: 6x2x4 pixels on the floor, 1 pixel high while pressed.
         // Two crossed planes (flowers, saplings, amethyst buds...), as vanilla's block/cross.
         auto cross = [](char const* tex, char const* tint) {
             std::string const face = std::format(R"("uv":[0,0,16,16],"texture":"{}"{})", tex, tint);
@@ -69,8 +73,12 @@ std::map<std::string, std::string> const& templates() {
         };
         m["block/cross"]        = cross("#cross", "");
         m["block/tinted_cross"] = cross("#cross", R"(,"tintindex":0)");
-        m["block/button"]         = box(5, 0, 6, 11, 2, 10, "#texture");
-        m["block/button_pressed"] = box(5, 0, 6, 11, 1, 10, "#texture");
+        // A button: 6x2x4 pixels on the floor, 1 pixel high while pressed.
+        m["block/button"]         = box(5, 0, 6, 11, 2, 10, "#texture", true);
+        m["block/button_pressed"] = // a hair higher than a pixel, with the picture's row above the usual one
+            R"({"parent":"block/block","elements":[{"from":[5,0,6],"to":[11,1.02,10],"faces":{"down":{"texture":"#texture","cullface":"down"},)"
+            R"("up":{"texture":"#texture"},"north":{"uv":[5,14,11,15],"texture":"#texture"},"south":{"uv":[5,14,11,15],"texture":"#texture"},)"
+            R"("west":{"uv":[6,14,10,15],"texture":"#texture"},"east":{"uv":[6,14,10,15],"texture":"#texture"}}}]})";
         for (auto const* kind : {"beehive", "bee_nest"}) {
             bool const        hive   = std::string_view(kind) == "beehive";
             std::string const side   = std::format("block/{}_side", kind);
@@ -82,28 +90,101 @@ std::map<std::string, std::string> const& templates() {
                 m[std::format("block/{}_{}", kind, fill)] = cube(bottom, top, front, side, side, side, side);
             }
         }
+        detail::addShapeStandIns(m);
         detail::addBlockStandIns(m);
         return m;
     }();
     return t;
 }
 
+// The vanilla models that only put pictures on a shape: name -> the model.
+std::map<std::string, std::string> const& named() {
+    struct Row {
+        char const *shape, *name, *pictures, *stems;
+    };
+    static constexpr Row kRows[] = {
+#include "core/java/BuiltinNames.inc"
+    };
+    static std::map<std::string, std::string> const all = [] {
+        auto words = [](std::string_view s, auto const& each) {
+            for (size_t from = 0; from <= s.size();) {
+                size_t const to = std::min(s.find(' ', from), s.size());
+                each(s.substr(from, to - from));
+                from = to + 1;
+            }
+        };
+        std::map<std::string, std::string> out;
+        for (auto const& row : kRows)
+            words(row.stems, [&](std::string_view stem) {
+                auto fill = [&](std::string_view s) {
+                    std::string r;
+                    for (char c : s) c == '*' ? void(r += stem) : void(r += c);
+                    return r;
+                };
+                std::string textures;
+                words(row.pictures, [&](std::string_view pair) {
+                    size_t const eq = pair.find('=');
+                    textures += std::format(R"({}"{}":"{}")", textures.empty() ? "" : ",", pair.substr(0, eq), fill(pair.substr(eq + 1)));
+                });
+                out[fill(row.name)] = std::format(R"({{"parent":"{}","textures":{{{}}}}})", row.shape, textures);
+            });
+        // Those on a shape Tessera does not have are as good as missing.
+        for (bool again = true; again;)
+            again = std::erase_if(out, [&](auto const& m) {
+                        std::string const parent = m.second.substr(11, m.second.find('"', 11) - 11);
+                        return !templates().contains(parent) && !out.contains(parent);
+                    }) > 0;
+        return out;
+    }();
+    return all;
+}
+
+// How a model is shown in the inventory, in the hand...: name -> the start of its file.
+std::map<std::string, std::string, std::less<>> const& views() {
+    struct Row {
+        char const *view, *models;
+    };
+    static constexpr Row kRows[] = {
+#include "core/java/BuiltinViews.inc"
+    };
+    static std::map<std::string, std::string, std::less<>> const all = [] {
+        auto next = [](std::string_view& from, char at) {
+            std::string_view const part = from.substr(0, from.find(at));
+            from.remove_prefix(std::min(from.size(), part.size() + 1));
+            return part;
+        };
+        std::map<std::string, std::string, std::less<>> out;
+        for (auto const& row : kRows) {
+            std::string display, light;
+            for (std::string_view view = row.view; !view.empty();) {
+                std::string_view   one   = next(view, ';');
+                std::string const  where = std::string(next(one, '='));
+                if (where == "light") {
+                    light = std::format(R"("gui_light":"{}",)", one);
+                    continue;
+                }
+                std::string how;
+                for (char const* what : {"rotation", "translation", "scale"})
+                    if (std::string_view const v = next(one, '/'); !v.empty()) how += std::format(R"({}"{}":[{}])", how.empty() ? "" : ",", what, v);
+                display += std::format(R"({}"{}":{{{}}})", display.empty() ? "" : ",", where, how);
+            }
+            for (std::string_view models = row.models; !models.empty();)
+                out[std::string(next(models, ' '))] = light + (display.empty() ? "" : "\"display\":{" + display + "},");
+        }
+        return out;
+    }();
+    return all;
+}
+
 } // namespace
 
 std::optional<std::string> builtinModel(std::string const& name) {
-    if (auto it = templates().find(name); it != templates().end()) return it->second;
-    // <material>_button[_pressed]: the button shape in the material's texture.
-    std::string_view n = name;
-    if (!n.starts_with("block/")) return std::nullopt;
-    n.remove_prefix(6);
-    bool const pressed = n.ends_with("_button_pressed");
-    if (!pressed && !n.ends_with("_button")) return std::nullopt;
-    std::string const material(n.substr(0, n.size() - (pressed ? 15 : 7)));
-    if (material.empty()) return std::nullopt;
-    bool const        stone   = material == "stone" || material == "polished_blackstone";
-    std::string const texture = "block/" + material + (stone ? "" : "_planks");
-    return std::format(R"({{"parent":"block/button{}","textures":{{"particle":"{}","texture":"{}"}}}})",
-                       pressed ? "_pressed" : "", texture, texture);
+    std::string const* text = nullptr;
+    if (auto it = templates().find(name); it != templates().end()) text = &it->second;
+    else if (auto n = named().find(name); n != named().end()) text = &n->second;
+    if (!text) return std::nullopt;
+    auto const view = views().find(name);
+    return view == views().end() ? *text : "{" + view->second + text->substr(1);
 }
 
 std::vector<std::string> bedrockTextureNames(std::string const& javaTexture) {
@@ -172,6 +253,11 @@ std::vector<std::string> bedrockTextureNames(std::string const& javaTexture) {
         std::string colour = base.substr(0, base.size() - suffix.size());
         if (colour == "light_gray") colour = "silver";
         out.push_back((suffix == "_stained_glass" ? "glass_" : "glass_pane_top_") + colour);
+    }
+    if (!javaTexture.starts_with("item/")) {
+        if (base == "chain" || base.ends_with("_chain")) // one picture in Java, two in Bedrock: see bedrockAsJava
+            for (char const* part : {"2", "1"}) out.push_back((base == "iron_chain" ? std::string("chain") : base) + part);
+        if (auto name = detail::renamedBlockTexture(base); !name.empty()) out.push_back(std::move(name));
     }
     out.push_back(base);
     return out;

@@ -294,13 +294,10 @@ std::unique_ptr<java::ZipAssets> openVanilla(std::string const& choice, std::str
 // win over the vanilla Java ones when the pack has no Java texture of that name).
 std::optional<java::Image> packBedrockTexture(java::Assets const& pack, std::string const& javaName) {
     std::string const dir = javaName.starts_with("item/") ? "textures/items/" : "textures/blocks/";
-    for (auto const& name : java::bedrockTextureNames(javaName))
-        for (char const* ext : {".png", ".tga"}) {
-            if (std::string_view(ext) == ".tga") continue; // only PNG is decoded here
-            if (auto bytes = pack.read(dir + name + ext))
-                if (auto img = java::decodePng(*bytes)) return img;
-        }
-    return std::nullopt;
+    return java::bedrockAsJava(javaName, [&](std::string const& name) -> std::optional<java::Image> {
+        auto bytes = pack.read(dir + name + ".png"); // only PNG is decoded here
+        return bytes ? java::decodePng(*bytes) : std::nullopt;
+    });
 }
 
 // ---------------------------------------------------------------------------

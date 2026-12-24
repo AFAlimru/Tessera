@@ -1,3 +1,4 @@
+#include "game/StudioLink.h"
 #include "game/JavaPacks.h"
 #include "core/java/ZipAssets.h"
 
@@ -263,9 +264,11 @@ public:
         // Tessera reads the PNGs itself.
         if (!mFolder->empty()) {
             std::string const dir = javaName.starts_with("item/") ? "textures/items/" : "textures/blocks/";
-            for (auto const& name : java::bedrockTextureNames(javaName))
-                if (auto png = mFolder->read(dir + name + ".png"))
-                    if (auto image = java::decodePng(*png); image && !image->empty()) return turnDust(javaName, name, std::move(*image));
+            if (auto image = java::bedrockAsJava(javaName, [&](std::string const& name) -> std::optional<java::Image> {
+                    auto png = mFolder->read(dir + name + ".png");
+                    return png ? java::decodePng(*png) : std::nullopt;
+                }))
+                return image;
         }
         {
             std::lock_guard lock(mListMutex);
@@ -309,30 +312,31 @@ public:
     std::optional<java::Image> bedrockTexture(std::string const& javaName) const {
         // Java "item/x" textures live under Bedrock's textures/items/.
         std::string const dir = javaName.starts_with("item/") ? "textures/items/" : "textures/blocks/";
-        for (auto const& name : java::bedrockTextureNames(javaName)) {
+        return java::bedrockAsJava(javaName, [&](std::string const& name) -> std::optional<java::Image> {
             try {
                 std::unique_lock load(gTextureLoadMutex); // bakes run on several threads; the game's loader one at a time
                 mce::Image image =
                     static_cast<ResourceLoader const&>(mPacks).loadTexture(userPath(dir + name));
                 load.unlock();
-                if (image.isEmpty() || image.imageFormat != mce::ImageFormat::RGBA8Unorm || image.mDepth > 1) continue;
+                if (image.isEmpty() || image.imageFormat != mce::ImageFormat::RGBA8Unorm || image.mDepth > 1) return std::nullopt;
                 size_t const n = size_t(image.mWidth) * size_t(image.mHeight);
-                if (image.mImageBytes.size() < n * 4) continue;
+                if (image.mImageBytes.size() < n * 4) return std::nullopt;
                 java::Image out;
                 out.width  = int(image.mWidth);
                 out.height = int(image.mHeight);
                 out.pixels.resize(n);
                 std::memcpy(out.pixels.data(), image.mImageBytes.data(), n * 4);
-                out = turnDust(javaName, name, std::move(out));
                 if (!gDumpDir.empty()) {
                     std::string file = javaName;
                     std::replace(file.begin(), file.end(), '/', '_');
-                    std::ofstream(gDumpDir / (file + "__" + name + ".png"), std::ios::binary) << java::encodePng(out);
+                    file += "__" + name;
+                    std::replace(file.begin(), file.end(), '/', '_');
+                    std::ofstream(gDumpDir / (file + ".png"), std::ios::binary) << java::encodePng(out);
                 }
                 return out;
             } catch (...) {}
-        }
-        return std::nullopt;
+            return std::nullopt;
+        });
     }
 
 private:
@@ -1080,6 +1084,9 @@ Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(fl
     for (auto& [name, png] : pngs) baked.pngs.emplace_back(name, std::move(png));
     for (auto const& [name, list] : sources)
         for (auto const& s : list) baked.sources.emplace_back(name, s);
+    studiolink::count("java_rules", result.ruleCount);
+    studiolink::count("java_images", baked.pngs.size());
+    studiolink::count("java_problems", result.problems.size() + missing.size());
     if (gLog) {
         gLog->info("Java packs: {} rule(s), {} image(s); {} of {} unit(s) reused, {} baked; bake {} ms, images {} ms, total {} ms",
                    result.ruleCount, baked.pngs.size(), result.reused.size(), result.reused.size() + result.units.size(),
@@ -1125,7 +1132,7 @@ std::optional<Baked> takePrebaked(std::string const& key) {
 std::vector<std::pair<std::string, std::string>> bakeStack(ResourcePackManager& packs) {
     StackAssets assets(packs);
     if (assets.list(std::string(kBlockstates)).empty()
-        && (!gVanilla || (assets.list("assets/minecraft/models/").empty() && assets.list("assets/minecraft/textures/").empty()))) {
+        && assets.list("assets/minecraft/models/").empty() && assets.list("assets/minecraft/textures/").empty()) {
         std::lock_guard lock(gMutex);
         replaceSprites("tessera_java_", {});
         gRules.clear();
@@ -1206,6 +1213,7 @@ LL_TYPE_INSTANCE_HOOK(
         terrain         = name == "atlas.terrain";
         items           = name == "atlas.items";
     } catch (...) {}
+    if (items || terrain) studiolink::work();
     if (items) { // custom item textures (CIT)
         Json::Value copy(root);
         try {
@@ -1718,11 +1726,10 @@ std::optional<std::string> ItemSession::read(std::string const& path) { return m
 std::optional<java::Image> ItemSession::texture(std::string const& path) { return java::loadTexture(mImpl->options, path); }
 std::vector<std::pair<std::string, std::string>> ItemSession::vanillaDefinitions() {
     std::vector<std::pair<std::string, std::string>> out;
-    if (!gVanilla) return out;
     constexpr std::string_view dir = "assets/minecraft/items/";
-    for (auto const& path : gVanilla->list(std::string(dir))) {
+    for (auto const& path : java::listVanilla(gVanilla.get(), std::string(dir))) {
         if (!path.ends_with(".json") || path.find('/', dir.size()) != std::string::npos) continue;
-        if (auto text = gVanilla->read(path)) out.emplace_back(path, std::move(*text));
+        if (auto text = java::readVanilla(gVanilla.get(), path)) out.emplace_back(path, std::move(*text));
     }
     return out;
 }
@@ -1738,7 +1745,7 @@ void prebake(ResourcePackManager& packs, std::function<void(float)> const& progr
     StackAssets       assets(packs);
     std::string const key = assets.key();
     if (assets.list(std::string(kBlockstates)).empty()
-        && (!gVanilla || (assets.list("assets/minecraft/models/").empty() && assets.list("assets/minecraft/textures/").empty())))
+        && assets.list("assets/minecraft/models/").empty() && assets.list("assets/minecraft/textures/").empty())
         return; // nothing to bake: the atlas build finds that quickly itself
     Baked baked = bakeWithStore(assets, progress);
     std::lock_guard lock(gPrebakedMutex);
@@ -1815,7 +1822,7 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& cacheDir) {
                 logger.info("Java packs: vanilla assets from {} ({} files)", jar.string(), zip->size());
                 gVanilla = std::move(zip);
             } else logger.warn("Java packs: {} could not be read as a Java client jar", jar.string());
-        } else if (!off) logger.info("Java packs: no Java client jar found; packs that only change vanilla models are left out");
+        } else if (!off) logger.info("Java packs: no Java client jar found; using what Tessera knows of the vanilla models");
     } catch (...) {}
     int failures = 0;
     failures += AtlasHook::hook() != 0;

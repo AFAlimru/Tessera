@@ -1,3 +1,4 @@
+#include "game/StudioLink.h"
 #include "game/Items.h"
 #include "game/Engine.h"
 #include "game/FolderPacks.h"
@@ -1268,6 +1269,8 @@ void collectDefinitions(ResourcePackManager& packs, javapacks::ItemSession& sess
     } catch (...) {
         if (gLog) gLog->warn("item definitions: reading the Java client's definitions failed");
     }
+    studiolink::count("item_defs", used);
+    studiolink::count("item_icons", drawn);
     if (gLog && (!files.empty() || vanillaUsed))
         gLog->info("item definitions: {} of {} pack file(s) and {} of {} vanilla one(s) in use, {} icon(s)", used, files.size(),
                    vanillaUsed, vanillaCount, drawn);
@@ -1352,6 +1355,8 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
     }
     std::stable_sort(snap->rules.begin(), snap->rules.end(),
                      [](Live const& a, Live const& b) { return a.rule.weight > b.rule.weight; });
+    studiolink::count("cit_rules", snap->rules.size());
+    studiolink::count("cit_icons", sprites.size());
     if (gLog && (!files.empty()))
         gLog->info("CIT: {} rule(s) for {} item(s), {} icon(s) from {} file(s), {} skipped", snap->rules.size(),
                    snap->items.size(), sprites.size(), files.size(), skipped);
