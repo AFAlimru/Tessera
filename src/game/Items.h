@@ -7,6 +7,8 @@
 #include <memory>
 
 class ItemStack;
+class ResourcePackManager;
+
 namespace tessera::java {
 struct HandMesh;
 }

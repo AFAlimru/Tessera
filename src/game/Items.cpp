@@ -42,8 +42,6 @@
 #include "mc/deps/core/file/Path.h"
 #include "mc/world/actor/player/Inventory.h"
 #include "mc/world/PlayerUIContainer.h"
-#include "mc/resources/PackInstance.h"
-#include "mc/resources/ResourcePack.h"
 #include "mc/resources/ResourcePackManager.h"
 #include "mc/world/item/BlockItem.h"
 #include "mc/world/item/HumanoidArmorItem.h"
@@ -1144,26 +1142,8 @@ std::shared_ptr<java::HandMesh const> handMeshOf(javapacks::ItemSession& session
     return out;
 }
 
-void collectDefinitions(ResourcePackManager& packs, javapacks::ItemSession& session, Snapshot& snap, std::vector<ctm::Sprite>& sprites) {
+void collectDefinitions(javapacks::ItemSession& session, Snapshot& snap, std::vector<ctm::Sprite>& sprites) {
     std::set<std::string> files;
-    try {
-        packs.iteratePacks([&](PackInstance const& instance) {
-            ResourcePack const& pack = *instance.mPack;
-            pack.forEachIn(
-                Core::Path{std::string("assets/minecraft/items")},
-                [&](Core::Path const& file) {
-                    std::string path = file.value;
-                    std::replace(path.begin(), path.end(), '\\', '/');
-                    auto const at = path.find("items/");
-                    if (at == std::string::npos || !path.ends_with(".json")) return;
-                    files.insert("assets/minecraft/" + path.substr(at));
-                },
-                instance.mSubpackIndex, true
-            );
-        });
-    } catch (...) {
-        if (gLog) gLog->warn("item definitions: listing pack files failed");
-    }
     for (auto const& path : folderpacks::current()->list("assets/minecraft/items/"))
         if (path.ends_with(".json")) files.insert(path);
     int drawn = 0, used = 0, vanillaUsed = 0;
@@ -1278,25 +1258,6 @@ void collectDefinitions(ResourcePackManager& packs, javapacks::ItemSession& sess
 
 std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
     std::set<std::string> files;
-    try {
-        packs.iteratePacks([&](PackInstance const& instance) {
-            ResourcePack const& pack = *instance.mPack;
-            for (std::string_view dir : {"assets/minecraft/optifine/cit", "assets/minecraft/mcpatcher/cit"})
-                pack.forEachIn(
-                    Core::Path{std::string(dir)},
-                    [&](Core::Path const& file) {
-                        std::string path = file.value;
-                        std::replace(path.begin(), path.end(), '\\', '/');
-                        auto const at = path.find(std::string(dir.substr(17)) + "/"); // "optifine/cit/"
-                        if (at == std::string::npos || !path.ends_with(".properties")) return;
-                        files.insert("assets/minecraft/" + path.substr(at));
-                    },
-                    instance.mSubpackIndex, true
-                );
-        });
-    } catch (...) {
-        if (gLog) gLog->warn("CIT: listing pack files failed");
-    }
     for (auto const& path : folderpacks::current()->list("assets/minecraft/optifine/cit/"))
         if (path.ends_with(".properties")) files.insert(path);
     for (auto const& path : folderpacks::current()->list("assets/minecraft/mcpatcher/cit/"))
@@ -1340,7 +1301,7 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
         for (auto const& item : rule->items) snap->items.insert(item);
         snap->rules.push_back({std::move(*rule), found->second});
     }
-    collectDefinitions(packs, session, *snap, sprites);
+    collectDefinitions(session, *snap, sprites);
 
     // Items whose class draws its icon with an unexported override get that override hooked.
     for (auto const& name : snap->items) {

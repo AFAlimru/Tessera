@@ -35,6 +35,7 @@
 #include "mc/platform/UUID.h"
 #include "mc/resources/IResourcePackRepository.h"
 #include "mc/resources/Pack.h"
+#include "mc/resources/PackAccessStrategy.h"
 #include "mc/resources/PackInstance.h"
 #include "mc/resources/ResourcePack.h"
 #include "mc/resources/ResourcePackLoader.h"
@@ -58,6 +59,7 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifdef _WIN32
@@ -325,6 +327,21 @@ bool apply(IMinecraftGame& game) {
     return true;
 }
 
+// Does the pack hold Java-format files? Tessera reads those only from its own folder.
+bool hasJavaFiles(ResourcePack const& pack) {
+    bool java = false;
+    try {
+        pack.forEachIn(Core::Path{std::string("assets/minecraft")}, [&](Core::Path const&) { java = true; }, 0, false);
+    } catch (...) {}
+    return java;
+}
+
+// One of three texts, in the game's language.
+char const* tr(char const* hant, char const* hans, char const* en) {
+    int const lang = ui::packscreen::language();
+    return lang == 0 ? hant : lang == 1 ? hans : en;
+}
+
 // The global packs for the pack screen's second tab (main thread: reads the repository).
 void collectGlobalPacks() {
     std::vector<ui::packscreen::GlobalPack> out;
@@ -334,6 +351,7 @@ void collectGlobalPacks() {
         return;
     }
     logStacks(client->getMinecraftGame().getResourcePackManager(), "window opened");
+    auto const inFolder = folderpacks::ids();
     auto add = [&](Entry const& e, bool on) {
         ui::packscreen::GlobalPack g;
         g.id   = e.id;
@@ -348,9 +366,8 @@ void collectGlobalPacks() {
                 std::string png;
                 if (e.pack->getResource(Core::PathView{std::string("pack_icon.png")}, png, 0)) g.iconPng = std::move(png);
             } catch (...) {}
-            try {
-                e.pack->forEachIn(Core::Path{std::string("assets/minecraft")}, [&](Core::Path const&) { g.java = true; }, 0, false);
-            } catch (...) {}
+            g.java     = hasJavaFiles(*e.pack);
+            g.inFolder = g.java && inFolder.contains(e.id);
         }
         out.push_back(std::move(g));
     };
@@ -376,6 +393,78 @@ void applyGlobalOrder(std::vector<std::string> const& ids) {
     if (gLog) gLog->info("pack screen: setting the global stack ({} pack(s))", gActive.size());
     ui::log::info("pack menu: setting the global stack ({} pack(s))", gActive.size());
     apply(client->getMinecraftGame());
+}
+
+// The copy button of the pack screen: the chosen global packs go to Tessera's folder, on a
+// thread of their own; frame() reloads when it is done.
+std::atomic<int> gCopied{-1}; // packs copied, once the thread is done
+int              gCopyAsked = 0;
+
+void copyToFolder(std::vector<std::string> const& ids) {
+    std::vector<folderpacks::Import> list;
+    for (auto const& id : ids)
+        for (auto const& e : gAllEntries) {
+            if (e.id != id || !e.pack) continue;
+            try {
+                std::string const at = e.pack->mImpl.get()->mPack.get()->mAccessStrategy->getPackLocation().mPath->value;
+                list.push_back({std::filesystem::path(std::u8string(at.begin(), at.end())), e.name, e.subpack});
+            } catch (...) {
+                if (gLog) gLog->warn("pack folder: {} has no place on disk", e.name);
+            }
+        }
+    gCopyAsked = int(ids.size());
+    chat(tr("Tessera：正在複製材質包…", "Tessera：正在复制资源包…", "Tessera: copying packs..."));
+    std::thread([list = std::move(list)] {
+        int n = 0;
+        try {
+            n = folderpacks::importPacks(list);
+        } catch (...) {}
+        gCopied.store(n);
+    }).detach();
+}
+
+// Main thread, each frame: the copying is done.
+void pollCopy() {
+    int const n = gCopied.exchange(-1);
+    if (n < 0) return;
+    if (n < gCopyAsked)
+        chat(std::vformat(
+            tr("Tessera：複製了 {} 個材質包，{} 個失敗（原因在記錄檔）", "Tessera：复制了 {} 个资源包，{} 个失败（原因在日志里）",
+               "Tessera: copied {} pack(s), {} failed (see the log)"),
+            std::make_format_args(n, static_cast<int const&>(gCopyAsked - n))
+        ));
+    requestHotReload(); // also for changes made in the window before
+}
+
+// Once per game start, some seconds into the first world: switched-on global packs whose Java
+// files are not used, as Tessera reads them only from its own folder (up to 1.2.0 it read these too).
+void noticeJavaFiles() {
+    static int waited = 0;
+    if (waited < 0) return;
+    auto client = ll::service::getClientInstance();
+    if (!client || !client->getLevel() || !client->getLocalPlayer()) {
+        waited = 0;
+        return;
+    }
+    if (++waited < 300 || ui::packscreen::isOpen()) return;
+    waited = -1;
+    if (!loadPacks(client->getMinecraftGame())) return;
+    std::string names;
+    int         count    = 0;
+    auto const  inFolder = folderpacks::ids();
+    for (auto const& e : gActive) {
+        if (!e.pack || inFolder.contains(e.id) || !hasJavaFiles(*e.pack)) continue;
+        if (++count <= 3) names += (names.empty() ? "" : ", ") + e.name;
+    }
+    if (count == 0) return;
+    if (count > 3) names += ", ...";
+    if (gLog) gLog->info("{} active global pack(s) with Java files not in Tessera's folder: {}", count, names);
+    readLanguage(client->getMinecraftGame());
+    chat(std::string(tr("§eTessera 現在只從自己的資料夾讀 Java 檔案，這些全域資源的 Java 效果沒有生效：§r", "§eTessera 现在只从自己的文件夹读取 Java 文件，这些全局资源的 Java 效果没有生效：§r",
+                        "§eTessera now reads Java files only from its own folder, so the Java look of these global packs is off: §r"))
+         + names);
+    chat(tr("§e按 F3+P →「全域資源」→「複製到 Tessera 資料夾」就能恢復。", "§e按 F3+P →“全局资源”→“复制到 Tessera 文件夹”就能恢复。",
+            "§ePress F3+P > Global Resources > Copy to Tessera Folder to bring it back."));
 }
 
 // The game's language, from its options (game_language:zh_TW), for Tessera's own screens.
@@ -524,7 +613,7 @@ void showMain() {
     );
     json += std::format(
         R"(,{{"type":"label","text":"{}"}})",
-        escape(std::format("§lJava 材質包§r：Java 材質包的 .zip 或資料夾直接放進 {}，排在全域資源之上。{}", folderText(),
+        escape(std::format("§lTessera 資料夾§r：把 .mcpack 放進 {}，Tessera 只從這裡讀 Java 格式的檔案。{}", folderText(),
                            folderCount ? "" : "\n（資料夾裡還沒有材質包）"))
     );
     for (size_t i = 0; i < gRows.size(); ++i) {
@@ -825,6 +914,11 @@ void frame() {
             if (gLog) gLog->error("pack screen: setting the global stack threw");
         }
     }
+    if (std::vector<std::string> ids; ui::packscreen::takeCopyRequest(ids)) copyToFolder(ids);
+    pollCopy();
+    try {
+        noticeJavaFiles();
+    } catch (...) {}
     if (gModsPressed.exchange(false) && !ui::modmenulink::openMenu()) chat("Tessera: ModMenuBE is not ready yet");
     if (gButtonPressed.exchange(false)) {
         try {
@@ -853,6 +947,7 @@ void frame() {
             else if (action == "global") ui::packscreen::testShowTab(1);
             else if (action == "help") ui::packscreen::testShowTab(2);
             else if (action.starts_with("gapply")) ui::packscreen::testToggleGlobalAndApply(action.size() > 7 ? action.substr(7) : std::string());
+            else if (action == "copy") ui::packscreen::testCopy();
             else if (action == "reload") requestHotReload();
             else if (action == "loading_on" || action == "loading_off") loading::setEnabled(action == "loading_on");
             else if (!openScreen()) open();

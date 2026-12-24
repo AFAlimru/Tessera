@@ -9,7 +9,6 @@
 class Block;
 class BlockPos;
 class BlockSource;
-class ResourcePackManager;
 class Tessellator;
 
 namespace ll::io {
@@ -28,9 +27,9 @@ struct Sprite {
     std::string png;
 };
 
-// Atlas build: reads assets/minecraft/optifine/ctm/**.properties from the pack stack
-// and returns the tile images to add to the terrain atlas.
-std::vector<Sprite> collect(ResourcePackManager& packs);
+// Atlas build: reads assets/minecraft/optifine/ctm/**.properties from Tessera's
+// pack folder // and returns the tile images to add to the terrain atlas.
+std::vector<Sprite> collect();
 
 // After block textures are (re)loaded: looks up where tiles and matched textures
 // ended up in the atlas.

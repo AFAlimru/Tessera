@@ -99,8 +99,9 @@ uint64_t fnv(void const* data, size_t size, uint64_t h = 1469598103934665603ull)
 
 constexpr std::string_view kBlockstates = "assets/minecraft/blockstates/";
 
-// Tessera's own pack folder on top of the active pack stack, seen as one Java pack (the
-// highest pack holding a file wins).
+// The Java files of Tessera's own pack folder, seen as one Java pack (the highest pack holding
+// a file wins). The game's packs (Global Resources, a world's or server's) are not read for
+// them; only the Bedrock textures the game shows are, to stand in for pictures a Java model names.
 // Diagnostics: when data/dump_fallback.txt exists, stand-in textures are written to data/fallback/.
 std::filesystem::path gDumpDir;
 
@@ -112,13 +113,11 @@ public:
 
     std::optional<std::string> read(std::string const& path) const override {
         if (!mayHave(path)) return std::nullopt;
-        if (auto r = mFolder->read(path)) return r;
-        return gameRead(path);
+        return mFolder->read(path);
     }
 
-    // False for a model, texture or blockstate file that no pack lists: asking the game's
-    // loader for it would look through every pack (most of a bake's reads are such misses:
-    // a file the pack does not have, read from the vanilla assets instead).
+    // False for a model, texture or blockstate file that no pack lists: most of a bake's reads
+    // are such misses (a file the pack does not have, read from the vanilla assets instead).
     bool mayHave(std::string const& path) const {
         if (!path.ends_with(".json") && !path.ends_with(".png")) return true;
         std::string prefix;
@@ -133,11 +132,11 @@ public:
         std::unordered_set<std::string> known(names.begin(), names.end());
         std::lock_guard                 lock(mListMutex);
         auto const&                     set = mKnown.emplace(prefix, std::move(known)).first->second;
-        return set.empty() || set.contains(path); // nothing listed (or listing failed): ask the loader
+        return set.empty() || set.contains(path);
     }
 
-    // What read(path) gives, as a stamp, when Tessera's pack folder serves it (see
-    // java::Assets::stamp); nothing when the file is the game's packs' or not known that way.
+    // What read(path) gives, as a stamp (see java::Assets::stamp); nothing when no pack has the
+    // file or it is not known that way.
     std::optional<uint64_t> readStamp(std::string const& path) const {
         if (!mayHave(path)) return std::nullopt; // (no file: nothing to read anyway)
         auto s = mFolder->stamp(path);
@@ -156,7 +155,8 @@ public:
         return it != mKnown.end() && it->second.contains(path);
     }
 
-    // Which packs the stack is made of, in order (a prebake is for this stack only).
+    // Which packs a bake is made of, in order (a prebake is for these only): the game's packs
+    // too, whose Bedrock textures can stand in.
     std::string key() const {
         std::string out;
         try {
@@ -170,42 +170,10 @@ public:
         return out;
     }
 
-    // The game's pack stack only.
-    std::optional<std::string> gameRead(std::string const& path) const {
-        std::string out;
-        try {
-            if (static_cast<ResourceLoader const&>(mPacks).load(userPath(path), out)) return out;
-        } catch (...) {}
-        return std::nullopt;
-    }
+    // Every pack's copy of a file, highest pack first.
+    std::vector<std::string> readAll(std::string const& path) const override { return mFolder->readAll(path); }
 
-    // Every pack's copy of a blockstate file, highest pack first. Only files that list()
-    // saw in more than one pack are looked up pack by pack.
-    std::vector<std::string> readAll(std::string const& path) const override {
-        std::vector<std::string> out = mFolder->readAll(path);
-        auto const               top = gameRead(path);
-        if (!top) return out;
-        if (std::find(out.begin(), out.end(), *top) == out.end()) out.push_back(*top);
-        if (!path.starts_with(kBlockstates)) return out;
-        (void)list(std::string(kBlockstates));
-        {
-            std::lock_guard lock(mListMutex);
-            if (auto it = mCopies.find(path); it == mCopies.end() || it->second < 2) return out;
-        }
-        try {
-            mPacks.iteratePacks([&](PackInstance const& instance) {
-                std::string text;
-                if (instance.mPack->getResource(Core::PathView{path}, text, instance.mSubpackIndex)
-                    && std::find(out.begin(), out.end(), text) == out.end())
-                    out.push_back(std::move(text));
-            });
-        } catch (...) {
-            if (gLog) gLog->warn("Java packs: reading every copy of {} failed", path);
-        }
-        return out;
-    }
-
-    // Files under assets/minecraft/<blockstates|models|textures>/ of every pack in the stack
+    // Files under assets/minecraft/<blockstates|models|textures>/ of every pack
     // (blockstates directly in that folder; models and textures in any subfolder).
     std::vector<std::string> list(std::string const& prefix) const override {
         if (!prefix.starts_with("assets/minecraft/") || !prefix.ends_with("/")) return {};
@@ -213,47 +181,16 @@ public:
             std::lock_guard lock(mListMutex);
             if (auto it = mListed.find(prefix); it != mListed.end()) return it->second;
         }
-        bool const            flat = prefix == kBlockstates;
-        std::set<std::string>      names;
-        std::map<std::string, int> copies; // blockstate file -> packs holding it
-        int                        packs = 0;
-        try {
-            mPacks.iteratePacks([&](PackInstance const& instance) {
-                ++packs;
-                ResourcePack const& pack = *instance.mPack;
-                pack.forEachIn(
-                    Core::Path{prefix.substr(0, prefix.size() - 1)},
-                    [&](Core::Path const& file) {
-                        std::string path = file.value;
-                        std::replace(path.begin(), path.end(), '\\', '/');
-                        auto const at = path.rfind(prefix);
-                        if (at == std::string::npos) return;
-                        std::string const name = path.substr(at + prefix.size());
-                        if (flat && name.find('/') != std::string::npos) return;
-                        if (name.ends_with(".json") || name.ends_with(".png")) {
-                            names.insert(name);
-                            if (flat) ++copies[prefix + name];
-                        }
-                    },
-                    instance.mSubpackIndex, !flat
-                );
-            });
-        } catch (...) {
-            if (gLog) gLog->warn("Java packs: listing pack files failed");
-        }
+        bool const               flat = prefix == kBlockstates;
+        std::vector<std::string> out; // sorted, as the folder lists them
         for (auto const& path : mFolder->list(prefix)) {
-            std::string const name = path.substr(prefix.size());
-            if (flat && name.find('/') != std::string::npos) continue;
-            if (name.ends_with(".json") || name.ends_with(".png")) names.insert(name);
+            if (flat && path.find('/', prefix.size()) != std::string::npos) continue;
+            if (path.ends_with(".json") || path.ends_with(".png")) out.push_back(path);
         }
-        std::vector<std::string> out;
-        for (auto const& n : names) out.push_back(prefix + n);
         if (gLog && flat && !out.empty())
-            gLog->info("Java packs: {} blockstate file(s) in {} pack(s) and {} pack(s) of Tessera's pack folder", out.size(), packs,
-                       mFolder->names().size());
+            gLog->info("Java packs: {} blockstate file(s) in {} pack(s) of Tessera's pack folder", out.size(), mFolder->names().size());
         std::lock_guard lock(mListMutex);
         mListed[prefix] = out;
-        if (flat) mCopies = std::move(copies);
         return out;
     }
 
@@ -340,25 +277,11 @@ public:
     }
 
 private:
-    // Bedrock's dust line runs east-west; Java's line0/line1 run north-south.
-    static java::Image turnDust(std::string const& javaName, std::string const& name, java::Image out) {
-        if ((javaName.ends_with("redstone_dust_line0") || javaName.ends_with("redstone_dust_line1")) && name == "redstone_dust_line"
-            && out.width == out.height) {
-            java::Image turned = out;
-            int const   w      = out.width;
-            for (int y = 0; y < w; ++y)
-                for (int x = 0; x < w; ++x) turned.pixels[size_t(y) * size_t(w) + size_t(x)] = out.pixels[size_t(x) * size_t(w) + size_t(w - 1 - y)];
-            out = std::move(turned);
-        }
-        return out;
-    }
-
     ResourcePackManager&                            mPacks;
     std::shared_ptr<folderpacks::Stack const>       mFolder;
     mutable std::mutex                                        mListMutex;
     mutable std::map<std::string, std::vector<std::string>> mListed;
     mutable std::map<std::string, std::unordered_set<std::string>> mKnown; // see mayHave
-    mutable std::map<std::string, int>                      mCopies;
     mutable std::optional<std::set<std::string>>            mUserTextures; // textures/blocks|items/<name> in user packs
 };
 
@@ -1198,7 +1121,7 @@ bool isOurs(std::string path) {
 }
 
 void hookLocationLoad(ResourcePackManager& packs);
-bool fontAddsPage(ResourceLoader const& loader, std::string const& path);
+bool fontAddsPage(std::string const& path);
 
 LL_TYPE_INSTANCE_HOOK(
     AtlasHook, ll::memory::HookPriority::Highest, TextureAtlas, &TextureAtlas::_createAtlas, TextureAtlasResourceCallbacks,
@@ -1276,7 +1199,7 @@ LL_TYPE_INSTANCE_HOOK(
             } else copy["texture_data"][name]["textures"] = Json::Value(path);
         }
         // Connected-texture tiles go in as they are (no baking).
-        auto sprites = ctm::collect(packs);
+        auto sprites = ctm::collect();
         std::unordered_map<std::string, std::string> fresh;
         for (auto& s : sprites) {
             bool const map = s.name.ends_with("_n") || s.name.ends_with("_s"); // shader maps: served only
@@ -1321,7 +1244,7 @@ LL_TYPE_INSTANCE_HOOK(
     if (png && pathOf(location).starts_with("font/glyph_")) { // a page only the Java font has
         bool adds = false;
         try {
-            adds = fontAddsPage(*static_cast<ResourceLoader const*>(this), pathOf(location));
+            adds = fontAddsPage(pathOf(location));
         } catch (...) {}
         if (adds) {
             auto const known = origin(userPath("textures/blocks/stone"), extensions);
@@ -1350,21 +1273,18 @@ constexpr FluidTexture kFluids[] = {
 std::unordered_map<std::string, std::pair<uint64_t, std::string>> gFluidPng; // Bedrock path -> source hash, PNG
 std::atomic<bool> gFlowSidesMiddle[2]; // water, lava: the pack's flow .mcmeta asks for centred sides
 
-// The Java texture of the pack stack as Bedrock wants it, or nullopt when no pack has it.
+// The Java texture of Tessera's pack folder as Bedrock wants it, or nullopt when no pack has it.
 // Frames follow the .mcmeta frame list.
-std::optional<std::string> fluidTexture(ResourceLoader const& loader, FluidTexture const& fluid) {
+std::optional<std::string> fluidTexture(FluidTexture const& fluid) {
     std::string const base = "assets/minecraft/textures/" + std::string(fluid.java) + ".png";
     std::string       source, meta;
     try {
         if (fluid.flow) gFlowSidesMiddle[fluid.java == "block/lava_flow"].store(false, std::memory_order_release);
         auto const folder = folderpacks::current();
-        if (auto r = folder->read(base)) { // Tessera's pack folder first, as for blocks
-            source = std::move(*r);
-            meta   = folder->read(base + ".mcmeta").value_or(std::string{});
-        } else {
-            if (!loader.load(userPath(base), source) || source.empty()) return std::nullopt;
-            (void)loader.load(userPath(base + ".mcmeta"), meta);
-        }
+        auto       r      = folder->read(base);
+        if (!r || r->empty()) return std::nullopt;
+        source = std::move(*r);
+        meta   = folder->read(base + ".mcmeta").value_or(std::string{});
     } catch (...) {
         return std::nullopt;
     }
@@ -1437,8 +1357,8 @@ std::optional<std::string> ownImage(std::string const& key) {
 }
 
 // Tessera's own files: baked images, their shader maps and texture sets, fluids. true when
-// `stream` was filled. `loader` reads the pack stack (for the fluids' Java sources).
-bool serveOwn(ResourceLoader const& loader, ResourceLocationPair const& pair, std::string& stream, gsl::span<std::string const> extensions) {
+// `stream` was filled.
+bool serveOwn(ResourceLocationPair const& pair, std::string& stream, gsl::span<std::string const> extensions) {
 
     {
         std::string const full = pathOf(*pair.mResourceLocation);
@@ -1469,7 +1389,7 @@ bool serveOwn(ResourceLoader const& loader, ResourceLocationPair const& pair, st
             if (auto dot = path.rfind('.'); dot != std::string::npos && dot > path.rfind('/')) path.resize(dot);
             for (auto const& fluid : kFluids)
                 if (path == fluid.bedrock) {
-                    if (auto png = fluidTexture(loader, fluid)) {
+                    if (auto png = fluidTexture(fluid)) {
                         stream = std::move(*png);
                         return true;
                     }
@@ -1483,7 +1403,7 @@ bool serveOwn(ResourceLoader const& loader, ResourceLocationPair const& pair, st
 
 // ---- Java fonts ---------------------------------------------------------------------------------------------------
 // Bedrock loads its pixel font from font/default8*.png and the rest of Unicode from font/glyph_XX.png.
-// After the game has read a page, it is redrawn with the glyphs of the stack's Java font
+// After the game has read a page, it is redrawn with the glyphs of the pack folder's Java font
 // (assets/minecraft/font, textures/font). The font is read again when it is older than a few
 // seconds: pages come in bursts (start, pack change, F3+R).
 std::mutex                        gFontMutex;
@@ -1496,7 +1416,7 @@ struct FontPage {
 };
 std::unordered_map<std::string, FontPage> gFontPages;
 
-std::shared_ptr<java::Font const> stackFont(ResourceLoader const& loader) {
+std::shared_ptr<java::Font const> packFont() {
     auto const now = std::chrono::steady_clock::now();
     {
         std::lock_guard lock(gFontMutex);
@@ -1505,12 +1425,7 @@ std::shared_ptr<java::Font const> stackFont(ResourceLoader const& loader) {
     std::shared_ptr<java::Font const> font;
     try {
         auto const       folder = folderpacks::current();
-        java::Font::Reader read = [&](std::string const& path) -> std::optional<std::string> {
-            if (auto r = folder->read(path)) return r; // Tessera's pack folder first, as for blocks
-            std::string bytes;
-            if (loader.load(userPath(path), bytes) && !bytes.empty()) return bytes;
-            return std::nullopt;
-        };
+        java::Font::Reader read = [&](std::string const& path) { return folder->read(path); };
         if (auto f = java::Font::load(read)) font = std::make_shared<java::Font const>(std::move(*f));
     } catch (...) {}
     std::lock_guard lock(gFontMutex);
@@ -1535,23 +1450,23 @@ std::string fontPageName(std::string path) {
 }
 
 // A glyph page Bedrock does not have (most of the private use area) but the Java font draws on.
-bool fontAddsPage(ResourceLoader const& loader, std::string const& path) {
+bool fontAddsPage(std::string const& path) {
     std::string const page = fontPageName(path);
     if (!page.starts_with("glyph_")) return false;
-    auto const font = stackFont(loader);
+    auto const font = packFont();
     return font && font->covers(page);
 }
 
 // `stream` holds the page the game just loaded (loaded == false: the game has none, and a blank
 // page is made when the font draws on it); replaced when the Java font changes it.
 // true when stream holds a page.
-bool fontPage(ResourceLoader const& loader, std::string path, std::string& stream, bool loaded = true) {
+bool fontPage(std::string path, std::string& stream, bool loaded = true) {
     std::string const page = fontPageName(path);
     if (page.empty()) return loaded;
     if (path.ends_with(".png")) path.resize(path.size() - 4);
     if (debugLogging() && gLog) gLog->info("Java font: the game loads {} ({})", path, loaded ? std::to_string(stream.size()) + " bytes" : "missing");
     if (!loaded) {
-        if (!fontAddsPage(loader, path)) return false;
+        if (!fontAddsPage(path)) return false;
         java::Image blank;
         blank.width = blank.height = 256;
         blank.pixels.assign(size_t(256) * 256, 0);
@@ -1562,7 +1477,7 @@ bool fontPage(ResourceLoader const& loader, std::string path, std::string& strea
         std::lock_guard lock(gFontMutex);
         if (auto it = gFontPages.find(page); it != gFontPages.end() && it->second.out == raw) return true; // already ours
     }
-    auto const font = stackFont(loader);
+    auto const font = packFont();
     if (!font) return true;
     uint64_t const in = raw ^ font->hash();
     {
@@ -1586,10 +1501,10 @@ LL_TYPE_INSTANCE_HOOK(
     LoadHook, ll::memory::HookPriority::Normal, ResourcePackLoader, static_cast<LoadPair>(&ResourcePackLoader::$load),
     bool, ResourceLocationPair const& pair, std::string& stream, gsl::span<std::string const> extensions
 ) {
-    if (serveOwn(*static_cast<ResourceLoader const*>(this), pair, stream, extensions)) return true;
+    if (serveOwn(pair, stream, extensions)) return true;
     bool ok = origin(pair, stream, extensions);
     if (pngIn(extensions)) try {
-            ok = fontPage(*static_cast<ResourceLoader const*>(this), pathOf(*pair.mResourceLocation), stream, ok);
+            ok = fontPage(pathOf(*pair.mResourceLocation), stream, ok);
         } catch (...) {}
     return ok;
 }
@@ -1624,7 +1539,7 @@ bool locationLoad(ResourceLoader const* self, ResourceLocation const& location, 
     bool ok = gLocationLoadOrigin(self, location, stream, extensions);
     try {
         std::string const full = pathOf(location);
-        if (full.starts_with("font/") && (full.ends_with(".png") || pngIn(extensions))) ok = fontPage(*self, full, stream, ok);
+        if (full.starts_with("font/") && (full.ends_with(".png") || pngIn(extensions))) ok = fontPage(full, stream, ok);
     } catch (...) {}
     return ok;
 }
@@ -1646,10 +1561,10 @@ LL_TYPE_INSTANCE_HOOK(
     ManagerLoadHook, ll::memory::HookPriority::Normal, ResourcePackManager, static_cast<ManagerLoadPair>(&ResourcePackManager::$load),
     bool, ResourceLocationPair const& pair, std::string& stream, gsl::span<std::string const> extensions
 ) {
-    if (serveOwn(*static_cast<ResourceLoader const*>(this), pair, stream, extensions)) return true;
+    if (serveOwn(pair, stream, extensions)) return true;
     bool ok = origin(pair, stream, extensions);
     if (pngIn(extensions)) try {
-            ok = fontPage(*static_cast<ResourceLoader const*>(this), pathOf(*pair.mResourceLocation), stream, ok);
+            ok = fontPage(pathOf(*pair.mResourceLocation), stream, ok);
         } catch (...) {}
     return ok;
 }

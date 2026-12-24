@@ -17,13 +17,9 @@
 #include "mc/deps/core/math/Color.h"
 #include "mc/deps/core/file/Path.h"
 #include "mc/deps/core/file/PathView.h"
-#include "mc/deps/core/resource/ResourceLocation.h"
 #include "mc/deps/minecraft_renderer/renderer/MeshData.h"
 #include "mc/deps/nbt/CompoundTag.h"
 #include "mc/deps/nbt/CompoundTagVariant.h"
-#include "mc/resources/PackInstance.h"
-#include "mc/resources/ResourcePack.h"
-#include "mc/resources/ResourcePackManager.h"
 #include "mc/world/level/BlockPos.h"
 #include "mc/world/level/BlockSource.h"
 #include "mc/world/level/biome/Biome.h"
@@ -60,16 +56,8 @@ uint64_t fnv(std::string_view s) {
     return h;
 }
 
-ResourceLocation userPath(std::string const& path) { return ResourceLocation{Core::PathView{path}, ResourceFileSystem::UserPackage}; }
-
-std::optional<std::string> readPack(ResourcePackManager& packs, std::string const& path) {
-    if (auto r = folderpacks::current()->read(path)) return r; // Tessera's pack folder first
-    std::string out;
-    try {
-        if (static_cast<ResourceLoader const&>(packs).load(userPath(path), out)) return out;
-    } catch (...) {}
-    return std::nullopt;
-}
+// Java files come from Tessera's own pack folder only.
+std::optional<std::string> readPack(std::string const& path) { return folderpacks::current()->read(path); }
 
 // Loaded rules waiting for the atlas (tile path -> atlas texture name).
 struct Loaded {
@@ -594,26 +582,8 @@ void setDiagFile(std::filesystem::path const& path) {
     gDiagPath = path;
 }
 
-std::vector<Sprite> collect(ResourcePackManager& packs) {
+std::vector<Sprite> collect() {
     std::set<std::string> files;
-    try {
-        packs.iteratePacks([&](PackInstance const& instance) {
-            ResourcePack const& pack = *instance.mPack;
-            pack.forEachIn(
-                Core::Path{std::string(kCtmDir.substr(0, kCtmDir.size() - 1))},
-                [&](Core::Path const& file) {
-                    std::string path = file.value;
-                    std::replace(path.begin(), path.end(), '\\', '/');
-                    auto const at = path.find("optifine/ctm/");
-                    if (at == std::string::npos || !path.ends_with(".properties")) return;
-                    files.insert(std::string(kCtmDir) + path.substr(at + 13));
-                },
-                instance.mSubpackIndex, true
-            );
-        });
-    } catch (...) {
-        if (gLog) gLog->warn("CTM: listing pack files failed");
-    }
     for (auto const& path : folderpacks::current()->list(std::string(kCtmDir)))
         if (path.ends_with(".properties")) files.insert(path);
 
@@ -626,7 +596,7 @@ std::vector<Sprite> collect(ResourcePackManager& packs) {
     });
     int failed = 0;
     for (auto const& path : ordered) {
-        auto text = readPack(packs, path);
+        auto text = readPack(path);
         if (!text) continue;
         std::string error;
         auto        rule = core::parse(path, *text, error);
@@ -639,7 +609,7 @@ std::vector<Sprite> collect(ResourcePackManager& packs) {
             if (gLog) gLog->warn("CTM: {}: {}", path, w);
         for (auto const& tile : rule->tiles) {
             if (tile.kind != core::Tile::Kind::Image || loaded->tileNames.contains(tile.path)) continue;
-            auto png = readPack(packs, tile.path);
+            auto png = readPack(tile.path);
             if (!png) {
                 if (gLog) gLog->warn("CTM: {}: tile {} not found", path, tile.path);
                 continue;
@@ -655,7 +625,7 @@ std::vector<Sprite> collect(ResourcePackManager& packs) {
             if (tile.path.ends_with(".png"))
                 for (char const* suffix : {"_n", "_s"}) {
                     std::string const mapPath = tile.path.substr(0, tile.path.size() - 4) + suffix + ".png";
-                    if (auto map = readPack(packs, mapPath))
+                    if (auto map = readPack(mapPath))
                         sprites.push_back({name + suffix, std::string(kSpriteDir) + name + suffix, std::move(*map)});
                 }
         }

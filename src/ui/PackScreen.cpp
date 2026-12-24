@@ -51,7 +51,10 @@ struct Texts {
     char const* globalNone;
     char const* globalRest;
     char const* globalNote;
-    char const* badge;
+    char const* badge;       // a global pack with Java files Tessera does not read there
+    char const* badgeIn;     // ... that Tessera's folder has too
+    char const* copyNote;
+    char const* copy;
     char const* helpTitle;
     char const* help;
     char const* loading;
@@ -69,7 +72,7 @@ constexpr Texts kTexts[] = {
         "開啟材質包資料夾",
         "取消",
         "完成",
-        "只讀取材質包裡給 Tessera 的部分，排在「全域資源」之上。按「完成」套用並重新載入。",
+        "Tessera 只從這裡讀 Java 格式的檔案，跟「全域資源」分開管理。按「完成」套用並重新載入。",
         "（沒有說明）",
         "Tessera 資料夾",
         "全域資源",
@@ -77,11 +80,14 @@ constexpr Texts kTexts[] = {
         "已啟用的全域資源（上面的優先）",
         "沒有啟用的全域資源",
         "沒有其他材質包",
-        "與遊戲「設定 → 全域資源」是同一份清單。標著「Tessera 效果」的含有給 Tessera 讀的檔案，排在 Tessera 資料夾的材質包之下。按「完成」套用並重新載入。",
-        "Tessera 效果",
+        "與遊戲「設定 → 全域資源」是同一份清單，由遊戲讀取。Tessera 不從這裡讀 Java 檔案。按「完成」套用並重新載入。",
+        "有 Java 檔案",
+        "已在 Tessera 資料夾",
+        "有啟用的材質包含 Java 檔案，要放進 Tessera 資料夾才會生效。",
+        "複製到 Tessera 資料夾",
         "說明",
-        "Tessera 資料夾（mods/Tessera/resourcepacks）放給 Tessera 用的 .mcpack：Tessera 只讀其中給它的檔案，排在全域資源之上。沒有 manifest.json 的純 Java 材質包不會載入。\n\n"
-        "全域資源與遊戲「設定 → 全域資源」是同一份清單，標著「Tessera 效果」的含有給 Tessera 讀的檔案。\n\n"
+        "Tessera 資料夾（mods/Tessera/resourcepacks）放給 Tessera 用的 .mcpack：Tessera 只從這裡讀 Java 格式的檔案，不讀其他基岩版內容。沒有 manifest.json 的純 Java 材質包不會載入。\n\n"
+        "全域資源與遊戲「設定 → 全域資源」是同一份清單，由遊戲讀取。標著「有 Java 檔案」的材質包，要按「複製到 Tessera 資料夾」才有 Java 的效果；原本的留在全域資源，基岩版內容照常顯示。\n\n"
         "點箭頭或拖曳來啟用、停用、排順序，上面的優先。按「完成」套用並重新載入，按「取消」或 Esc 不變更。\n\n"
         "Tab 鍵切換分頁。在世界裡按 F3+P 打開這個視窗，F3+R 重新載入材質包。",
         "載入畫面",
@@ -98,7 +104,7 @@ constexpr Texts kTexts[] = {
         "打开资源包文件夹",
         "取消",
         "完成",
-        "只读取资源包里给 Tessera 的部分，排在“全局资源”之上。按“完成”应用并重新加载。",
+        "Tessera 只从这里读取 Java 格式的文件，跟“全局资源”分开管理。按“完成”应用并重新加载。",
         "（没有说明）",
         "Tessera 文件夹",
         "全局资源",
@@ -106,11 +112,14 @@ constexpr Texts kTexts[] = {
         "已启用的全局资源（上面的优先）",
         "没有启用的全局资源",
         "没有其他资源包",
-        "与游戏“设置 → 全局资源”是同一份列表。标着“Tessera 效果”的含有给 Tessera 读取的文件，排在 Tessera 文件夹的资源包之下。按“完成”应用并重新加载。",
-        "Tessera 效果",
+        "与游戏“设置 → 全局资源”是同一份列表，由游戏读取。Tessera 不从这里读取 Java 文件。按“完成”应用并重新加载。",
+        "有 Java 文件",
+        "已在 Tessera 文件夹",
+        "有启用的资源包含 Java 文件，要放进 Tessera 文件夹才会生效。",
+        "复制到 Tessera 文件夹",
         "说明",
-        "Tessera 文件夹（mods/Tessera/resourcepacks）放给 Tessera 用的 .mcpack：Tessera 只读取其中给它的文件，排在全局资源之上。没有 manifest.json 的纯 Java 资源包不会加载。\n\n"
-        "全局资源与游戏“设置 → 全局资源”是同一份列表，标着“Tessera 效果”的含有给 Tessera 读取的文件。\n\n"
+        "Tessera 文件夹（mods/Tessera/resourcepacks）放给 Tessera 用的 .mcpack：Tessera 只从这里读取 Java 格式的文件，不读其他基岩版内容。没有 manifest.json 的纯 Java 资源包不会加载。\n\n"
+        "全局资源与游戏“设置 → 全局资源”是同一份列表，由游戏读取。标着“有 Java 文件”的资源包，要按“复制到 Tessera 文件夹”才有 Java 的效果；原来的留在全局资源，基岩版内容照常显示。\n\n"
         "点箭头或拖动来启用、停用、排顺序，上面的优先。按“完成”应用并重新加载，按“取消”或 Esc 不更改。\n\n"
         "Tab 键切换页签。在世界里按 F3+P 打开这个窗口，F3+R 重新加载资源包。",
         "加载画面",
@@ -127,7 +136,7 @@ constexpr Texts kTexts[] = {
         "Open Pack Folder",
         "Cancel",
         "Done",
-        "Only the files for Tessera are read from these packs, above Global Resources. Done applies and reloads.",
+        "Tessera reads Java-format files only from here, apart from Global Resources. Done applies and reloads.",
         "(no description)",
         "Tessera Folder",
         "Global Resources",
@@ -135,11 +144,14 @@ constexpr Texts kTexts[] = {
         "Active global packs (top wins)",
         "No global packs active",
         "No other packs",
-        "The same list as the game's Settings > Global Resources. Packs tagged \"Tessera\" have files for Tessera, read below the Tessera folder's packs. Done applies and reloads.",
-        "Tessera",
+        "The same list as the game's Settings > Global Resources. The game reads these; Tessera takes no Java files from here. Done applies and reloads.",
+        "Java files",
+        "In Tessera folder",
+        "An active pack has Java files. They work only from the Tessera folder.",
+        "Copy to Tessera Folder",
         "Help",
-        "The Tessera folder (mods/Tessera/resourcepacks) holds .mcpack files made for Tessera: Tessera reads only the files meant for it, above Global Resources. Plain Java packs (no manifest.json) are not loaded.\n\n"
-        "Global Resources is the same list as the game's Settings > Global Resources; packs tagged \"Tessera\" have files for Tessera.\n\n"
+        "The Tessera folder (mods/Tessera/resourcepacks) holds .mcpack files made for Tessera: Tessera reads Java-format files only from here, and none of the packs' other Bedrock content. Plain Java packs (no manifest.json) are not loaded.\n\n"
+        "Global Resources is the same list as the game's Settings > Global Resources, read by the game. For the Java look of a pack tagged \"Java files\", press Copy to Tessera Folder; the original stays in Global Resources for its Bedrock content.\n\n"
         "Click the arrows or drag to switch packs on and off and to reorder them; the top one wins. Done applies and reloads; Cancel or Esc keeps everything as it was.\n\n"
         "Tab switches tabs. In a world, F3+P opens this window and F3+R reloads the resource packs.",
         "Loading Screen",
@@ -167,7 +179,6 @@ Texts const&     T() { return kTexts[std::clamp(gLang.load(), 0, 2)]; }
 #define kGlobalNone  (T().globalNone)
 #define kGlobalRest  (T().globalRest)
 #define kGlobalNote  (T().globalNote)
-#define kJavaBadge   (T().badge)
 
 bool gShowHelp = false; // render thread
 
@@ -200,6 +211,7 @@ struct Pack {
     ImTextureID               texture = 0;
     bool                      textureTried = false;
     bool                      java = false; // global packs: has Java-format files
+    bool                      inFolder = false; // ... and is in Tessera's folder too
 };
 
 std::atomic<bool> gRequestOpen{false};
@@ -221,6 +233,10 @@ bool                                 gGlobalPendingSet = false;
 std::mutex                           gGlobalOutMutex;
 std::vector<std::string>             gGlobalOut;     // for the main thread
 std::atomic<bool>                    gGlobalOutReady{false};
+std::vector<std::string>             gCopyPending;   // render thread: global packs to copy to the folder
+std::vector<std::string>             gCopyOut;       // for the main thread, guarded by gGlobalOutMutex
+std::atomic<bool>                    gCopyOutReady{false};
+std::atomic<bool>                    gTestCopy{false};
 std::atomic<bool>                    gTestGlobalApply{false};
 std::string                          gTestGlobalName; // guarded by gGlobalMutex
 // The lists the drawn tab edits (Tessera's folder, or the global packs).
@@ -306,7 +322,8 @@ void load() {
             p.name        = g.name;
             p.title       = flatten(nlohmann::json(g.name)); // without § codes
             p.description = flatten(nlohmann::json(g.description));
-            p.java           = g.java;
+            p.java        = g.java;
+            p.inFolder    = g.inFolder;
             if (!g.iconPng.empty())
                 if (auto img = java::decodePng(g.iconPng); img && !img->empty() && img->width <= 1024 && img->height <= 1024)
                     p.icon = std::move(*img);
@@ -352,6 +369,22 @@ void finish(bool apply) {
     // The icons are NOT freed here: this frame still draws them. The overlay frees them (through
     // onDeviceLost) once the window is closed and the GPU has finished with them; freeing them
     // now made the GPU read freed memory and the game lose its graphics device.
+}
+
+// The switched-on global packs whose Java files Tessera does not read: not in its folder yet.
+std::vector<std::string> toCopy() {
+    std::vector<std::string> out;
+    for (auto const& p : gGlobalOn)
+        if (p.java && !p.inFolder) out.push_back(p.id);
+    return out;
+}
+
+// Closes as Done does; the packs are copied once the graphics are released.
+void finishAndCopy() {
+    gCopyPending = toCopy();
+    log::info("pack screen: copying {} global pack(s) to the folder", gCopyPending.size());
+    finish(true);
+    gReloadPending = true;
 }
 
 void openFolder() {
@@ -458,9 +491,10 @@ int row(Pack& p, bool selected, size_t index, size_t count, float width, bool re
     int         pressed = 0;
     auto        place   = [&](int slot) { ImGui::SetCursorScreenPos({right - (slot + 1) * (btn + s(4)) + s(4), at.y + (h - btn) * 0.5f}); };
     if (p.java) { // a chip for global packs with files for Tessera, left of the buttons
-        float const bw = ore::badgeWidth(kJavaBadge);
+        char const* const text = p.inFolder ? T().badgeIn : T().badge;
+        float const bw = ore::badgeWidth(text);
         float const bx = right - buttons * (btn + s(4)) - bw - s(6);
-        ore::badge(dl, {bx, at.y + s(8)}, kJavaBadge, col::Green);
+        ore::badge(dl, {bx, at.y + s(8)}, text, p.inFolder ? col::Green : col::Yellow, p.inFolder ? col::Text : col::TextDark);
         textMax = bx - s(10);
     }
     if (!readOnly) {
@@ -562,6 +596,7 @@ bool prepareFrame(float width, float height) {
         }
         finish(true);
     }
+    if (gTestCopy.exchange(false) && gOpen && !toCopy().empty()) finishAndCopy();
     if (gTestApply.exchange(false) && gOpen) {
         if (!gSelected.empty()) {
             gAvailable.push_back(std::move(gSelected.front()));
@@ -639,14 +674,21 @@ void drawFrame() {
     if (ore::iconButton("##help", "?", gShowHelp ? ore::Variant::Primary : ore::Variant::Dark, s(38))) gShowHelp = !gShowHelp;
 
     // Two columns
+    bool         copy = false;
     ImVec2 const bodyMin{min.x + pad, min.y + headerH + pad};
-    std::string const& noteText = gTab == 0 ? gSkippedText : std::string(kGlobalNote);
-    float const        noteH    = noteText.empty() ? 0.0f : ImGui::GetFontSize() + s(10);
+    bool const         offerCopy = gTab == 1 && !gShowHelp && !toCopy().empty();
+    std::string const  noteText  = gTab == 0 ? gSkippedText : std::string(offerCopy ? T().copyNote : kGlobalNote);
+    float const        noteH     = noteText.empty() ? 0.0f : offerCopy ? s(50) : ImGui::GetFontSize() + s(10);
     ImVec2 const       bodyMax{max.x - pad, max.y - footerH - noteH};
     if (noteH > 0) {
         dl->PushClipRect({bodyMin.x, bodyMax.y}, {bodyMax.x, bodyMax.y + noteH}, true);
-        dl->AddText({bodyMin.x, bodyMax.y + s(6)}, gTab == 0 ? col::Yellow : col::TextDim, noteText.c_str());
+        float const textY = offerCopy ? bodyMax.y + s(8) + (s(38) - ImGui::GetFontSize()) * 0.5f : bodyMax.y + s(6);
+        dl->AddText({bodyMin.x, textY}, gTab == 0 || offerCopy ? col::Yellow : col::TextDim, noteText.c_str());
         dl->PopClipRect();
+        if (offerCopy) {
+            ImGui::SetCursorScreenPos({bodyMin.x + ImGui::CalcTextSize(noteText.c_str()).x + s(16), bodyMax.y + s(8)});
+            copy = ore::button("##copy", T().copy, ore::Variant::Primary, {0, s(38)});
+        }
     }
     float const gap  = s(16);
     float const colW = (bodyMax.x - bodyMin.x - gap) * 0.5f;
@@ -712,7 +754,8 @@ void drawFrame() {
     }
 
     ImGui::End();
-    if (done) finish(true);
+    if (copy) finishAndCopy();
+    else if (done) finish(true);
     else if (closed || cancel) finish(false);
 }
 
@@ -721,6 +764,15 @@ void onDeviceLost() { releaseTextures(); }
 void graphicsReleased() {
     if (!gReloadPending) return;
     gReloadPending = false;
+    bool const copying = !gCopyPending.empty();
+    if (copying) {
+        {
+            std::lock_guard lock(gGlobalOutMutex);
+            gCopyOut = std::move(gCopyPending);
+        }
+        gCopyPending.clear();
+        gCopyOutReady = true;
+    }
     if (gGlobalPendingSet) {
         {
             std::lock_guard lock(gGlobalOutMutex);
@@ -732,6 +784,7 @@ void graphicsReleased() {
         log::info("pack screen: graphics released, applying the global packs (reloads)");
         return; // the stack change reloads everything, the folder packs too
     }
+    if (copying) return; // the caller reloads when they are copied
     log::info("pack screen: graphics released, reloading");
     game::requestHotReload();
 }
@@ -745,7 +798,7 @@ std::vector<std::string> allStrings() {
     for (auto const& t : kTexts)
         for (char const* s : {t.title, t.available, t.selected, t.emptyFolder, t.skipped, t.noneOn, t.allOn, t.openFolder, t.cancel,
                               t.done, t.note, t.noDesc, t.tabFolder, t.tabGlobal, t.globalOff, t.globalOn, t.globalNone,
-                              t.globalRest, t.globalNote, t.badge, t.helpTitle, t.help})
+                              t.globalRest, t.globalNote, t.badge, t.badgeIn, t.copyNote, t.copy, t.helpTitle, t.help, t.loading, t.loadingTip})
             out.emplace_back(s);
     return out;
 }
@@ -769,6 +822,16 @@ bool takeGlobalOrder(std::vector<std::string>& ids) {
     gGlobalOut.clear();
     return true;
 }
+
+bool takeCopyRequest(std::vector<std::string>& ids) {
+    if (!gCopyOutReady.exchange(false)) return false;
+    std::lock_guard lock(gGlobalOutMutex);
+    ids = std::move(gCopyOut);
+    gCopyOut.clear();
+    return true;
+}
+void testCopy() { gTestCopy = true; }
+int  language() { return std::clamp(gLang.load(), 0, 2); }
 
 void testToggleGlobalAndApply(std::string const& nameContains) {
     {

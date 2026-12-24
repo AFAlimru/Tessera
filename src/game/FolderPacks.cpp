@@ -265,6 +265,53 @@ std::optional<std::string> readFrom(std::string const& pack, std::string const& 
     return assets ? assets->read(path) : std::nullopt;
 }
 
+std::set<std::string> ids() {
+    std::set<std::string> out;
+    for (auto const& name : scan()) {
+        auto const manifest = readFrom(name, "manifest.json");
+        if (!manifest) continue;
+        auto const j = nlohmann::json::parse(*manifest, nullptr, false, true);
+        if (!j.is_object() || !j.contains("header") || !j["header"].is_object()) continue;
+        if (auto const& h = j["header"]; h.contains("uuid") && h["uuid"].is_string()) out.insert(lowerAscii(h["uuid"].get<std::string>()));
+    }
+    return out;
+}
+
+int importPacks(std::vector<Import> const& packs) {
+    if (gFolder.empty()) return 0;
+    // Copied beside the folder first and moved in whole: a pack half copied is never read.
+    fs::path const        staging = gListFile.parent_path() / "importing";
+    std::vector<Entry>    before  = all();
+    std::vector<Entry>    added;
+    for (auto const& p : packs) {
+        try {
+            fs::remove_all(staging);
+            fs::create_directories(staging);
+            bool const     dir  = fs::is_directory(p.source);
+            fs::path const stem = dir ? p.source.filename() : p.source.stem();
+            fs::path const ext  = dir ? fs::path{} : p.source.extension();
+            fs::path       name = p.source.filename();
+            for (int n = 2; fs::exists(gFolder / name); ++n) (name = stem) += fs::path(" (" + std::to_string(n) + ")") += ext;
+            fs::copy(p.source, staging / name, fs::copy_options::recursive);
+            if (dir && !p.subpack.empty() && p.subpack.find("..") == std::string::npos)
+                if (fs::path const sub = p.source / "subpacks" / fromUtf8(p.subpack) / "assets"; fs::is_directory(sub))
+                    fs::copy(sub, staging / name / "assets", fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+            fs::rename(staging / name, gFolder / name);
+            added.push_back({toUtf8(name), true});
+            if (gLog) gLog->info("pack folder: copied {} from {}", p.name, toUtf8(p.source));
+        } catch (std::exception const& e) {
+            if (gLog) gLog->warn("pack folder: could not copy {} from {}: {}", p.name, toUtf8(p.source), e.what());
+        }
+    }
+    std::error_code ec;
+    fs::remove_all(staging, ec);
+    if (added.empty()) return 0;
+    auto const firstOff = std::find_if(before.begin(), before.end(), [](Entry const& e) { return !e.on; });
+    before.insert(firstOff, added.begin(), added.end());
+    save(before);
+    return int(added.size());
+}
+
 std::vector<Entry> all() {
     auto const               present = scan();
     std::set<std::string>    here(present.begin(), present.end());

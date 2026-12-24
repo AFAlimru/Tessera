@@ -13,17 +13,25 @@ struct GlobalPack {
     std::string name, description;
     std::string iconPng;        // pack_icon.png, may be empty
     bool        on   = false;   // in the global stack
-    bool        java = false;   // has Java-format files (assets/minecraft) Tessera reads
+    bool        java = false;   // has Java-format files (assets/minecraft), which Tessera reads only from its own folder
+    bool        inFolder = false; // Tessera's folder has the pack too
 };
 // The game's language code ("zh_TW", "zh_CN", "en_US"...): the window speaks Traditional or
 // Simplified Chinese, or English for anything else.
 void setLanguage(std::string const& code);
+int  language(); // 0 Traditional Chinese, 1 Simplified Chinese, 2 English
 // Main thread, before open(): the global packs, switched-on ones top first.
 void setGlobalPacks(std::vector<GlobalPack> packs);
 // Main thread: true once after Done changed the global packs (ids of the switched-on ones, top
 // first). Handed over only after the window let go of the game's graphics; the caller applies
 // the stack, which reloads the resources.
 bool takeGlobalOrder(std::vector<std::string>& ids);
+// Main thread: true once after the button that copies global packs with Java files to Tessera's
+// folder (their ids, top first), when the window let go of the game's graphics. The caller
+// copies them and reloads.
+bool takeCopyRequest(std::vector<std::string>& ids);
+// Testing aid: press that button.
+void testCopy();
 // Testing aid: switch the first global pack on (or the first on one off) and press Done.
 void testToggleGlobalAndApply(std::string const& nameContains = {});
 
