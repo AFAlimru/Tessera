@@ -69,6 +69,7 @@ Tessera 是 Minecraft 基岩版的用戶端模組（Windows、LeviLamina）。�
 - **顯示可能不同。** Tessera 只讀方塊、物品、液體和字型。介面、生物、音效、語言等不會載入，著色器和需要 Java 模組的效果也不支援；`pack.mcmeta` 的 overlays 照 Java 1.21.11 套用。
 - **不要向材質包作者回報問題。** 在基岩版看到的問題請回報到 [Tessera](https://github.com/AFAlimru/Tessera/issues)。
 - **遵守作者的授權。** 請從作者發布的地方下載。作者沒有允許的話，不要轉發，也不要改包成 `.mcpack` 發布。
+- **風險自負。** 使用 Java 版材質包後出了任何問題（例如畫面異常、閃退），Tessera 作者概不負責。
 
 ## 怎麼運作
 

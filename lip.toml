@@ -1,6 +1,6 @@
 format = 4
 id = "github.com/AFAlimru/Tessera"
-version = "1.2.0"
+version = "1.3.0"
 
 [info]
 name = "Tessera"
@@ -16,7 +16,7 @@ platform = "win-x64"
 preserve = ["mods/Tessera/data/", "mods/Tessera/resourcepacks/"]
 
 [variants."".deps]
-"github.com/LiteLDev/LeviLamina" = ">26.60.6 <26.61.0"
+"github.com/LiteLDev/LeviLamina" = ">=26.60.9 <26.61.0"
 
 [[variants."".assets]]
 type = "mcmod"

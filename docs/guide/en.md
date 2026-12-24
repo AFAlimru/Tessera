@@ -69,6 +69,7 @@ Packs tagged "Java Edition" (no `manifest.json`) were made by their authors for 
 - **They may look different.** Tessera reads blocks, items, fluids and fonts. Menus, mobs, sounds and languages are not loaded, and shaders and effects that need Java mods are not supported. Overlays in `pack.mcmeta` apply as in Java 1.21.11.
 - **Don't report problems to the pack's author.** Report what you see in Bedrock to [Tessera](https://github.com/AFAlimru/Tessera/issues).
 - **Follow the author's license.** Download packs from where their authors publish them. Unless the author allows it, don't re-upload a pack or publish it repacked as an `.mcpack`.
+- **Use them at your own risk.** Tessera's author is not responsible for any problems that come from using Java Edition packs, such as wrong visuals or crashes.
 
 ## How it works
 

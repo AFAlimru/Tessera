@@ -4,7 +4,7 @@
 
 LeviLamina client mod for Minecraft Bedrock (1.26.60, Windows): resource packs can use the **Java Edition resource pack format** for blocks and items — block states, 3D models, OptiFine connected textures and CIT, 1.21.4 item definitions, labPBR — on top of everything they already do as Bedrock packs. Packs go in `mods/Tessera/resourcepacks/`, the only place Java-format files are read from.
 
-> **Java Edition packs** (`.zip`) can go there too. They were made for Java Edition, not for Tessera or Bedrock: some of their content may be missing or look different. Please don't report problems to their authors, and follow the author's license. Tessera does not include or distribute any of them.
+> **Java Edition packs** (`.zip`) can go there too. They were made for Java Edition, not for Tessera or Bedrock: some of their content may be missing or look different. Please don't report problems to their authors, and follow the author's license. Tessera does not include or distribute any of them. Use them at your own risk: Tessera's author is not responsible for any problems.
 
 **Guide** (what it can do, how it works, making packs, tool, API):
 [English](docs/guide/en.md) · [简体中文](docs/guide/zh-Hans.md) · [繁體中文](docs/guide/zh-Hant.md)

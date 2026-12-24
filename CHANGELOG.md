@@ -5,7 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-24
+
+Guide: [English](docs/guide/en.md) · [简体中文](docs/guide/zh-Hans.md) · [繁體中文](docs/guide/zh-Hant.md)
 
 ### Changed
 
@@ -16,11 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Java Edition packs** in Tessera's folder: a `.zip` or an unpacked folder with `assets/minecraft/`, without a `manifest.json`. The `pack.mcmeta` overlays for Java 1.21.11 are applied, and the pack screen shows the pack's `pack.png` and description. These packs were made for Java Edition, not for Tessera: the pack screen tags them and shows a notice, and the guide has it in full.
+- **Java Edition packs** in Tessera's folder: a `.zip` or an unpacked folder with `assets/minecraft/`, without a `manifest.json`. The `pack.mcmeta` overlays for Java 1.21.11 are applied, and the pack screen shows the pack's `pack.png` and description. These packs were made for Java Edition, not for Tessera: the pack screen tags them and shows a notice, and the guide has it in full. Use them at your own risk.
 - **Language list on the pack screen**, with Japanese. Until one is picked, the window follows the game's language. The choice is saved as `packScreenLanguage` in `data/settings.json`.
 - **API 4–6 for mods that draw blocks themselves** (distant terrain, for example): `tessera_block_faces`, `tessera_block_geometry` and `tessera_ctm_face` give a block state's textures, 3D model and connected textures, `tessera_ctm_texture_names` and `tessera_texture_png` the pictures, and `tessera_revision` tells when to ask again. `tessera_java_rules_json` gives the baked rules, and `tessera_set_block_rules_suppressed` leaves a thread's own drawing alone. Reference: [English](docs/reference/abi.en.md) · [简体中文](docs/reference/abi.md).
 - The three items above come from or build on [#3](https://github.com/AFAlimru/Tessera/pull/3) by [@Ieckseyr](https://github.com/Ieckseyr).
-- Tessera Studio's Game check panel can read the game back: Tessera writes `data/studio_status.json` (running, in a world, loading), `data/studio_report.json` after every load (how many rules, connected textures and item icons were taken in, and the warnings and errors logged while loading) and `data/studio_pick.json`.
+- Tessera Studio's Game check panel can read the game back: Tessera writes `data/studio_status.json` (running, in a world, loading), `data/studio_report.json` after every load (how many rules, connected textures and item icons were taken in, and the warnings and errors logged while loading) and `data/studio_pick.json`. This and `F3+S` need the next Tessera Studio (after 0.1.0-alpha.3).
 - `F3+S` in a world sends the block you look at (with its states) to Tessera Studio, which picks the same block and state for editing.
 
 ### Fixed
