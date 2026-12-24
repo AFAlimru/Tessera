@@ -18,6 +18,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -29,8 +31,8 @@ namespace {
 namespace col = ore::color;
 using ore::s;
 
-// Everything the window shows, in the game's language: Traditional Chinese, Simplified Chinese or
-// English (anything else).
+// Everything the window shows, in the game's language or the one chosen in the window: Traditional
+// Chinese, Simplified Chinese, English (any other language) or Japanese.
 struct Texts {
     char const* title;
     char const* available;
@@ -168,9 +170,44 @@ constexpr Texts kTexts[] = {
         "Loading Screen",
         "Cover the game with a loading screen while resource packs reload (off: watch it reload)",
     },
+    {
+        "リソースパック",
+        "利用可能",
+        "有効（上が優先、ドラッグで並べ替え）",
+        "フォルダーにパックがありません。Tessera 用の .mcpack または Java 版パックの .zip を入れて、開き直してください。",
+        "リソースパックではないため（manifest.json も assets/minecraft もない）、読み込まれません：",
+        "有効なパックはありません",
+        "すべて有効です",
+        "パックフォルダーを開く",
+        "キャンセル",
+        "完了",
+        "Java 形式のファイルはここからのみ読み込み、「グローバルリソース」とは別に管理します。「完了」で適用・再読み込み。",
+        "（説明なし）",
+        "Tessera フォルダー",
+        "グローバルリソース",
+        "利用可能なグローバルパック",
+        "有効なグローバルパック（上が優先）",
+        "有効なグローバルパックはありません",
+        "その他のパックはありません",
+        "ゲームの「設定 → グローバルリソース」と同じリストで、ゲームが読み込みます。Tessera はここから Java ファイルを読みません。「完了」で適用・再読み込み。",
+        "Java ファイルあり",
+        "Tessera フォルダーにあり",
+        "Java 版",
+        "注意：「Java 版」と表示されたパックは Java 版用で、Tessera や統合版用に作られたものではありません。一部の内容は表示されないか、Java 版と異なる場合があります。問題をパックの作者に報告しないでください。使用や共有は作者のライセンスに従ってください。",
+        "有効なパックに Java ファイルがあります。Tessera フォルダーに入れると反映されます。",
+        "Tessera フォルダーにコピー",
+        "ヘルプ",
+        "Tessera フォルダー（mods/Tessera/resourcepacks）には Tessera 用の .mcpack のほか、Java 版パックの .zip や展開したフォルダーを入れます。Java 形式のファイルはここからのみ読み込み、統合版のその他の内容は読み込みません。\n\n"
+        "Java 版パックは Java 版用で、Tessera や統合版用に作られたものではありません。読み込むのはブロック、アイテム、液体、フォントだけで、画面、モブ、音、言語などは読み込まれず、シェーダーや Java の Mod が必要な効果にも対応していません。Java 版と異なる場合がありますが、問題をパックの作者に報告しないでください。作者の配布元からダウンロードし、作者のライセンスに従ってください。\n\n"
+        "グローバルリソースはゲームの「設定 → グローバルリソース」と同じリストで、ゲームが読み込みます。「Java ファイルあり」のパックは「Tessera フォルダーにコピー」を押すと Java の見た目になります。元のパックはグローバルリソースに残ります。\n\n"
+        "矢印またはドラッグで有効・無効・順序を変更できます（上が優先）。「完了」で適用・再読み込み、「キャンセル」または Esc で変更を破棄します。\n\n"
+        "Tab でタブを切り替えます。ワールド内で F3+P を押すとこの画面が開き、F3+R でリソースパックを再読み込みします。",
+        "ロード画面",
+        "リソースパックの再読み込み中、ゲームをロード画面で覆う（オフ：そのまま読み込みを見る）",
+    },
 };
 std::atomic<int> gLang{0};
-Texts const&     T() { return kTexts[std::clamp(gLang.load(), 0, 2)]; }
+Texts const&     T() { return kTexts[std::clamp(gLang.load(), 0, 3)]; }
 #define kTitle       (T().title)
 #define kAvailable   (T().available)
 #define kSelected    (T().selected)
@@ -190,6 +227,43 @@ Texts const&     T() { return kTexts[std::clamp(gLang.load(), 0, 2)]; }
 #define kGlobalNone  (T().globalNone)
 #define kGlobalRest  (T().globalRest)
 #define kGlobalNote  (T().globalNote)
+
+// The language list at the top right: what the window follows until one is picked is the game's.
+constexpr int         kLanguages      = 4;
+constexpr char const* kLanguageName[] = {"繁體中文", "简体中文", "English", "日本語"}; // as kTexts
+constexpr char const* kLanguageCode[] = {"zh-Hant", "zh-Hans", "en", "ja"};
+std::filesystem::path gSettingsFile;
+std::atomic<bool>     gLangChosen{false}; // picked in the window: the game's language no longer matters
+
+int languageFromCode(std::string const& code) {
+    if (code.starts_with("zh_TW") || code.starts_with("zh_HK") || code.starts_with("zh_MO") || code.starts_with("zh-Hant")) return 0;
+    if (code.starts_with("zh")) return 1;
+    return code.starts_with("ja") ? 3 : 2;
+}
+
+void applyLanguage(int lang) {
+    if (gLang.exchange(lang) != lang) fonts::setSimplified(lang == 1 || lang == 3); // that font also has Japanese punctuation where it belongs
+}
+
+void chooseLanguage(int lang) {
+    applyLanguage(lang);
+    gLangChosen = true;
+    if (gSettingsFile.empty()) return;
+    try {
+        nlohmann::ordered_json j = nlohmann::ordered_json::object();
+        if (std::ifstream in(gSettingsFile, std::ios::binary); in) {
+            j = nlohmann::ordered_json::parse(in, nullptr, false, true);
+            if (!j.is_object()) { // hand-edited and broken: not ours to throw away
+                log::warn("pack screen: data/settings.json is not valid; the language is not saved");
+                return;
+            }
+        }
+        j["packScreenLanguage"] = kLanguageCode[lang];
+        std::ofstream(gSettingsFile, std::ios::binary | std::ios::trunc) << j.dump(2) << '\n';
+    } catch (...) {
+        log::warn("pack screen: could not save the language");
+    }
+}
 
 bool gShowHelp = false; // render thread
 
@@ -258,7 +332,7 @@ int                                  gTab = 0;              // 0 Tessera's folde
 std::mutex                           gGlobalMutex;
 std::vector<packscreen::GlobalPack>  gGlobalIn; // from the main thread
 std::vector<game::folderpacks::Entry> gBefore;
-std::string                          gSkippedText; // packs left out, for the note under the lists
+std::string                          gSkippedText; // names of the packs left out, for the note under the lists
 float                                gAppliedScale = 0;
 
 // Text of a JSON text component (string, {"text", "extra"} or an array), without § codes.
@@ -331,7 +405,6 @@ void load() {
     std::stable_sort(gAvailable.begin(), gAvailable.end(), [](Pack const& a, Pack const& b) { return a.name < b.name; });
     gSkippedText.clear();
     for (auto const& n : game::folderpacks::skipped()) gSkippedText += (gSkippedText.empty() ? "" : "、") + n;
-    if (!gSkippedText.empty()) gSkippedText = std::string(kSkipped) + gSkippedText;
     fonts::note(gSkippedText);
     gGlobalOn.clear();
     gGlobalOff.clear();
@@ -689,6 +762,10 @@ void drawFrame() {
     if (ore::button("##tab0", kTabFolder, gTab == 0 ? ore::Variant::Primary : ore::Variant::Dark, {0, s(40)})) gTab = 0;
     ImGui::SameLine(0, s(8));
     if (ore::button("##tab1", kTabGlobal, gTab == 1 ? ore::Variant::Primary : ore::Variant::Dark, {0, s(40)})) gTab = 1;
+    ImGui::SetCursorScreenPos({max.x - s(94) - s(150), min.y + (headerH - ImGui::GetFrameHeight()) * 0.5f});
+    ImGui::SetNextItemWidth(s(138));
+    int lang = std::clamp(gLang.load(), 0, kLanguages - 1);
+    if (ImGui::Combo("##language", &lang, kLanguageName, kLanguages)) chooseLanguage(lang);
     ImGui::SetCursorScreenPos({max.x - s(48), min.y + (headerH - s(38)) * 0.5f});
     bool closed = ore::iconButton("##close", "X", ore::Variant::Dark, s(38));
     ImGui::SetCursorScreenPos({max.x - s(94), min.y + (headerH - s(38)) * 0.5f});
@@ -698,7 +775,7 @@ void drawFrame() {
     bool         copy = false;
     ImVec2 const bodyMin{min.x + pad, min.y + headerH + pad};
     bool const         offerCopy = gTab == 1 && !gShowHelp && !toCopy().empty();
-    std::string        noteText  = gTab == 0 ? gSkippedText : std::string(offerCopy ? T().copyNote : kGlobalNote);
+    std::string        noteText  = gTab == 0 ? (gSkippedText.empty() ? "" : kSkipped + gSkippedText) : std::string(offerCopy ? T().copyNote : kGlobalNote);
     auto const         isJava    = [](Pack const& p) { return p.javaEdition; };
     if (gTab == 0 && !gShowHelp && (std::ranges::any_of(gSelected, isJava) || std::ranges::any_of(gAvailable, isJava)))
         noteText = T().javaNote + (noteText.empty() ? "" : "\n" + noteText);
@@ -823,6 +900,7 @@ bool blocksGameInput() { return gOpen; }
 
 std::vector<std::string> allStrings() {
     std::vector<std::string> out{"X", "?"};
+    for (char const* name : kLanguageName) out.emplace_back(name);
     for (auto const& t : kTexts)
         for (char const* s : {t.title, t.available, t.selected, t.emptyFolder, t.skipped, t.noneOn, t.allOn, t.openFolder, t.cancel,
                               t.done, t.note, t.noDesc, t.tabFolder, t.tabGlobal, t.globalOff, t.globalOn, t.globalNone,
@@ -869,11 +947,20 @@ void testToggleGlobalAndApply(std::string const& nameContains) {
     gTestGlobalApply = true;
 }
 
+void init(std::filesystem::path const& settingsFile) {
+    gSettingsFile = settingsFile;
+    try {
+        std::ifstream in(gSettingsFile, std::ios::binary);
+        if (!in) return;
+        auto const j = nlohmann::json::parse(in, nullptr, false, true);
+        if (!j.is_object() || !j.contains("packScreenLanguage") || !j["packScreenLanguage"].is_string()) return;
+        applyLanguage(languageFromCode(j["packScreenLanguage"].get<std::string>()));
+        gLangChosen = true;
+    } catch (...) {}
+}
+
 void setLanguage(std::string const& code) {
-    int lang = 2; // English
-    if (code.starts_with("zh_TW") || code.starts_with("zh_HK") || code.starts_with("zh_MO")) lang = 0;
-    else if (code.starts_with("zh")) lang = 1;
-    if (gLang.exchange(lang) != lang) fonts::setSimplified(lang == 1);
+    if (!gLangChosen) applyLanguage(languageFromCode(code));
 }
 
 void setGlobalPacks(std::vector<GlobalPack> packs) {

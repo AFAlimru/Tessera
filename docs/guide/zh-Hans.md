@@ -14,12 +14,12 @@ Tessera 是 Minecraft 基岩版的客户端模组（Windows、LeviLamina）。�
    手动安装：从 [发布页面](https://github.com/AFAlimru/Tessera/releases/latest) 下载 `Tessera-client-windows-x64.zip`，解压到实例的 `mods/Tessera/`（里面会有 `Tessera.dll` 和 `manifest.json`），例如 `%LOCALAPPDATA%\LeviLauncher\Instances\<实例>\mods\Tessera\`。
 2. **启动一次游戏。** Tessera 会建立资源包文件夹 `mods/Tessera/resourcepacks/`。
 3. **放入资源包。** 从 [发布页面](https://github.com/AFAlimru/Tessera/releases/latest) 下载示例资源包 `TesseraRedstoneInfo.mcpack`，放进 `mods/Tessera/resourcepacks/`。新放进去的资源包会自动启用。
-   别人做的“附带 Java 格式文件的基岩版资源包”也一样放进这里。Tessera 只从这个文件夹读取 Java 文件，不读“全局资源”。如果资源包还有一般的基岩版内容，两边都要放：Java 的部分放这里，其余的在“全局资源”启用。
+   别人做的“附带 Java 格式文件的基岩版资源包”和 Java 版资源包（`.zip`）也一样放进这里；用 Java 版资源包前请先看[声明](#关于-java-版资源包声明)。Tessera 只从这个文件夹读取 Java 文件，不读“全局资源”。如果资源包还有一般的基岩版内容，两边都要放：Java 的部分放这里，其余的在“全局资源”启用。
 4. **进入世界确认。** 放一些红石粉、红石中继器或音符盒：示例资源包会在上面用像素数字显示红石信号、延迟、音高。在世界里按 **F3+P**（或暂停菜单的“材质包”按钮）打开 Tessera 的资源包窗口，可以开关资源包、调整顺序；改了资源包文件后按 **F3+R** 重新加载。
 
 **没有效果时：**
 - 资源包是不是只放在“全局资源”？按 **F3+P**，打开“全局资源”页签，按“复制到 Tessera 文件夹”。
-- 资源包要有 `manifest.json`（基岩版资源包）。纯 Java 资源包不收：先把它解压成文件夹，再用 [tessera-tool](#tessera-tool) 的 `pack` 打包成 `.mcpack`，没有 `manifest.json` 时会自动生成一份。
+- 资源包要有 `manifest.json`（基岩版资源包）或 `assets/minecraft/`（Java 版资源包）。两者都没有的文件不会加载，会列在 **F3+P** 窗口下方。
 - 打开游戏的日志 `logs/latest.log`（在实例文件夹里），找带 `[Tessera]` 的行：载入了几个资源包、多少条规则，以及哪些方块“no mapping”（基岩版没有对应的方块）。
 - 不开游戏也能用 `tessera-tool check <资源包>` 检查，它会列出找不到的模型、贴图和方块。
 
@@ -57,10 +57,18 @@ Tessera 是 Minecraft 基岩版的客户端模组（Windows、LeviLamina）。�
 - Java 模型用到的贴图，资源包只有基岩版版本时（`block/stone` → `textures/blocks/stone.png`），会用那张基岩版贴图，不必另外复制一份到 Java 文件夹。
 
 ### 给玩家和作者
-- **Tessera 资源包文件夹** `mods/Tessera/resourcepacks/`：放给 Tessera 用的 `.mcpack`（或解开的基岩版资源包文件夹）。Java 格式的文件只从这里读取；其他基岩版内容不会从这里加载。纯 Java 资源包（没有 `manifest.json`）不收：Tessera 是给作者为基岩版做的资源包用的。新放进去的会启用。在世界里按 **F3+P** 打开 Tessera 的资源包窗口（排法和 Java 版一样：左边是可用的、右边是已启用的，上面的优先，显示每个包的 `pack_icon.png`，以及 `manifest.json` 里的名称和说明）；按“完成”把选择保存到 `mods/Tessera/data/resourcepacks.json` 并重新加载。第二个页签“全局资源”用同样的方式列出游戏的全局资源，也能在世界里直接开关、排顺序。这些由游戏读取，里面的 Java 文件不会生效；含有 Java 文件的会标出来，按“复制到 Tessera 文件夹”就能把启用中的复制过去（原来的保留）。装了 [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) 的话，它的 Tessera“设置”按钮也会打开同一个窗口。
+- **Tessera 资源包文件夹** `mods/Tessera/resourcepacks/`：放给 Tessera 用的 `.mcpack`（或解开的基岩版资源包文件夹），也可以放 Java 版资源包的 `.zip` 或解开的文件夹（见[声明](#关于-java-版资源包声明)）。Java 格式的文件只从这里读取；其他基岩版内容不会从这里加载。新放进去的会启用。在世界里按 **F3+P** 打开 Tessera 的资源包窗口（排法和 Java 版一样：左边是可用的、右边是已启用的，上面的优先，显示每个包的 `pack_icon.png`，以及 `manifest.json` 里的名称和说明）；按“完成”把选择保存到 `mods/Tessera/data/resourcepacks.json` 并重新加载。第二个页签“全局资源”用同样的方式列出游戏的全局资源，也能在世界里直接开关、排顺序。这些由游戏读取，里面的 Java 文件不会生效；含有 Java 文件的会标出来，按“复制到 Tessera 文件夹”就能把启用中的复制过去（原来的保留）。装了 [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) 的话，它的 Tessera“设置”按钮也会打开同一个窗口。
 - **F3+R**：不离开世界重新加载资源包（实验性）。
+- **窗口语言**：右上角可以选繁體中文、简体中文、English、日本語；没选过就跟游戏的语言。
 - **示例资源包：**[发布页面](https://github.com/AFAlimru/Tessera/releases/latest)的 `TesseraRedstoneInfo.mcpack`，用像素数字显示红石信号、音高、各种等级、附魔与药水等级，加上液体流向箭头、无缝玻璃、3D 工作台和灯笼。内容全部由 Tessera 自己的脚本（`tools/make_info_pack.py`）画出。
 - **tessera-tool**：不用开游戏就能检查、预览、打包资源包（[见下方](#tessera-tool)）。
+
+### 关于 Java 版资源包（声明）
+标着“Java 版”的资源包（没有 `manifest.json`）是作者为 Java 版做的，不是为 Tessera 或基岩版做的。Tessera 和这些资源包的作者没有关系，也不附带或分发他们的作品。
+
+- **显示可能不同。** Tessera 只读取方块、物品、液体和字体。界面、生物、音效、语言等不会加载，着色器和需要 Java 模组的效果也不支持；`pack.mcmeta` 的 overlays 按 Java 1.21.11 应用。
+- **不要向资源包作者反馈问题。** 在基岩版看到的问题请反馈到 [Tessera](https://github.com/AFAlimru/Tessera/issues)。
+- **遵守作者的授权。** 请从作者发布的地方下载。作者没有允许的话，不要转发，也不要改包成 `.mcpack` 发布。
 
 ## 怎么运作
 
@@ -180,7 +188,9 @@ int n = tessera.itemModel(&itemStack, quads.data(), int(quads.size()));
 // 按像素切开，每块一个 RGBA 颜色；cross(p1 - p0, p3 - p0) 朝外。
 ```
 
-键必须带命名空间；`tessera:` 和 `minecraft:` 保留。所有调用都是线程安全的。C 导出函数：`tessera_api_version`（3）、`tessera_set_state_int/bool/string`、`tessera_clear_state`、`tessera_register_provider`、`tessera_unregister_provider`、`tessera_mark_dirty`、`tessera_item_model`。
+键必须带命名空间；`tessera:` 和 `minecraft:` 保留。所有调用都是线程安全的。C 导出函数：`tessera_api_version`（6）、`tessera_set_state_int/bool/string`、`tessera_clear_state`、`tessera_register_provider`、`tessera_unregister_provider`、`tessera_mark_dirty`、`tessera_item_model`，以及下面的 API 4–6。
+
+**方块外观**（API 4–6）：给自己绘制方块的模组用（例如远景）。`blockFaces`、`blockGeometry` 查一个方块状态的贴图和 3D 模型，`ctmFace` 查连接纹理，`texturePng` 取图，`revision()` 在资源包重新加载后会改变，不必一直重查。详见 [ABI 参考](../reference/abi.md)。
 
 ## 限制
 

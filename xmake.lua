@@ -1,8 +1,11 @@
 add_rules("mode.debug", "mode.release")
 
-add_repositories("levimc-repo https://github.com/LiteLDev/xmake-repo.git")
+-- Local/offline builds can pre-register levimc-repo globally and set TESSERA_USE_GLOBAL_REPO=1.
+if os.getenv("TESSERA_USE_GLOBAL_REPO") ~= "1" then
+    add_repositories("levimc-repo https://github.com/LiteLDev/xmake-repo.git")
+end
 
-add_requires("levilamina 26.60.0", {configs = {target_type = "client"}})
+add_requires("levilamina 26.60.9", {configs = {target_type = "client"}})
 add_requires("levibuildscript")
 add_requires("nlohmann_json v3.12.0", "stb 2025.03.14", "zlib v1.3.2")
 -- The pack screen (Tessera's own window over the game).

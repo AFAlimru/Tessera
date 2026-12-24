@@ -28,9 +28,12 @@
 // returns false when Tessera is not loaded.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
+#include <string>
+#include <vector>
 
-#define TESSERA_API_VERSION 3u
+#define TESSERA_API_VERSION 6u
 
 extern "C" {
 using tessera_api_version_fn  = std::uint32_t (*)();
@@ -61,6 +64,45 @@ struct tessera_quad {
 // stack: the game's ItemStack (const ItemStack*). Writes up to capacity quads into out and
 // returns how many the model has (call again with a bigger buffer when that is more); 0 = none.
 using tessera_item_model_fn = int (*)(void const* stack, tessera_quad* out, int capacity);
+
+// API 4: baked rules and pictures, and when they change.
+// rules_json writes the Java-baked state_textures.json text (UTF-8) into out and returns its
+// full length; pass out=null/capacity=0 to ask for the length first.
+using tessera_java_rules_json_fn = int (*)(char* out, int capacity);
+// texture_png writes the baked image for a Java texture name (e.g. "tessera_java_...") as PNG.
+using tessera_texture_png_fn = int (*)(char const* name, void* out, int capacity);
+using tessera_revision_fn = std::uint64_t (*)();
+using tessera_set_block_rules_suppressed_fn = bool (*)(bool suppressed);
+
+// API 5: direct block visual query (blockName + states JSON object, or nullptr for no states).
+// Faces are in -X,+X,-Y,+Y,-Z,+Z order; texture is the target terrain_texture name, empty = keep.
+struct tessera_face_visual {
+    std::uint8_t  face;
+    std::uint8_t  tint;      // 0 keep, 1 none, 2 color
+    std::uint32_t tintRgba;
+    char          texture[128];
+};
+struct tessera_geo_visual {
+    float         pos[12];
+    float         uv[8];
+    float         normal[3];
+    std::uint32_t tintRgba;
+    std::int8_t   dir, cull, tint;
+    std::uint8_t  shade, cutout, translucent;
+    char          texture[128];
+};
+using tessera_block_faces_fn = int (*)(char const* block, char const* states,
+                                       tessera_face_visual* out, int capacity);
+using tessera_block_geometry_fn = int (*)(char const* block, char const* states,
+                                          tessera_geo_visual* out, int capacity);
+
+// API 6: connected textures (OptiFine CTM) for external LOD renderers.
+// texture names are newline-separated; ctm_face writes one target texture name for a face
+// and its 8-neighbour mask (face order and mask bits as in tessera_face_visual).
+using tessera_ctm_texture_names_fn = int (*)(char* out, int capacity);
+using tessera_ctm_face_fn = int (*)(char const* block, char const* states, int face,
+                                    unsigned neighbours, int x, int y, int z, int aboveSame,
+                                    char* out, int capacity);
 }
 
 #ifndef TESSERA_BUILDING
@@ -101,6 +143,67 @@ public:
         return resolve() && mItemModel ? mItemModel(stack, out, capacity) : 0;
     }
 
+    // API 4: Java rules / baked texture PNGs / revision / rule suppression for private bakes.
+    std::string javaRulesJson() {
+        if (!resolve() || !mRulesJson) return {};
+        int const n = mRulesJson(nullptr, 0);
+        if (n <= 0) return {};
+        std::string out(size_t(n) + 1, '\0');
+        int const   written = mRulesJson(out.data(), int(out.size() + 1));
+        out.resize(size_t(std::min(written, n)));
+        return out;
+    }
+    std::vector<unsigned char> texturePng(char const* name) {
+        if (!resolve() || !mTexturePng || !name) return {};
+        int const n = mTexturePng(name, nullptr, 0);
+        if (n <= 0) return {};
+        std::vector<unsigned char> out(static_cast<size_t>(n));
+        int const written = mTexturePng(name, out.data(), n);
+        out.resize(size_t(std::min(written, n)));
+        return out;
+    }
+    std::uint64_t revision() { return resolve() && mRevision ? mRevision() : 0; }
+    bool suppressBlockRules(bool suppressed) {
+        return resolve() && mSuppress ? mSuppress(suppressed) : false;
+    }
+
+    /** Direct visual query: fills up to capacity faces and returns the full face count. */
+    int blockFaces(char const* block, char const* states, tessera_face_visual* out, int capacity) {
+        return resolve() && mBlockFaces ? mBlockFaces(block, states, out, capacity) : 0;
+    }
+    /** Direct geometry query: fills up to capacity quads and returns the full quad count. */
+    int blockGeometry(char const* block, char const* states, tessera_geo_visual* out, int capacity) {
+        return resolve() && mBlockGeometry ? mBlockGeometry(block, states, out, capacity) : 0;
+    }
+    std::vector<std::string> ctmTextures() {
+        if (!resolve() || !mCtmTextures) return {};
+        int const n = mCtmTextures(nullptr, 0);
+        if (n <= 0) return {};
+        std::string out(size_t(n), '\0');
+        int const written = mCtmTextures(out.data(), n);
+        out.resize(size_t(std::min(written, n)));
+        std::vector<std::string> result;
+        size_t start = 0;
+        while (start < out.size()) {
+            auto const end = out.find('\n', start);
+            std::string line = out.substr(start, end == std::string::npos ? std::string::npos : end - start);
+            if (!line.empty()) result.push_back(std::move(line));
+            if (end == std::string::npos) break;
+            start = end + 1;
+        }
+        return result;
+    }
+    std::string ctmFace(char const* block, char const* states, int face, unsigned neighbours,
+                        int x, int y, int z, bool aboveSame = false) {
+        if (!resolve() || !mCtmFace || !block) return {};
+        int const n = mCtmFace(block, states, face, neighbours, x, y, z, aboveSame ? 1 : 0, nullptr, 0);
+        if (n <= 0) return {};
+        std::string out(size_t(n), '\0');
+        int const written = mCtmFace(block, states, face, neighbours, x, y, z, aboveSame ? 1 : 0, out.data(), n);
+        out.resize(size_t(std::min(written, n)));
+        return out;
+    }
+
 private:
     bool resolve() {
         if (mSetInt) return true;
@@ -113,6 +216,15 @@ private:
         mUnregister = reinterpret_cast<tessera_unregister_provider_fn>(GetProcAddress(dll, "tessera_unregister_provider"));
         mMarkDirty  = reinterpret_cast<tessera_mark_dirty_fn>(GetProcAddress(dll, "tessera_mark_dirty"));
         mItemModel  = reinterpret_cast<tessera_item_model_fn>(GetProcAddress(dll, "tessera_item_model"));
+        mRulesJson  = reinterpret_cast<tessera_java_rules_json_fn>(GetProcAddress(dll, "tessera_java_rules_json"));
+        mTexturePng = reinterpret_cast<tessera_texture_png_fn>(GetProcAddress(dll, "tessera_texture_png"));
+        mRevision   = reinterpret_cast<tessera_revision_fn>(GetProcAddress(dll, "tessera_revision"));
+        mSuppress   = reinterpret_cast<tessera_set_block_rules_suppressed_fn>(
+            GetProcAddress(dll, "tessera_set_block_rules_suppressed"));
+        mBlockFaces = reinterpret_cast<tessera_block_faces_fn>(GetProcAddress(dll, "tessera_block_faces"));
+        mBlockGeometry = reinterpret_cast<tessera_block_geometry_fn>(GetProcAddress(dll, "tessera_block_geometry"));
+        mCtmTextures = reinterpret_cast<tessera_ctm_texture_names_fn>(GetProcAddress(dll, "tessera_ctm_texture_names"));
+        mCtmFace = reinterpret_cast<tessera_ctm_face_fn>(GetProcAddress(dll, "tessera_ctm_face"));
         mSetBool   = reinterpret_cast<tessera_set_bool_fn>(GetProcAddress(dll, "tessera_set_state_bool"));
         mSetString = reinterpret_cast<tessera_set_string_fn>(GetProcAddress(dll, "tessera_set_state_string"));
         mClear     = reinterpret_cast<tessera_clear_state_fn>(GetProcAddress(dll, "tessera_clear_state"));
@@ -133,6 +245,14 @@ private:
     tessera_unregister_provider_fn mUnregister{};
     tessera_mark_dirty_fn          mMarkDirty{};
     tessera_item_model_fn          mItemModel{};
+    tessera_java_rules_json_fn     mRulesJson{};
+    tessera_texture_png_fn         mTexturePng{};
+    tessera_revision_fn            mRevision{};
+    tessera_set_block_rules_suppressed_fn mSuppress{};
+    tessera_block_faces_fn            mBlockFaces{};
+    tessera_block_geometry_fn         mBlockGeometry{};
+    tessera_ctm_texture_names_fn      mCtmTextures{};
+    tessera_ctm_face_fn               mCtmFace{};
 };
 
 } // namespace tessera::api

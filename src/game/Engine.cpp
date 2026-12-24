@@ -52,6 +52,7 @@
 #include "mc/world/level/storage/LevelData.h"
 #include "mc/deps/core/file/PathView.h"
 #include "mc/deps/core/resource/ResourceLocation.h"
+#include "mc/deps/core/string/HashedString.h"
 #include "mc/deps/minecraft_renderer/renderer/MeshData.h"
 #include "mc/deps/nbt/CompoundTag.h"
 #include "mc/deps/nbt/CompoundTagVariant.h"
@@ -69,6 +70,7 @@
 #include "mc/entity/components/SynchedActorDataComponent.h"
 #include "mc/world/actor/DataItem.h"
 #include "mc/legacy/ActorRuntimeID.h"
+#include "ui/PackScreen.h"
 #include <unordered_set>
 
 #include <nlohmann/json.hpp>
@@ -274,6 +276,7 @@ struct GeoDraw {
     // the model as one keeps its own faces where they were: no cracks at its edges, and the
     // tiny gaps packs leave between parts (0.01 px) keep their order.
     std::array<float, 3>  nudge{};
+    std::string           texture;
 };
 
 struct BlockEntry {
@@ -403,6 +406,7 @@ compileEntry(BlockInfo const& info, StateMap const& states, RuleSet const& rules
                 auto t = resolveTexture(parseTextureRef(q.texture), generation);
                 if (!t.ok) continue;
                 GeoDraw draw{q.pos, q.uv, t.rect, q.dir, q.cull, q.shade, q.tint, q.tintColor};
+                draw.texture = q.texture;
                 draw.pbr = t.pbr;
                 entry->geometry.push_back(draw);
             }
@@ -440,6 +444,8 @@ compileEntry(BlockInfo const& info, StateMap const& states, RuleSet const& rules
             if ((!r.anySource && !s.ok) || !d.ok) continue;
             r.src       = s.rect;
             r.dst       = d.rect;
+            r.srcName   = src.name;
+            r.dstName   = dstName;
             r.sideMask  = rule.sideMask;
             r.rotX      = rule.rotX;
             r.rotY      = rule.rotY;
@@ -838,6 +844,68 @@ BlockEntry const* entryFor(Block const& block, BlockPos const& pos, BlockSource*
     return e && (!e->replacements.empty() || !e->geometry.empty()) ? e : nullptr;
 }
 
+bool resolveBlockVisualImpl(std::string_view blockName, std::string_view statesJson, BlockVisual& out) {
+    Block const* const block = findBlock(blockName, statesJson);
+    if (!block) return false;
+    auto const* graphics = BlockGraphics::getForBlock(*block);
+    if (!graphics) return false;
+    auto const* entry = entryFor(*block, BlockPos{0, 0, 0}, nullptr);
+    if (!entry) return false;
+
+    static constexpr Side kFaces[6] = {Side::West, Side::East, Side::Bottom, Side::Top, Side::North, Side::South};
+    static constexpr uint64_t kSlots[6] = {4, 5, 0, 1, 2, 3}; // game TextureSlot: West/East/Down/Up/North/South
+    out.faces.clear();
+    out.geometry.clear();
+    out.cutout      = entry->cutout;
+    out.translucent = entry->translucent;
+    for (int face = 0; face < 6; ++face) {
+        Side const side = kFaces[face];
+        auto const& tex = graphics->getTexture(kSlots[face], 0);
+        float const cu  = (float(tex._u0) + float(tex._u1)) * 0.5f;
+        float const cv  = (float(tex._v0) + float(tex._v1)) * 0.5f;
+        Replacement const* hit = nullptr;
+        for (auto const& rep : entry->replacements) {
+            if (!(rep.sideMask & sideBit(side))) continue;
+            if (!rep.anySource) {
+                if (!rep.src.contains(cu, cv)) continue;
+            } else {
+                Side const model = unrotateSide(side, rep.rotX, rep.rotY);
+                if (!(rep.facingMask & sideBit(model))) continue;
+            }
+            hit = &rep;
+            break;
+        }
+        if (!hit || hit->dstName.empty()) continue;
+        BlockFaceVisual visual;
+        visual.face     = static_cast<std::uint8_t>(face);
+        visual.texture  = hit->dstName;
+        visual.tint     = static_cast<std::uint8_t>(hit->tint);
+        visual.tintRgba = hit->tintRgba;
+        out.faces.push_back(std::move(visual));
+    }
+    for (auto const& draw : entry->geometry) {
+        BlockQuadVisual quad;
+        quad.pos        = draw.pos;
+        quad.uv         = draw.uv;
+        quad.tintRgba   = static_cast<std::uint32_t>(draw.tintColor);
+        quad.dir        = draw.dir;
+        quad.cull       = draw.cull;
+        quad.tint       = draw.tint;
+        quad.shade      = draw.shade ? 1 : 0;
+        quad.cutout     = entry->cutout ? 1 : 0;
+        quad.translucent = entry->translucent ? 1 : 0;
+        quad.texture    = draw.texture;
+        glm::vec3 const p0{draw.pos[0], draw.pos[1], draw.pos[2]};
+        glm::vec3 const p1{draw.pos[3], draw.pos[4], draw.pos[5]};
+        glm::vec3 const p3{draw.pos[9], draw.pos[10], draw.pos[11]};
+        auto const n = glm::cross(p1 - p0, p3 - p0);
+        float const len = glm::length(n);
+        if (len > 0) quad.normal = {n.x / len, n.y / len, n.z / len};
+        out.geometry.push_back(std::move(quad));
+    }
+    return !out.faces.empty() || !out.geometry.empty();
+}
+
 // A few detailed logs per block name, so one busy block cannot use up the budget.
 bool takeDiag(std::string const& name) {
     std::lock_guard lock(gDiagMutex);
@@ -1104,6 +1172,7 @@ LL_TYPE_STATIC_HOOK(
 }
 
 thread_local int tInsideBlockHook = 0; // inside TessellateInWorldHook's origin()
+thread_local bool tBlockRulesSuppressed = false;
 
 // 0 water, 1 lava, -1 anything else (by block type, remembered per thread).
 int liquidKind(Block const& block) {
@@ -1156,6 +1225,7 @@ LL_TYPE_INSTANCE_HOOK(
     TessellateInWorldHook, ll::memory::HookPriority::Lowest, BlockTessellator, &BlockTessellator::tessellateInWorld,
     bool, Tessellator& tess, Block const& block, BlockPos const& pos, bool useCache
 ) {
+    if (tBlockRulesSuppressed) return origin(tess, block, pos, useCache);
     ++tCache.tessellateCalls;
     if (int const liquid = liquidKind(block); liquid >= 0 && javapacks::flowSidesMiddle(liquid == 1)) {
         size_t const before = tess.mMeshData->mPositions->size();
@@ -1298,6 +1368,7 @@ LL_TYPE_INSTANCE_HOOK(
     &BlockTessellator::tessellateBlockInWorld, bool, Tessellator& tess, Block const& block, BlockPos const& pos,
     std::bitset<6> const faces, AirAndSimpleBlockBits const* simple
 ) {
+    if (tBlockRulesSuppressed) return origin(tess, block, pos, faces, simple);
     if (tInsideBlockHook) return origin(tess, block, pos, faces, simple);
     ++tCache.tessellateCalls;
     auto const* entry  = entryFor(block, pos, mRegion);
@@ -1992,6 +2063,57 @@ bool gInstalled = false;
 
 } // namespace
 
+bool resolveBlockVisual(std::string_view blockName, std::string_view statesJson, BlockVisual& out) {
+    return resolveBlockVisualImpl(blockName, statesJson, out);
+}
+
+Block const* findBlock(std::string_view blockName, std::string_view statesJson) {
+    if (blockName.empty()) return nullptr;
+    // LeviLamina's own lookup by states gives the default state for nearly every block, so the
+    // block's states are compared here. Remembered per thread, as long as the rules stay.
+    struct Known {
+        uint64_t                                     generation = 0;
+        std::unordered_map<std::string, Block const*> blocks;
+    };
+    thread_local Known known;
+    if (auto const generation = gGeneration.load(std::memory_order_acquire); known.generation != generation) {
+        known.blocks.clear();
+        known.generation = generation;
+    }
+    std::string const name = blockName.find(':') == std::string_view::npos ? "minecraft:" + std::string(blockName) : std::string(blockName);
+    auto const [it, inserted] = known.blocks.try_emplace(name + '\n' + std::string(statesJson), nullptr);
+    if (!inserted) return it->second;
+    try {
+        auto const found = Block::tryGetFromRegistry(HashedString(name));
+        if (!found) return nullptr;
+        Block const& standard = *found;
+        if (statesJson.empty()) return it->second = &standard;
+        auto const doc = nlohmann::json::parse(statesJson, nullptr, false);
+        if (!doc.is_object()) return nullptr;
+        // The default state with the given values: a key the block lacks, or a value of another
+        // type, is a mistake.
+        std::string ignored;
+        StateMap    want = readStates(standard.mSerializationId.get(), ignored);
+        for (auto const& [key, value] : doc.items()) {
+            auto const at = want.find(key);
+            if (at == want.end()) return nullptr;
+            using Kind = StateValue::Kind;
+            if (value.is_string() && at->second.kind == Kind::String) at->second.s = value.get<std::string>();
+            else if (value.is_boolean() && at->second.kind != Kind::String) at->second.i = value.get<bool>() ? 1 : 0;
+            else if (value.is_number_integer() && at->second.kind != Kind::String) at->second.i = value.get<int64_t>();
+            else return nullptr;
+        }
+        auto const same = [](StateMap const& a, StateMap const& b) {
+            return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](auto const& x, auto const& y) {
+                return x.first == y.first && x.second.kind == y.second.kind && x.second.i == y.second.i && x.second.s == y.second.s;
+            });
+        };
+        for (auto const& state : standard.getBlockType().mBlockPermutations.get())
+            if (state && same(readStates(state->mSerializationId.get(), ignored), want)) return it->second = state.get();
+    } catch (...) {}
+    return nullptr;
+}
+
 void requestHotReload() { gReloadRequested.store(true); }
 
 bool blockHasItemShape(std::string const& blockName) {
@@ -2012,6 +2134,10 @@ void invalidateCaches() {
     gGeneration.fetch_add(1, std::memory_order_acq_rel);
     gRebuildQuiet.store(true);
 }
+
+std::uint64_t rulesRevision() { return gGeneration.load(std::memory_order_acquire); }
+
+void setBlockRulesSuppressed(bool suppressed) { tBlockRulesSuppressed = suppressed; }
 
 void chat(std::string const& text) { say(text); }
 
@@ -2050,6 +2176,7 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& dataDir) {
     failures += UnloadTextureHook::hook() != 0;
     folderpacks::init(logger, dataDir.parent_path());
     loading::init(logger, dataDir);
+    ui::packscreen::init(dataDir / "settings.json");
     gStudioSignal = dataDir / "studio_reload.txt";
     // The in-world pack menu (F3+P): the Java packs of Tessera's folder; the global packs too
     // only with data/pack_menu.txt (switching those in a world is not reliable yet).

@@ -14,12 +14,12 @@ Tessera 是 Minecraft 基岩版的用戶端模組（Windows、LeviLamina）。�
    手動安裝：從 [發布頁面](https://github.com/AFAlimru/Tessera/releases/latest) 下載 `Tessera-client-windows-x64.zip`，解壓到實例的 `mods/Tessera/`（裡面會有 `Tessera.dll` 和 `manifest.json`），例如 `%LOCALAPPDATA%\LeviLauncher\Instances\<實例>\mods\Tessera\`。
 2. **啟動一次遊戲。** Tessera 會建立材質包資料夾 `mods/Tessera/resourcepacks/`。
 3. **放入材質包。** 從 [發布頁面](https://github.com/AFAlimru/Tessera/releases/latest) 下載範例材質包 `TesseraRedstoneInfo.mcpack`，放進 `mods/Tessera/resourcepacks/`。新放進去的材質包會自動啟用。
-   別人做的「附帶 Java 格式檔案的基岩版材質包」也一樣放進這裡。Tessera 只從這個資料夾讀 Java 檔案，不讀「全域資源」。如果材質包還有一般的基岩版內容，兩邊都要放：Java 的部分放這裡，其餘的在「全域資源」啟用。
+   別人做的「附帶 Java 格式檔案的基岩版材質包」和 Java 版材質包（`.zip`）也一樣放進這裡；用 Java 版材質包前請先看[聲明](#關於-java-版材質包聲明)。Tessera 只從這個資料夾讀 Java 檔案，不讀「全域資源」。如果材質包還有一般的基岩版內容，兩邊都要放：Java 的部分放這裡，其餘的在「全域資源」啟用。
 4. **進入世界確認。** 放一些紅石粉、紅石中繼器或音符盒：範例材質包會在上面用像素數字顯示紅石訊號、延遲、音高。在世界裡按 **F3+P**（或暫停選單的「材質包」按鈕）打開 Tessera 的材質包視窗，可以開關材質包、調整順序；改了材質包檔案後按 **F3+R** 重新載入。
 
 **沒有效果時：**
 - 材質包是不是只放在「全域資源」？按 **F3+P**，打開「全域資源」分頁，按「複製到 Tessera 資料夾」。
-- 材質包要有 `manifest.json`（基岩版材質包）。純 Java 材質包不收：先把它解壓成資料夾，再用 [tessera-tool](#tessera-tool) 的 `pack` 打包成 `.mcpack`，沒有 `manifest.json` 時會自動產生一份。
+- 材質包要有 `manifest.json`（基岩版材質包）或 `assets/minecraft/`（Java 版材質包）。兩者都沒有的檔案不會載入，會列在 **F3+P** 視窗下方。
 - 打開遊戲的紀錄檔 `logs/latest.log`（在實例資料夾裡），找有 `[Tessera]` 的行：載入了幾個材質包、多少條規則，以及哪些方塊「no mapping」（基岩版沒有對應的方塊）。
 - 不開遊戲也能用 `tessera-tool check <材質包>` 檢查，它會列出找不到的模型、貼圖和方塊。
 
@@ -57,10 +57,18 @@ Tessera 是 Minecraft 基岩版的用戶端模組（Windows、LeviLamina）。�
 - Java 模型用到的貼圖，材質包只有基岩版版本時（`block/stone` → `textures/blocks/stone.png`），會用那張基岩版貼圖，不必另外複製一份到 Java 資料夾。
 
 ### 給玩家和作者
-- **Tessera 材質包資料夾** `mods/Tessera/resourcepacks/`：放給 Tessera 用的 `.mcpack`（或解開的基岩版材質包資料夾）。Java 格式的檔案只從這裡讀；其他基岩版內容不會從這裡載入。純 Java 材質包（沒有 `manifest.json`）不收：Tessera 是給作者為基岩版做的材質包用的。新放進去的會啟用。在世界裡按 **F3+P** 打開 Tessera 的材質包視窗（排法跟 Java 版一樣：左邊是可用的、右邊是已啟用的，上面的優先，顯示每個包的 `pack_icon.png`，以及 `manifest.json` 裡的名稱和說明）；按「完成」把選擇存到 `mods/Tessera/data/resourcepacks.json` 並重新載入。第二個分頁「全域資源」用同樣的方式列出遊戲的全域資源，也能在世界裡直接開關、排順序。這些由遊戲讀取，裡面的 Java 檔案不會生效；含有 Java 檔案的會標出來，按「複製到 Tessera 資料夾」就能把啟用中的複製過去（原本的保留）。有裝 [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) 的話，在它的 Tessera「設定」按鈕也會打開同一個視窗。
+- **Tessera 材質包資料夾** `mods/Tessera/resourcepacks/`：放給 Tessera 用的 `.mcpack`（或解開的基岩版材質包資料夾），也可以放 Java 版材質包的 `.zip` 或解開的資料夾（見[聲明](#關於-java-版材質包聲明)）。Java 格式的檔案只從這裡讀；其他基岩版內容不會從這裡載入。新放進去的會啟用。在世界裡按 **F3+P** 打開 Tessera 的材質包視窗（排法跟 Java 版一樣：左邊是可用的、右邊是已啟用的，上面的優先，顯示每個包的 `pack_icon.png`，以及 `manifest.json` 裡的名稱和說明）；按「完成」把選擇存到 `mods/Tessera/data/resourcepacks.json` 並重新載入。第二個分頁「全域資源」用同樣的方式列出遊戲的全域資源，也能在世界裡直接開關、排順序。這些由遊戲讀取，裡面的 Java 檔案不會生效；含有 Java 檔案的會標出來，按「複製到 Tessera 資料夾」就能把啟用中的複製過去（原本的保留）。有裝 [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) 的話，在它的 Tessera「設定」按鈕也會打開同一個視窗。
 - **F3+R**：不離開世界重新載入材質包（實驗性）。
+- **視窗語言**：右上角可以選繁體中文、简体中文、English、日本語；沒選過就跟遊戲的語言。
 - **範例材質包：**[發布頁面](https://github.com/AFAlimru/Tessera/releases/latest)的 `TesseraRedstoneInfo.mcpack`，用像素數字顯示紅石訊號、音高、各種等級、附魔與藥水等級，加上液體流向箭頭、無縫玻璃、3D 工作台和燈籠。內容全部由 Tessera 自己的腳本（`tools/make_info_pack.py`）畫出。
 - **tessera-tool**：不用開遊戲就能檢查、預覽、打包材質包（[見下方](#tessera-tool)）。
+
+### 關於 Java 版材質包（聲明）
+標著「Java 版」的材質包（沒有 `manifest.json`）是作者為 Java 版做的，不是為 Tessera 或基岩版做的。Tessera 和這些材質包的作者沒有關係，也不附帶或散布他們的作品。
+
+- **顯示可能不同。** Tessera 只讀方塊、物品、液體和字型。介面、生物、音效、語言等不會載入，著色器和需要 Java 模組的效果也不支援；`pack.mcmeta` 的 overlays 照 Java 1.21.11 套用。
+- **不要向材質包作者回報問題。** 在基岩版看到的問題請回報到 [Tessera](https://github.com/AFAlimru/Tessera/issues)。
+- **遵守作者的授權。** 請從作者發布的地方下載。作者沒有允許的話，不要轉發，也不要改包成 `.mcpack` 發布。
 
 ## 怎麼運作
 
@@ -180,7 +188,9 @@ int n = tessera.itemModel(&itemStack, quads.data(), int(quads.size()));
 // 依像素切開，每塊一個 RGBA 顏色；cross(p1 - p0, p3 - p0) 朝外。
 ```
 
-鍵必須有命名空間；`tessera:` 和 `minecraft:` 保留。所有呼叫都是執行緒安全的。C 匯出函式：`tessera_api_version`（3）、`tessera_set_state_int/bool/string`、`tessera_clear_state`、`tessera_register_provider`、`tessera_unregister_provider`、`tessera_mark_dirty`、`tessera_item_model`。
+鍵必須有命名空間；`tessera:` 和 `minecraft:` 保留。所有呼叫都是執行緒安全的。C 匯出函式：`tessera_api_version`（6）、`tessera_set_state_int/bool/string`、`tessera_clear_state`、`tessera_register_provider`、`tessera_unregister_provider`、`tessera_mark_dirty`、`tessera_item_model`，以及下面的 API 4–6。
+
+**方塊外觀**（API 4–6）：給自己畫方塊的模組用（例如遠景）。`blockFaces`、`blockGeometry` 查一個方塊狀態的貼圖和 3D 模型，`ctmFace` 查連接材質，`texturePng` 取圖，`revision()` 在材質包重新載入後會改變，不必一直重查。詳見 [ABI 參考](../reference/abi.md)（簡體中文）。
 
 ## 限制
 

@@ -49,6 +49,9 @@ struct Replacement {
     // Biome-tinted targets (grass sides): one destination per variant of the block's own
     // texture; the variant the quad shows (its source rect) picks the destination.
     std::vector<std::pair<UvRect, UvRect>> variants;
+    // Direct-query API: names behind src/dst (empty for wildcard source).
+    std::string srcName;
+    std::string dstName;
 };
 
 struct QuadReport {
@@ -76,6 +79,7 @@ struct QuadFacing {
     bool tilted;
 };
 QuadFacing quadFacing(V3 const* fourVertices, V3 const& origin);
+Side       unrotateSide(Side side, uint8_t rx, uint8_t ry);
 // Java's default face uv (0..1) for a point relative to the cell corner.
 V2 faceUv(Side facing, V3 const& local);
 

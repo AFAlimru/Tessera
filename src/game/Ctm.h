@@ -1,9 +1,11 @@
 // Tessera - connected textures (OptiFine CTM format) in game.
 #pragma once
 
+#include <cstdint>
 #include <cstddef>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class Block;
@@ -45,5 +47,11 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
 // P5 blocks: moves the block's type to the alpha-tested render layer when it draws blended
 // (sorted) or opaque with see-through texture pixels (once; undone when rules reload).
 void ensureGeometryLayer(Block const& block, bool cutout, bool translucent = false);
+
+// API 6: CTM tiles as images for external LOD renderers.
+std::vector<std::string> textureNames();
+std::string              texturePng(std::string const& name);
+// One face's texture for the block (in its state) and the 8-neighbour mask; empty when no CTM rule applies.
+std::string queryFace(Block const& block, int face, std::uint8_t neighbours, int x, int y, int z, bool aboveSame);
 
 } // namespace tessera::game::ctm

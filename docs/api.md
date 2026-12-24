@@ -1,4 +1,6 @@
-# Tessera 狀態 API
+# Tessera 規則與狀態參考
+
+> 外部模組的 C ABI（API 1–6）見 [參考文件](reference/abi.md)；本文只講規則、計算狀態和舊版狀態 API。
 
 材質包規則（`state_textures.json`）裡，`when` 條件和 `{...}` 模板除了方塊自己的狀態，還能用下面這些「計算狀態」。
 
@@ -137,8 +139,24 @@ if (n > int(quads.size())) { quads.resize(n); n = tessera.itemModel(&itemStack, 
 
 - 每個 `tessera_quad`：`pos` 4 個角（xyz）、`normal`、`color`（RGBA，R 在最低位元組）。四邊形依貼圖像素切開，跟 Bedrock 自己的手持物品一樣，每塊一個顏色（已含染色，例如藥水顏色）。
 - 座標是模型自己的空間：方塊單位（0–1 ＝ 一格）、Java 的軸向（x 東、y 上、z 南），已套用元素旋轉，沒有套 display（拿法自行決定）。角的順序：`cross(p1 - p0, p3 - p0)` 朝外。
-- 只讀快照，任何執行緒都可以呼叫。匯出函式 `tessera_item_model`；`tessera_api_version` 回傳 3。
+- 只讀快照，任何執行緒都可以呼叫。匯出函式 `tessera_item_model`；從 API 3 開始有。
 - 測試：`mods/Tessera/data/api_test.txt` 存在時，手上物品一換就在聊天室回報 API 拿到的四邊形數（`F3+K` 狀態測試也只在這時啟用）。
+
+## 給其他模組：直接查方塊外觀（API 4–6）
+
+給自己畫方塊的模組用（例如遠景）。每個函式的完整說明在 [ABI 參考](reference/abi.md)。
+
+```cpp
+tessera::api::Client tessera;
+tessera_face_visual faces[6]{};
+int n = tessera.blockFaces("minecraft:oak_stairs", R"({"weirdo_direction":1})", faces, 6);
+tessera_geo_visual quads[64]{};
+int q = tessera.blockGeometry("minecraft:oak_stairs", nullptr, quads, 64); // nullptr = 預設狀態
+if (n > 0) auto png = tessera.texturePng(faces[0].texture);
+```
+
+- `tessera_revision()` 在規則改變時（例如材質包重新載入後）會改變：比對它就知道要不要重查，不必一直輪詢。
+- `tessera_api_version` 回傳 6。
 
 ## 尚未支援
 

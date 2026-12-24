@@ -223,7 +223,7 @@ void logStacks(ResourcePackManager& mgr, char const* when) {
     std::string served;
     try {
         auto const* holder = reinterpret_cast<std::unique_ptr<ResourcePackStack> const*>(
-            std::addressof(static_cast<ResourcePackLoader&>(mgr).mUnkf914db)
+            std::addressof(static_cast<ResourcePackLoader&>(mgr).mFullStack)
         );
         served = describe(holder->get());
     } catch (...) {
@@ -257,7 +257,7 @@ long long probe(ResourcePackManager& mgr, char const* when) {
         } catch (...) {}
         h = (h ^ 0xFF) * 1099511628211ull;
     }
-    void* const            first = *reinterpret_cast<void* const*>(std::addressof(static_cast<ResourcePackLoader&>(mgr).mUnkf914db));
+    void* const            first = *reinterpret_cast<void* const*>(std::addressof(static_cast<ResourcePackLoader&>(mgr).mFullStack));
     if (gLog)
         gLog->info(
             "pack probe [{}]: state_textures.json {} ({} bytes); initializing={} gameplayLoaded={} pendingRestack={} loader[0]={}",
@@ -300,7 +300,7 @@ bool apply(IMinecraftGame& game) {
     try {
         auto  composed = ResourcePackStack::deserialize("[]", repoPtr, std::nullopt);
         auto* holder   = reinterpret_cast<std::unique_ptr<ResourcePackStack>*>(
-            std::addressof(static_cast<ResourcePackLoader&>(mgr).mUnkf914db)
+            std::addressof(static_cast<ResourcePackLoader&>(mgr).mFullStack)
         );
         if (composed && *holder && mgr.mGlobalStack.get() && mgr.mLevelStack.get()) {
             int const r = mgr.composeFullStack(*composed, *mgr.mGlobalStack, *mgr.mLevelStack);

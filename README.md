@@ -2,12 +2,14 @@
 
 # Tessera
 
-LeviLamina client mod for Minecraft Bedrock (1.26.60, Windows): resource packs can use the **Java Edition resource pack format** for blocks and items — block states, 3D models, OptiFine connected textures and CIT, 1.21.4 item definitions, labPBR — on top of everything they already do as Bedrock packs.
+LeviLamina client mod for Minecraft Bedrock (1.26.60, Windows): resource packs can use the **Java Edition resource pack format** for blocks and items — block states, 3D models, OptiFine connected textures and CIT, 1.21.4 item definitions, labPBR — on top of everything they already do as Bedrock packs. Packs go in `mods/Tessera/resourcepacks/`, the only place Java-format files are read from.
+
+> **Java Edition packs** (`.zip`) can go there too. They were made for Java Edition, not for Tessera or Bedrock: some of their content may be missing or look different. Please don't report problems to their authors, and follow the author's license. Tessera does not include or distribute any of them.
 
 **Guide** (what it can do, how it works, making packs, tool, API):
 [English](docs/guide/en.md) · [简体中文](docs/guide/zh-Hans.md) · [繁體中文](docs/guide/zh-Hant.md)
 
-More: [API reference](docs/api.md) · [roadmap](docs/roadmap.md) · [research notes](docs/research-report.md)
+More: [rules and states](docs/api.md) · [C API for mods](docs/reference/abi.en.md) ([中文](docs/reference/abi.md)) · [roadmap](docs/roadmap.md) · [research notes](docs/research-report.md)
 
 ## Build
 
@@ -17,6 +19,8 @@ xmake f -a x64 -m release -p windows -y
 xmake build Tessera          # the mod -> bin/Tessera/
 xmake build tessera_tool     # the pack tool -> build/windows/x64/release/tessera-tool.exe
 ```
+
+With `levimc-repo` already registered globally (offline builds), set `TESSERA_USE_GLOBAL_REPO=1` before configuring.
 
 ## Low-level rules (`state_textures.json`)
 

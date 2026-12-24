@@ -1656,6 +1656,13 @@ std::string rulesJson() {
     return gRules;
 }
 
+std::string texturePng(std::string const& name) {
+    std::lock_guard lock(gMutex);
+    auto it = gPng.find(std::string(kSpriteDir) + name);
+    if (it == gPng.end()) it = gPng.find(name);
+    return it == gPng.end() ? std::string{} : it->second;
+}
+
 void prebake(ResourcePackManager& packs, std::function<void(float)> const& progress) {
     StackAssets       assets(packs);
     std::string const key = assets.key();

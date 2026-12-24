@@ -38,6 +38,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <ranges>
 #include <set>
 #include <unordered_map>
 
@@ -63,6 +64,7 @@ std::optional<std::string> readPack(std::string const& path) { return folderpack
 struct Loaded {
     std::vector<core::Rule>            rules;
     std::map<std::string, std::string> tileNames;
+    std::map<std::string, std::string> tilePngs; // atlas texture name -> PNG bytes
 };
 std::mutex              gLoadMutex;
 std::shared_ptr<Loaded> gLoaded;
@@ -74,6 +76,7 @@ struct Live {
     core::Rule const*     rule = nullptr;
     int                   order = 0;          // file order (tile rules first)
     std::vector<UvRect>   tiles;              // invalid rect: <skip>/<default>/missing
+    std::vector<std::string> tileNames;       // same order as tiles
     std::vector<UvRect>   sources;            // matchTiles, in the atlas
     std::set<std::string> blocks;             // matchBlocks, Bedrock names
     std::set<std::string> connectBlocks;      // overlay: neighbours that get drawn onto the face
@@ -620,6 +623,7 @@ std::vector<Sprite> collect() {
                 java::bleedTransparent(*img);
                 *png = java::encodePng(*img);
             }
+            loaded->tilePngs[name] = *png;
             sprites.push_back({name, std::string(kSpriteDir) + name, std::move(*png)});
             // The tile's labPBR maps (x_n.png, x_s.png), for shader mods: served beside it.
             if (tile.path.ends_with(".png"))
@@ -670,9 +674,14 @@ void resolve() {
             gLog->warn("CTM: {}: biomes has no names Tessera knows (numeric ids?); applies everywhere", rule.file);
         for (auto const& tile : rule.tiles) {
             UvRect r{};
+            std::string tileName;
             if (tile.kind == core::Tile::Kind::Image)
-                if (auto it = loaded->tileNames.find(tile.path); it != loaded->tileNames.end()) r = rectOf(it->second);
+                if (auto it = loaded->tileNames.find(tile.path); it != loaded->tileNames.end()) {
+                    r        = rectOf(it->second);
+                    tileName = it->second;
+                }
             live.tiles.push_back(valid(r) ? r : UvRect{});
+            live.tileNames.push_back(std::move(tileName));
         }
         auto texturesOf = [&](std::string const& name, std::vector<UvRect>& out) {
             bool found = false;
@@ -957,6 +966,98 @@ void ensureGeometryLayer(Block const& block, bool cutout, bool translucent) {
     type.mRenderLayer = BlockRenderLayer::RenderlayerAlphatestSingleSide;
     game::requestChunkRebuild();
     if (gLog) gLog->info("P5: {} now draws in the alpha-tested layer", nameOf(block));
+}
+
+std::vector<std::string> textureNames() {
+    std::lock_guard lock(gLoadMutex);
+    if (!gLoaded) return {};
+    std::set<std::string> names;
+    for (auto const& [_, name] : gLoaded->tileNames) names.insert(name);
+    return {names.begin(), names.end()};
+}
+
+std::string texturePng(std::string const& name) {
+    std::lock_guard lock(gLoadMutex);
+    if (!gLoaded) return {};
+    auto const it = gLoaded->tilePngs.find(name);
+    return it == gLoaded->tilePngs.end() ? std::string{} : it->second;
+}
+
+std::string queryFace(Block const& block, int face, std::uint8_t neighbours, int x, int y, int z, bool aboveSame) {
+    static constexpr core::Dir kFace[6] = {core::Dir::West, core::Dir::East, core::Dir::Down,
+                                           core::Dir::Up, core::Dir::North, core::Dir::South};
+    static constexpr int       kSlot[6] = {4, 5, 0, 1, 2, 3};
+    if (face < 0 || face >= 6) return {};
+    auto const snap = snapshot();
+    if (!snap) return {};
+    try {
+        std::string const name = nameOf(block);
+        UvRect const      source = faceTexture(block, kSlot[face]);
+        Live const*       best = nullptr;
+        auto const        dir = kFace[face];
+        auto consider = [&](Live const& live) {
+            if (!(live.rule->faces & core::dirBit(dir)) || !live.biomes.any() || !heightOk(*live.rule, y)) return;
+            if (live.overlay) return;
+            if (!best || live.rule->weight > best->rule->weight) best = &live;
+        };
+        bool const sourceValid = source.valid();
+        float const cu = (source.u0 + source.u1) * 0.5f;
+        float const cv = (source.v0 + source.v1) * 0.5f;
+        if (sourceValid) {
+            for (int i : snap->byTile)
+                for (auto const& r : snap->live[size_t(i)].sources)
+                    if (r.contains(cu, cv)) {
+                        consider(snap->live[size_t(i)]);
+                        break;
+                    }
+        }
+        auto const byName = snap->byBlock.find(name);
+        if (byName != snap->byBlock.end())
+            for (int i : byName->second) {
+                auto const& live = snap->live[size_t(i)];
+                // As statesOk, without a world: snow above is taken as not there.
+                auto const states = live.matchStates.find(name);
+                bool const ok     = live.matchAny.contains(name) || states == live.matchStates.end()
+                             || std::ranges::any_of(states->second, [](core::BlockMatch const* m) {
+                                    return std::ranges::all_of(m->props, [](auto const& p) {
+                                        return p.first != "snowy" || std::ranges::find(p.second, "false") != p.second.end();
+                                    });
+                                });
+                if (ok) consider(live);
+            }
+        if (!best) return {};
+        auto const& rule = *best->rule;
+        int tile = -1;
+        switch (rule.method) {
+        case core::Method::Ctm: tile = core::ctmTile(neighbours); break;
+        case core::Method::Compact: {
+            auto const q = core::compactQuarters(neighbours);
+            if (std::ranges::all_of(q, [&](int v) { return v == q[0]; })) tile = q[0];
+            break;
+        }
+        case core::Method::Horizontal: tile = core::horizontalTile(neighbours); break;
+        case core::Method::Vertical: tile = core::verticalTile(neighbours); break;
+        case core::Method::HorizontalVertical: tile = core::horizontalVerticalTile(neighbours); break;
+        case core::Method::VerticalHorizontal: tile = core::verticalHorizontalTile(neighbours); break;
+        case core::Method::Fixed: tile = 0; break;
+        case core::Method::Random: tile = core::randomTile(rule, x, y, z, dir); break;
+        case core::Method::Repeat: {
+            Axes const a = axesOf(dir);
+            int const cuPos = x * a.right[0] + y * a.right[1] + z * a.right[2];
+            int const cvPos = -(x * a.up[0] + y * a.up[1] + z * a.up[2]);
+            tile = core::repeatTile(rule, cuPos, cvPos);
+            break;
+        }
+        case core::Method::Top:
+            if (face != 3 && face != 2 && aboveSame) tile = 0;
+            break;
+        default: break;
+        }
+        if (tile < 0 || size_t(tile) >= best->tileNames.size()) return {};
+        return best->tileNames[size_t(tile)];
+    } catch (...) {
+        return {};
+    }
 }
 
 } // namespace tessera::game::ctm
