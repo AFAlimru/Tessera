@@ -1,10 +1,10 @@
 // Tessera - resource packs in Tessera's own folder (mods/Tessera/resourcepacks/).
 //
 // Bedrock packs (.mcpack, or a folder with manifest.json) whose Java-format files Tessera reads
-// itself, without a place in the game's pack stack. Plain Java packs are not taken. This is the
-// only place Java files are read from: the game's global packs are the game's. Which are on, and
-// in what order,
-// is kept in data/resourcepacks.json (the F3+P menu edits it; F3+R reloads).
+// itself, without a place in the game's pack stack, and plain Java packs (a .zip or folder with
+// assets/minecraft/, their pack.mcmeta overlays applied). This is the only place Java files are
+// read from: the game's global packs are the game's. Which are on, and in what order, is kept in
+// data/resourcepacks.json (the F3+P menu edits it; F3+R reloads).
 #pragma once
 
 #include "core/java/JavaPack.h"
@@ -78,10 +78,12 @@ struct Import {
 // How many were copied.
 int importPacks(std::vector<Import> const& packs);
 
-// Files and folders in the folder that are not Bedrock packs (no manifest.json): left out.
+// Files and folders in the folder that are neither Bedrock packs (manifest.json) nor Java packs
+// (assets/minecraft/): left out.
 std::vector<std::string> skipped();
 
-// A file of one pack in the folder (manifest.json, pack_icon.png...), switched on or not.
+// A file of one pack in the folder (manifest.json, pack_icon.png...), switched on or not. A pack
+// without a manifest.json is a plain Java pack.
 std::optional<std::string> readFrom(std::string const& pack, std::string const& path);
 
 } // namespace tessera::game::folderpacks

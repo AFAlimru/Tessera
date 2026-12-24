@@ -140,6 +140,75 @@ private:
     std::string                      mPrefix;
 };
 
+// The resource pack format whose overlays apply: Java 1.21.11's, the version the built-in
+// vanilla files are of.
+constexpr int kJavaFormat = 75;
+
+// The overlay folders a Java pack's pack.mcmeta gives this version, the topmost first. (The later
+// an entry stands in the file, the higher it lies.)
+std::vector<std::string> overlaysOf(std::string mcmeta) {
+    std::vector<std::string> out;
+    if (mcmeta.starts_with("\xEF\xBB\xBF")) mcmeta.erase(0, 3);
+    auto const j = nlohmann::json::parse(mcmeta, nullptr, false, true);
+    if (!j.is_object() || !j.contains("overlays") || !j["overlays"].is_object()) return out;
+    auto const& o = j["overlays"];
+    if (!o.contains("entries") || !o["entries"].is_array()) return out;
+    // 75, or [75, 0] (major, minor).
+    auto major = [](nlohmann::json const& v) -> std::optional<int> {
+        if (v.is_number_integer()) return v.get<int>();
+        if (v.is_array() && !v.empty() && v[0].is_number_integer()) return v[0].get<int>();
+        return std::nullopt;
+    };
+    for (auto const& e : o["entries"]) {
+        if (!e.is_object() || !e.contains("directory") || !e["directory"].is_string()) continue;
+        std::optional<int> lo, hi;
+        if (e.contains("min_format") && e.contains("max_format")) { // 1.21.9+
+            lo = major(e["min_format"]);
+            hi = major(e["max_format"]);
+        } else if (e.contains("formats")) { // 75, [16, 75] or {"min_inclusive", "max_inclusive"}
+            auto const& f = e["formats"];
+            if (f.is_number_integer()) lo = hi = f.get<int>();
+            else if (f.is_array() && f.size() == 2) lo = major(f[0]), hi = major(f[1]);
+            else if (f.is_object() && f.contains("min_inclusive") && f.contains("max_inclusive"))
+                lo = major(f["min_inclusive"]), hi = major(f["max_inclusive"]);
+        }
+        std::string dir = e["directory"].get<std::string>();
+        if (!lo || !hi || kJavaFormat < *lo || kJavaFormat > *hi || dir.empty() || dir.find("..") != std::string::npos) continue;
+        out.insert(out.begin(), dir + "/");
+    }
+    return out;
+}
+
+// A Java pack with overlays: their files over the pack's own.
+class Overlaid : public java::Assets {
+public:
+    Overlaid(std::shared_ptr<java::Assets> inner, std::vector<std::string> dirs) : mInner(std::move(inner)), mDirs(std::move(dirs)) {
+        mDirs.emplace_back(); // the pack itself, at the bottom
+    }
+    std::optional<std::string> read(std::string const& path) const override {
+        for (auto const& d : mDirs)
+            if (auto r = mInner->read(d + path)) return r;
+        return std::nullopt;
+    }
+    std::optional<uint64_t> stamp(std::string const& path) const override {
+        for (auto const& d : mDirs) {
+            auto s = mInner->stamp(d + path);
+            if (!s || *s) return s;
+        }
+        return 0;
+    }
+    std::vector<std::string> list(std::string const& prefix) const override {
+        std::set<std::string> names;
+        for (auto const& d : mDirs)
+            for (auto const& n : mInner->list(d + prefix)) names.insert(n.substr(d.size()));
+        return {names.begin(), names.end()};
+    }
+
+private:
+    std::shared_ptr<java::Assets> mInner;
+    std::vector<std::string>      mDirs;
+};
+
 struct Opened {
     uint64_t                      stamp = 0;
     std::shared_ptr<java::Assets> assets;
@@ -160,12 +229,13 @@ bool isPackFile(fs::path const& p) {
     return ext == ".mcpack" || ext == ".zip";
 }
 
-std::set<std::string> gSkipped; // not Bedrock packs (no manifest.json); guarded by gMutex
+constexpr std::string_view kJavaAssets = "assets/minecraft/";
+
+std::set<std::string> gSkipped; // neither Bedrock nor Java packs; guarded by gMutex
 std::shared_ptr<java::Assets> open(std::string const& name);
 
-// Pack names in the folder: Bedrock packs only (.mcpack / .zip files and folders with a
-// manifest.json). Java packs are not taken: Tessera is for Bedrock packs that add Java-format
-// files, as their authors made them.
+// Pack names in the folder: .mcpack / .zip files and folders with a manifest.json (Bedrock packs)
+// or assets/minecraft/ (Java packs).
 std::vector<std::string> scan() {
     std::vector<std::string> names;
     std::error_code          ec;
@@ -175,7 +245,7 @@ std::vector<std::string> scan() {
     for (auto const& e : fs::directory_iterator(gFolder, ec)) {
         std::error_code   e2;
         std::string const name = toUtf8(e.path().filename());
-        if (e.is_directory(e2) ? fs::exists(e.path() / "manifest.json", e2)
+        if (e.is_directory(e2) ? (fs::exists(e.path() / "manifest.json", e2) || fs::is_directory(e.path() / kJavaAssets, e2))
                                : (e.is_regular_file(e2) && isPackFile(e.path()) && open(name)))
             names.push_back(name);
         else if (e.is_directory(e2) || (e.is_regular_file(e2) && isPackFile(e.path()))) gSkipped.insert(name);
@@ -192,7 +262,11 @@ std::shared_ptr<java::Assets> open(std::string const& name) {
     uint64_t const  stamp = dir ? 0 : stampOf(path);
     if (auto it = gOpened.find(name); it != gOpened.end() && it->second.stamp == stamp) return it->second.assets;
     std::shared_ptr<java::Assets> assets;
-    if (dir) assets = std::make_shared<DirAssets>(path);
+    bool                          bedrock = true;
+    if (dir) {
+        assets  = std::make_shared<DirAssets>(path);
+        bedrock = fs::exists(path / "manifest.json", ec);
+    }
     else {
         auto zip = std::make_shared<java::ZipAssets>(path, "");
         if (!zip->ok()) {
@@ -211,15 +285,33 @@ std::shared_ptr<java::Assets> open(std::string const& name) {
             if (auto at = f.find('/'); at != std::string::npos && f.compare(at + 1, std::string::npos, "manifest.json") == 0)
                 prefix = f.substr(0, at + 1);
         }
+        if (!prefix) { // a Java pack: assets/minecraft/ at the root, or one folder down
+            bedrock = false;
+            if (!zip->list(std::string(kJavaAssets)).empty()) prefix = "";
+            else
+                for (auto const& f : files)
+                    if (auto at = f.find('/'); at != std::string::npos && f.compare(at + 1, kJavaAssets.size(), kJavaAssets) == 0) {
+                        prefix = f.substr(0, at + 1);
+                        break;
+                    }
+        }
         if (!prefix) {
-            if (gLog) gLog->warn("pack folder: {} is not a Bedrock pack (no manifest.json); skipped", name);
+            if (gLog) gLog->warn("pack folder: {} has neither manifest.json nor assets/minecraft; skipped", name);
             gOpened[name] = {stamp, nullptr};
             return nullptr;
         }
         if (prefix->empty()) assets = zip;
         else assets = std::make_shared<Prefixed>(zip, *prefix);
-        if (gLog) gLog->info("pack folder: opened {} ({} files{})", name, files.size(), prefix->empty() ? "" : ", inside " + *prefix);
+        if (gLog)
+            gLog->info("pack folder: opened {} ({}{} files{})", name, bedrock ? "" : "Java pack, ", files.size(),
+                       prefix->empty() ? "" : ", inside " + *prefix);
     }
+    if (!bedrock)
+        if (auto const mcmeta = assets->read("pack.mcmeta"))
+            if (auto dirs = overlaysOf(*mcmeta); !dirs.empty()) {
+                if (gLog) gLog->info("pack folder: {}: {} overlay(s) for format {}", name, dirs.size(), kJavaFormat);
+                assets = std::make_shared<Overlaid>(std::move(assets), std::move(dirs));
+            }
     gOpened[name] = {stamp, assets};
     return assets;
 }

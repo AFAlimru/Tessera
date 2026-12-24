@@ -53,6 +53,8 @@ struct Texts {
     char const* globalNote;
     char const* badge;       // a global pack with Java files Tessera does not read there
     char const* badgeIn;     // ... that Tessera's folder has too
+    char const* badgeJava;   // a plain Java pack in Tessera's folder
+    char const* javaNote;    // shown while there is one
     char const* copyNote;
     char const* copy;
     char const* helpTitle;
@@ -65,8 +67,8 @@ constexpr Texts kTexts[] = {
         "材質包",
         "可用的材質包",
         "已啟用（上面的優先，可拖曳排序）",
-        "資料夾裡還沒有材質包。把給 Tessera 用的 .mcpack 放進去，再打開這個視窗。",
-        "不是基岩版材質包（沒有 manifest.json），沒有載入：",
+        "資料夾裡還沒有材質包。把給 Tessera 用的 .mcpack 或 Java 版材質包的 .zip 放進去，再打開這個視窗。",
+        "不是材質包（沒有 manifest.json，也沒有 assets/minecraft），沒有載入：",
         "沒有啟用的材質包",
         "全部都啟用了",
         "開啟材質包資料夾",
@@ -83,10 +85,13 @@ constexpr Texts kTexts[] = {
         "與遊戲「設定 → 全域資源」是同一份清單，由遊戲讀取。Tessera 不從這裡讀 Java 檔案。按「完成」套用並重新載入。",
         "有 Java 檔案",
         "已在 Tessera 資料夾",
+        "Java 版",
+        "聲明：標著「Java 版」的材質包是為 Java 版做的，不是為 Tessera 或基岩版做的，有些內容可能不會顯示，或和 Java 版不同。遇到問題請不要向材質包作者回報。使用和分享請遵守作者的授權。",
         "有啟用的材質包含 Java 檔案，要放進 Tessera 資料夾才會生效。",
         "複製到 Tessera 資料夾",
         "說明",
-        "Tessera 資料夾（mods/Tessera/resourcepacks）放給 Tessera 用的 .mcpack：Tessera 只從這裡讀 Java 格式的檔案，不讀其他基岩版內容。沒有 manifest.json 的純 Java 材質包不會載入。\n\n"
+        "Tessera 資料夾（mods/Tessera/resourcepacks）放給 Tessera 用的 .mcpack，也可以放 Java 版材質包的 .zip 或解開的資料夾：Tessera 只從這裡讀 Java 格式的檔案，不讀其他基岩版內容。\n\n"
+        "Java 版材質包是為 Java 版做的，不是為 Tessera 或基岩版做的：Tessera 只讀方塊、物品、液體和字型，介面、生物、音效、語言等不會載入，著色器和需要 Java 模組的效果也不支援。有些內容可能和 Java 版不同，遇到問題請不要向材質包作者回報。請從作者發布的地方下載，並遵守作者的授權。\n\n"
         "全域資源與遊戲「設定 → 全域資源」是同一份清單，由遊戲讀取。標著「有 Java 檔案」的材質包，要按「複製到 Tessera 資料夾」才有 Java 的效果；原本的留在全域資源，基岩版內容照常顯示。\n\n"
         "點箭頭或拖曳來啟用、停用、排順序，上面的優先。按「完成」套用並重新載入，按「取消」或 Esc 不變更。\n\n"
         "Tab 鍵切換分頁。在世界裡按 F3+P 打開這個視窗，F3+R 重新載入材質包。",
@@ -97,8 +102,8 @@ constexpr Texts kTexts[] = {
         "资源包",
         "可用的资源包",
         "已启用（上面的优先，可拖动排序）",
-        "文件夹里还没有资源包。把给 Tessera 用的 .mcpack 放进去，再打开这个窗口。",
-        "不是基岩版资源包（没有 manifest.json），没有加载：",
+        "文件夹里还没有资源包。把给 Tessera 用的 .mcpack 或 Java 版资源包的 .zip 放进去，再打开这个窗口。",
+        "不是资源包（没有 manifest.json，也没有 assets/minecraft），没有加载：",
         "没有启用的资源包",
         "全部都启用了",
         "打开资源包文件夹",
@@ -115,10 +120,13 @@ constexpr Texts kTexts[] = {
         "与游戏“设置 → 全局资源”是同一份列表，由游戏读取。Tessera 不从这里读取 Java 文件。按“完成”应用并重新加载。",
         "有 Java 文件",
         "已在 Tessera 文件夹",
+        "Java 版",
+        "声明：标着“Java 版”的资源包是为 Java 版做的，不是为 Tessera 或基岩版做的，有些内容可能不会显示，或和 Java 版不同。遇到问题请不要向资源包作者反馈。使用和分享请遵守作者的授权。",
         "有启用的资源包含 Java 文件，要放进 Tessera 文件夹才会生效。",
         "复制到 Tessera 文件夹",
         "说明",
-        "Tessera 文件夹（mods/Tessera/resourcepacks）放给 Tessera 用的 .mcpack：Tessera 只从这里读取 Java 格式的文件，不读其他基岩版内容。没有 manifest.json 的纯 Java 资源包不会加载。\n\n"
+        "Tessera 文件夹（mods/Tessera/resourcepacks）放给 Tessera 用的 .mcpack，也可以放 Java 版资源包的 .zip 或解开的文件夹：Tessera 只从这里读取 Java 格式的文件，不读其他基岩版内容。\n\n"
+        "Java 版资源包是为 Java 版做的，不是为 Tessera 或基岩版做的：Tessera 只读取方块、物品、液体和字体，界面、生物、音效、语言等不会加载，着色器和需要 Java 模组的效果也不支持。有些内容可能和 Java 版不同，遇到问题请不要向资源包作者反馈。请从作者发布的地方下载，并遵守作者的授权。\n\n"
         "全局资源与游戏“设置 → 全局资源”是同一份列表，由游戏读取。标着“有 Java 文件”的资源包，要按“复制到 Tessera 文件夹”才有 Java 的效果；原来的留在全局资源，基岩版内容照常显示。\n\n"
         "点箭头或拖动来启用、停用、排顺序，上面的优先。按“完成”应用并重新加载，按“取消”或 Esc 不更改。\n\n"
         "Tab 键切换页签。在世界里按 F3+P 打开这个窗口，F3+R 重新加载资源包。",
@@ -129,8 +137,8 @@ constexpr Texts kTexts[] = {
         "Resource Packs",
         "Available",
         "Selected (top wins, drag to reorder)",
-        "No packs in the folder yet. Put .mcpack files made for Tessera in it, then open this window again.",
-        "Not Bedrock packs (no manifest.json), not loaded: ",
+        "No packs in the folder yet. Put .mcpack files made for Tessera or Java Edition pack .zip files in it, then open this window again.",
+        "Not resource packs (no manifest.json or assets/minecraft), not loaded: ",
         "No packs selected",
         "All packs are selected",
         "Open Pack Folder",
@@ -147,10 +155,13 @@ constexpr Texts kTexts[] = {
         "The same list as the game's Settings > Global Resources. The game reads these; Tessera takes no Java files from here. Done applies and reloads.",
         "Java files",
         "In Tessera folder",
+        "Java Edition",
+        "Notice: packs tagged \"Java Edition\" were made for Java Edition, not for Tessera or Bedrock. Some of their content may be missing or look different from Java. Please don't report problems to the pack's author. Follow the author's license when using or sharing them.",
         "An active pack has Java files. They work only from the Tessera folder.",
         "Copy to Tessera Folder",
         "Help",
-        "The Tessera folder (mods/Tessera/resourcepacks) holds .mcpack files made for Tessera: Tessera reads Java-format files only from here, and none of the packs' other Bedrock content. Plain Java packs (no manifest.json) are not loaded.\n\n"
+        "The Tessera folder (mods/Tessera/resourcepacks) holds .mcpack files made for Tessera, and Java Edition packs as a .zip or an unpacked folder: Tessera reads Java-format files only from here, and none of the packs' other Bedrock content.\n\n"
+        "Java Edition packs were made for Java Edition, not for Tessera or Bedrock. Tessera reads their blocks, items, fluids and fonts; menus, mobs, sounds and languages are not loaded, and shaders and effects that need Java mods are not supported. Some content may look different from Java; please don't report problems to the pack's author. Download packs from where their authors publish them, and follow their license.\n\n"
         "Global Resources is the same list as the game's Settings > Global Resources, read by the game. For the Java look of a pack tagged \"Java files\", press Copy to Tessera Folder; the original stays in Global Resources for its Bedrock content.\n\n"
         "Click the arrows or drag to switch packs on and off and to reorder them; the top one wins. Done applies and reloads; Cancel or Esc keeps everything as it was.\n\n"
         "Tab switches tabs. In a world, F3+P opens this window and F3+R reloads the resource packs.",
@@ -212,6 +223,7 @@ struct Pack {
     bool                      textureTried = false;
     bool                      java = false; // global packs: has Java-format files
     bool                      inFolder = false; // ... and is in Tessera's folder too
+    bool                      javaEdition = false; // Tessera's folder: a plain Java pack
 };
 
 std::atomic<bool> gRequestOpen{false};
@@ -283,7 +295,7 @@ void releaseTextures() {
 Pack loadPack(std::string const& name) {
     Pack p;
     p.name = name;
-    if (auto manifest = game::folderpacks::readFrom(name, "manifest.json"))
+    if (auto manifest = game::folderpacks::readFrom(name, "manifest.json")) {
         if (auto j = nlohmann::json::parse(*manifest, nullptr, false, true); j.is_object())
             if (auto h = j.find("header"); h != j.end() && h->is_object()) {
                 // Localisation keys ("pack.name") are left as the file name.
@@ -292,8 +304,17 @@ Pack loadPack(std::string const& name) {
                 if (auto d = h->find("description"); d != h->end() && d->is_string() && !d->get<std::string>().starts_with("pack."))
                     p.description = flatten(*d);
             }
-    if (p.title.empty()) p.title = name;
-    if (auto png = game::folderpacks::readFrom(name, "pack_icon.png"))
+    }
+    else { // a plain Java pack: named after its file, as in Java
+        p.javaEdition = true;
+        if (auto mcmeta = game::folderpacks::readFrom(name, "pack.mcmeta")) {
+            if (mcmeta->starts_with("\xEF\xBB\xBF")) mcmeta->erase(0, 3);
+            if (auto j = nlohmann::json::parse(*mcmeta, nullptr, false, true); j.is_object() && j.contains("pack") && j["pack"].is_object())
+                if (auto d = j["pack"].find("description"); d != j["pack"].end()) p.description = flatten(*d);
+        }
+    }
+    if (p.title.empty()) p.title = p.javaEdition ? flatten(nlohmann::json(name)) : name; // Java file names may hold § codes
+    if (auto png = game::folderpacks::readFrom(name, p.javaEdition ? "pack.png" : "pack_icon.png"))
         if (auto img = java::decodePng(*png); img && !img->empty() && img->width <= 1024 && img->height <= 1024)
             p.icon = std::move(*img);
     fonts::note(p.title);
@@ -490,8 +511,8 @@ int row(Pack& p, bool selected, size_t index, size_t count, float width, bool re
     float       textMax = right - buttons * (btn + s(4)) - s(6);
     int         pressed = 0;
     auto        place   = [&](int slot) { ImGui::SetCursorScreenPos({right - (slot + 1) * (btn + s(4)) + s(4), at.y + (h - btn) * 0.5f}); };
-    if (p.java) { // a chip for global packs with files for Tessera, left of the buttons
-        char const* const text = p.inFolder ? T().badgeIn : T().badge;
+    if (p.java || p.javaEdition) { // a chip, left of the buttons: a global pack with files for Tessera, or a Java pack
+        char const* const text = p.javaEdition ? T().badgeJava : p.inFolder ? T().badgeIn : T().badge;
         float const bw = ore::badgeWidth(text);
         float const bx = right - buttons * (btn + s(4)) - bw - s(6);
         ore::badge(dl, {bx, at.y + s(8)}, text, p.inFolder ? col::Green : col::Yellow, p.inFolder ? col::Text : col::TextDark);
@@ -677,13 +698,20 @@ void drawFrame() {
     bool         copy = false;
     ImVec2 const bodyMin{min.x + pad, min.y + headerH + pad};
     bool const         offerCopy = gTab == 1 && !gShowHelp && !toCopy().empty();
-    std::string const  noteText  = gTab == 0 ? gSkippedText : std::string(offerCopy ? T().copyNote : kGlobalNote);
-    float const        noteH     = noteText.empty() ? 0.0f : offerCopy ? s(50) : ImGui::GetFontSize() + s(10);
+    std::string        noteText  = gTab == 0 ? gSkippedText : std::string(offerCopy ? T().copyNote : kGlobalNote);
+    auto const         isJava    = [](Pack const& p) { return p.javaEdition; };
+    if (gTab == 0 && !gShowHelp && (std::ranges::any_of(gSelected, isJava) || std::ranges::any_of(gAvailable, isJava)))
+        noteText = T().javaNote + (noteText.empty() ? "" : "\n" + noteText);
+    float const        noteWrap  = max.x - pad - bodyMin.x;
+    float const        noteH     = noteText.empty() ? 0.0f
+                                 : offerCopy       ? s(50)
+                                                   : ImGui::CalcTextSize(noteText.c_str(), nullptr, false, noteWrap).y + s(10);
     ImVec2 const       bodyMax{max.x - pad, max.y - footerH - noteH};
     if (noteH > 0) {
         dl->PushClipRect({bodyMin.x, bodyMax.y}, {bodyMax.x, bodyMax.y + noteH}, true);
         float const textY = offerCopy ? bodyMax.y + s(8) + (s(38) - ImGui::GetFontSize()) * 0.5f : bodyMax.y + s(6);
-        dl->AddText({bodyMin.x, textY}, gTab == 0 || offerCopy ? col::Yellow : col::TextDim, noteText.c_str());
+        dl->AddText(nullptr, 0, {bodyMin.x, textY}, gTab == 0 || offerCopy ? col::Yellow : col::TextDim, noteText.c_str(), nullptr,
+                    offerCopy ? 0.0f : noteWrap);
         dl->PopClipRect();
         if (offerCopy) {
             ImGui::SetCursorScreenPos({bodyMin.x + ImGui::CalcTextSize(noteText.c_str()).x + s(16), bodyMax.y + s(8)});
@@ -798,7 +826,7 @@ std::vector<std::string> allStrings() {
     for (auto const& t : kTexts)
         for (char const* s : {t.title, t.available, t.selected, t.emptyFolder, t.skipped, t.noneOn, t.allOn, t.openFolder, t.cancel,
                               t.done, t.note, t.noDesc, t.tabFolder, t.tabGlobal, t.globalOff, t.globalOn, t.globalNone,
-                              t.globalRest, t.globalNote, t.badge, t.badgeIn, t.copyNote, t.copy, t.helpTitle, t.help, t.loading, t.loadingTip})
+                              t.globalRest, t.globalNote, t.badge, t.badgeIn, t.badgeJava, t.javaNote, t.copyNote, t.copy, t.helpTitle, t.help, t.loading, t.loadingTip})
             out.emplace_back(s);
     return out;
 }
