@@ -7,9 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Java-format files are now read only from Tessera's own pack folder**, `mods/Tessera/resourcepacks/`. Packs in Global Resources (and packs sent by a world or server) are left to the game; their `assets/minecraft` files no longer have an effect. `state_textures.json` rules still come from the game's packs.
+  - If a switched-on global pack has Java files that are not in the folder, Tessera says so in chat once per game start.
+  - **Copy to Tessera Folder** on the pack screen's Global Resources tab copies those packs over, switches them on and reloads. The originals stay, so their Bedrock content keeps working.
+
+### Added
+
+- Tessera Studio's Game check panel can read the game back: Tessera writes `data/studio_status.json` (running, in a world, loading), `data/studio_report.json` after every load (how many rules, connected textures and item icons were taken in, and the warnings and errors logged while loading) and `data/studio_pick.json`.
+- `F3+S` in a world sends the block you look at (with its states) to Tessera Studio, which picks the same block and state for editing.
+
 ### Fixed
 
 - Poplar blocks (Java 26.3: orange, red and yellow poplar leaves, logs, planks, doors, signs and the rest of the set) had no Bedrock counterpart, so packs' models for them were not used ([#2](https://github.com/AFAlimru/Tessera/issues/2)). The Java→Bedrock block table is now generated from the current Chunker for Bedrock 1.26.60 (`tools/chunker_mappings/`). It also brings the 1.26.60 stair corner state: each stair shape (straight, inner and outer corners) now gets its own rule instead of all shapes sharing one.
+- Blockstate `uvlock` is now honoured. Turned models with `"uvlock": true` (vanilla stairs, among others) had their textures turned with them, so stair tops showed the planks running a different way for each facing. Their textures now stay put in the world, as in Java.
+- `uvlock` also covers model parts with their own rotation, as in Java 1.21.11.
+- Packs that write a blockstate with only today's state names (`waterlogged=false` on leaves, `creaking_heart_state`) now get those variants, random alternatives included. An older row of the block table took their place: leaves were always turned the same way, and dormant creaking hearts had the wrong picture.
+- Packs now work the same without Java Edition installed. The vanilla blockstate files (all 1,168 of Java 1.21.11), item definitions (1,427) and models (about 3,100; it was about 120) a pack builds on are built in, and checked one by one against Java's own. A pack that only replaces models or textures, such as a 3D door pack, did nothing without the Java client before. What still differs: the redstone dust overlay picture, which Bedrock does not have, and the item models of chests and copper golem statues.
+- Installing Java Edition later now re-bakes the blocks that were baked without it.
+- Without Java Edition, logs lying on their side no longer show their rings on the wrong faces, and the insides of a hopper's rim no longer vanish beside a solid block.
+- Vanilla Java textures that Bedrock keeps under another name (anvil tops, crops, wool, logs, leaves and many more) are now found without Java Edition installed.
+- A blockstate value of the wrong type (`"x": "90"`, `"uvlock": "true"`) no longer stops the whole bake; it counts as not written.
+- A model's texture reference without its `#` (vanilla's heavy core) now works.
+- The pack screen's Loading Screen switch no longer shows a `?` in its Chinese label.
+- Tessera Studio's Game check: "loading" ends when packs are reloaded from the menu, and pack files with text that is not UTF-8 no longer break the report.
 
 ## [1.2.0] - 2026-12-15
 

@@ -6,6 +6,7 @@ version = "1.2.0"
 name = "Tessera"
 description = "Java resource pack features for Minecraft Bedrock: block states, 3D models, connected textures (OptiFine CTM), CIT, 1.21.4 item definitions and labPBR, read straight from Java-format files inside Bedrock packs. A library for packs and mods."
 tags = ["library", "visual"]
+logo = "https://raw.githubusercontent.com/AFAlimru/Tessera/main/docs/images/icon.png"
 
 # Use the bare LeviLamina id, not "#client": LeviLamina releases with a lip.toml (26.60.7 and later)
 # keep the client build as an entry of the "" variant (same as ModMenuBE).

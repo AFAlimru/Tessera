@@ -4,12 +4,29 @@
 
 Tessera 是 Minecraft 基岩版的用戶端模組（Windows、LeviLamina）。裝了它，材質包就能用 **Java 版材質包的格式**做方塊和物品：方塊狀態、3D 模型、連接材質、自訂物品材質等。材質包原本的基岩版內容全部照常作用，再加上 Tessera 讀的 Java 格式檔案。
 
-目錄：[能做什麼](#能做什麼) · [怎麼運作](#怎麼運作) · [製作材質包](#製作材質包) · [tessera-tool](#tessera-tool) · [給模組的 API](#給模組的-api) · [限制](#限制)
+目錄：[快速上手](#快速上手) · [能做什麼](#能做什麼) · [怎麼運作](#怎麼運作) · [製作材質包](#製作材質包) · [tessera-tool](#tessera-tool) · [給模組的 API](#給模組的-api) · [限制](#限制)
+
+## 快速上手
+
+需要：Windows 版 Minecraft 基岩版 1.26.60，用 [LeviLauncher](https://github.com/LiteLDev/LeviLauncher) 等方式裝好 LeviLamina。
+
+1. **安裝 Tessera。** 在 LeviLauncher 的模組瀏覽器或 [LeviMC 模組目錄](https://levimc.org/mods/) 搜尋 Tessera 安裝（會一併裝上它需要的 LeviLamina）。
+   手動安裝：從 [發布頁面](https://github.com/AFAlimru/Tessera/releases/latest) 下載 `Tessera-client-windows-x64.zip`，解壓到實例的 `mods/Tessera/`（裡面會有 `Tessera.dll` 和 `manifest.json`），例如 `%LOCALAPPDATA%\LeviLauncher\Instances\<實例>\mods\Tessera\`。
+2. **啟動一次遊戲。** Tessera 會建立材質包資料夾 `mods/Tessera/resourcepacks/`。
+3. **放入材質包。** 從 [發布頁面](https://github.com/AFAlimru/Tessera/releases/latest) 下載範例材質包 `TesseraRedstoneInfo.mcpack`，放進 `mods/Tessera/resourcepacks/`。新放進去的材質包會自動啟用。
+   別人做的「附帶 Java 格式檔案的基岩版材質包」也一樣放進這裡。Tessera 只從這個資料夾讀 Java 檔案，不讀「全域資源」。如果材質包還有一般的基岩版內容，兩邊都要放：Java 的部分放這裡，其餘的在「全域資源」啟用。
+4. **進入世界確認。** 放一些紅石粉、紅石中繼器或音符盒：範例材質包會在上面用像素數字顯示紅石訊號、延遲、音高。在世界裡按 **F3+P**（或暫停選單的「材質包」按鈕）打開 Tessera 的材質包視窗，可以開關材質包、調整順序；改了材質包檔案後按 **F3+R** 重新載入。
+
+**沒有效果時：**
+- 材質包是不是只放在「全域資源」？按 **F3+P**，打開「全域資源」分頁，按「複製到 Tessera 資料夾」。
+- 材質包要有 `manifest.json`（基岩版材質包）。純 Java 材質包不收：先把它解壓成資料夾，再用 [tessera-tool](#tessera-tool) 的 `pack` 打包成 `.mcpack`，沒有 `manifest.json` 時會自動產生一份。
+- 打開遊戲的紀錄檔 `logs/latest.log`（在實例資料夾裡），找有 `[Tessera]` 的行：載入了幾個材質包、多少條規則，以及哪些方塊「no mapping」（基岩版沒有對應的方塊）。
+- 不開遊戲也能用 `tessera-tool check <材質包>` 檢查，它會列出找不到的模型、貼圖和方塊。
 
 ## 能做什麼
 
 ### 方塊
-- **依方塊狀態換模型。** `assets/minecraft/blockstates/*.json` 寫法和 Java 版一樣：`variants`、`multipart`、`x`／`y` 旋轉、加權隨機模型（`uvlock` 還沒支援）。多個材質包有同一個方塊狀態檔時，照 Java 版的做法逐狀態合併。
+- **依方塊狀態換模型。** `assets/minecraft/blockstates/*.json` 寫法和 Java 版一樣：`variants`、`multipart`、`x`／`y` 旋轉（含 `uvlock`）、加權隨機模型。多個材質包有同一個方塊狀態檔時，照 Java 版的做法逐狀態合併。
 - **3D 模型。** 有 `elements` 的 Java 方塊模型（Blockbench 的「Java 方塊／物品」模型）：元素旋轉與 `rescale`、`cullface`、`shade`、`tintindex`（草、樹葉、紅石）、半透明與鏤空貼圖。
 - **手上和物品欄也一樣。** 方塊的 Java 物品模型拿在手上、放在格子裡都是真的立體方塊（依 `display.gui` 擺放）。
 - **基岩版沒有的狀態。** Tessera 在用戶端照 Java 版的規則算出來，所以為 Java 寫的方塊狀態檔可以直接用：
@@ -36,18 +53,18 @@ Tessera 是 Minecraft 基岩版的用戶端模組（Windows、LeviLamina）。�
 - Tessera 畫的每張貼圖，它的 **labPBR 貼圖**（`x_n.png`、`x_s.png`）都會變成基岩版的材質集。Vibrant Visuals 和光影模組（例如 Arke）能讀到法線、粗糙度、金屬度、發光。
 
 ### 基岩版材質包加上 Tessera 效果
-- 材質包的基岩版檔案全部照常作用。
+- 材質包在「全域資源」啟用時，基岩版檔案照常作用；Java 檔案則要放在 Tessera 資料夾才會生效。
 - Java 模型用到的貼圖，材質包只有基岩版版本時（`block/stone` → `textures/blocks/stone.png`），會用那張基岩版貼圖，不必另外複製一份到 Java 資料夾。
 
 ### 給玩家和作者
-- **Tessera 材質包資料夾** `mods/Tessera/resourcepacks/`：放給 Tessera 用的 `.mcpack`（或解開的基岩版材質包資料夾）。Tessera 自己讀裡面的 Java 格式檔案，排在「全域資源」的材質包之上；其他基岩版內容不會從這裡載入。純 Java 材質包（沒有 `manifest.json`）不收：Tessera 是給作者為基岩版做的材質包用的。新放進去的會啟用。在世界裡按 **F3+P** 打開 Tessera 的材質包視窗（排法跟 Java 版一樣：左邊是可用的、右邊是已啟用的，上面的優先，顯示每個包的 `pack_icon.png`，以及 `manifest.json` 裡的名稱和說明）；按「完成」把選擇存到 `mods/Tessera/data/resourcepacks.json` 並重新載入。第二個分頁「全域資源」用同樣的方式列出遊戲的全域資源（含有給 Tessera 讀的檔案的會標上「Tessera 效果」），也能在世界裡直接開關、排順序。有裝 [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) 的話，在它的 Tessera「設定」按鈕也會打開同一個視窗。
+- **Tessera 材質包資料夾** `mods/Tessera/resourcepacks/`：放給 Tessera 用的 `.mcpack`（或解開的基岩版材質包資料夾）。Java 格式的檔案只從這裡讀；其他基岩版內容不會從這裡載入。純 Java 材質包（沒有 `manifest.json`）不收：Tessera 是給作者為基岩版做的材質包用的。新放進去的會啟用。在世界裡按 **F3+P** 打開 Tessera 的材質包視窗（排法跟 Java 版一樣：左邊是可用的、右邊是已啟用的，上面的優先，顯示每個包的 `pack_icon.png`，以及 `manifest.json` 裡的名稱和說明）；按「完成」把選擇存到 `mods/Tessera/data/resourcepacks.json` 並重新載入。第二個分頁「全域資源」用同樣的方式列出遊戲的全域資源，也能在世界裡直接開關、排順序。這些由遊戲讀取，裡面的 Java 檔案不會生效；含有 Java 檔案的會標出來，按「複製到 Tessera 資料夾」就能把啟用中的複製過去（原本的保留）。有裝 [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) 的話，在它的 Tessera「設定」按鈕也會打開同一個視窗。
 - **F3+R**：不離開世界重新載入材質包（實驗性）。
 - **範例材質包：**[發布頁面](https://github.com/AFAlimru/Tessera/releases/latest)的 `TesseraRedstoneInfo.mcpack`，用像素數字顯示紅石訊號、音高、各種等級、附魔與藥水等級，加上液體流向箭頭、無縫玻璃、3D 工作台和燈籠。內容全部由 Tessera 自己的腳本（`tools/make_info_pack.py`）畫出。
 - **tessera-tool**：不用開遊戲就能檢查、預覽、打包材質包（[見下方](#tessera-tool)）。
 
 ## 怎麼運作
 
-1. **讀取。** Tessera 從兩個地方讀 Java 檔案：先是自己的資料夾 `mods/Tessera/resourcepacks/` 裡啟用的 `.mcpack`（Tessera 自己讀，上面的優先），再來是「全域資源」裡啟用的材質包，照它們的順序（透過遊戲自己的資源讀取器）。不需要安裝 Java 版。材質包常用的原版模型（方塊、按鈕、紅石線、中繼器、比較器、壓力板、陽光感測器、漏斗、活塞、觀察者、鷹架、鍋釜、堆肥桶、藥水……）Tessera 都有自己寫的替代模型，用遊戲本身的基岩版貼圖畫。玩家有裝 Java 版（`%APPDATA%\.minecraft\versions`）時，改用它的原版模型和貼圖（只讀取、不複製）；材質包自己帶齊所有模型的話，兩者都不需要。
+1. **讀取。** Tessera 只從自己的資料夾 `mods/Tessera/resourcepacks/` 裡啟用的材質包讀 Java 檔案，上面的優先。「全域資源」、世界或伺服器的材質包歸遊戲管，Tessera 只用到其中的基岩版貼圖（Java 模型要的貼圖自己的包裡沒有時）和 [`state_textures.json`](../api.md) 規則。不需要安裝 Java 版。材質包用到的原版方塊狀態、物品定義和模型，Tessera 都有自己寫的替代品（對應 Java 1.21.11），用遊戲本身的基岩版貼圖畫。玩家有裝 Java 版（`%APPDATA%\.minecraft\versions`）時，改用它的原版檔案和貼圖（只讀取、不複製）。
 2. **烘焙。** 材質包動到的每個方塊，它的每個 Java 方塊狀態，都會對應到基岩版的方塊和狀態（用 Chunker 的 Java→基岩版對照表）。每個狀態的模型會被「烘焙」：
    - 普通的方塊變成六面的圖；
    - 其他形狀變成一組帶自己圖片的四邊形。
@@ -92,7 +109,7 @@ MyPack/
 - **PBR：** labPBR 的 `_n`／`_s` 放在貼圖旁邊。
 
 模型裡的 `block/x` 會用哪張圖（先找到的為準）：
-1. 任何啟用中的材質包裡的 Java 貼圖 `assets/minecraft/textures/block/x.png`；
+1. Tessera 資料夾裡任何啟用中的材質包的 Java 貼圖 `assets/minecraft/textures/block/x.png`；
 2. 材質包裡同一方塊的基岩版貼圖（`textures/blocks/…`，用基岩版名稱：`block/oak_planks` → `planks_oak`）；
 3. 玩家 jar 裡的原版 Java 貼圖；
 4. 基岩版內建的貼圖。
@@ -105,13 +122,13 @@ tessera-tool preview MyPack     → tessera-preview/preview.html
 報告會列出哪些地方不會生效、為什麼；預覽會畫出每個方塊狀態、連接材質的範例牆、物品圖示，和 Tessera 在遊戲裡顯示的一樣。
 
 ### 4. 進遊戲試
-把材質包資料夾放進 `resource_packs`，在「全域資源」啟用，進入世界。給 Tessera 的部分全是 Java 格式檔案的材質包，也可以打包成 `.mcpack` 放進 `mods/Tessera/resourcepacks/`。改了檔案後，在世界裡按 **F3+R** 重新載入。
+把材質包資料夾放進 `mods/Tessera/resourcepacks/`，進入世界。如果材質包還有一般的基岩版內容（或 `state_textures.json`），也要放一份到 `resource_packs`，在「全域資源」啟用。改了檔案後，在世界裡按 **F3+R** 重新載入。
 
 ### 5. 發布
 ```
 tessera-tool pack MyPack -o MyPack.mcpack
 ```
-玩家要裝 Tessera 模組才看得到 Java 格式的部分；沒裝的話，仍然是你原本的基岩版材質包。
+玩家要裝 Tessera 模組，並把材質包放進 `mods/Tessera/resourcepacks/`，才看得到 Java 格式的部分。材質包還有基岩版內容的話，也要照常匯入遊戲；這部分不裝 Tessera 也能用。
 
 只發布自己的作品。不要附上原版 Java 檔案或別人的材質包。
 
