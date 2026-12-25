@@ -1,6 +1,7 @@
 #include "ui/Fonts.h"
+#include "ui/MenuMetrics.h"
+#include "ui/PackTexts.h"
 
-#include "ui/UiCommon.h"
 #include "ui/UiCommon.h"
 
 #ifdef _WIN32
@@ -98,8 +99,14 @@ std::vector<char> const* fontData(std::filesystem::path const& path) {
     auto& slot = cache[path];
     if (!slot) {
         slot = std::make_unique<std::vector<char>>();
-        std::ifstream in(path, std::ios::binary);
-        if (in) slot->assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        // 系统 TTC 可达数十 MiB。一次定长读取，避免逐字节扩容和反复复制。
+        std::ifstream in(path, std::ios::binary | std::ios::ate);
+        auto const length = in.tellg();
+        constexpr std::streamoff kMaxFontBytes = 64u << 20;
+        if (length > 0 && length <= kMaxFontBytes) {
+            slot->resize(static_cast<size_t>(length));
+            if (!in.seekg(0).read(slot->data(), std::streamsize(length))) slot->clear();
+        }
     }
     return slot->empty() ? nullptr : slot.get();
 }
@@ -229,8 +236,19 @@ std::vector<ImWchar> toRanges(std::set<ImWchar> const& set) {
 }
 } // namespace
 
+namespace {
+// 大字号只绘制标题；所有语言和包描述仍进入正文字体，包名仍使用粗体。
+std::vector<ImWchar> titleRanges() {
+    std::set<ImWchar> glyphs;
+    bool added = false;
+    for (auto text : menu::titles()) addUtf8(text, glyphs, added);
+    return toRanges(glyphs);
+}
+} // namespace
+
 bool update(float scale) {
     std::vector<ImWchar> ranges, shownRanges;
+    static auto const heading = titleRanges();
     {
         std::lock_guard lock(gMutex);
         if (!gBaseSeeded) {
@@ -244,6 +262,7 @@ bool update(float scale) {
         gScale = scale;
     }
 
+    menumetrics::Scope timer{"font_build"};
     static std::vector<ImWchar> sRanges, sShown; // must outlive the atlas
     sRanges = std::move(ranges);
     sShown  = std::move(shownRanges);
@@ -272,7 +291,7 @@ bool update(float scale) {
 #endif
     gBody  = addFont(atlas, kRegular, std::round(kBodySize * scale), sRanges.data(), 1.0f);
     gBold  = addFont(atlas, kBold, std::round(kBodySize * scale), sShown.data(), kBoldWeight);
-    gTitle = addFont(atlas, kBold, std::round(kTitleSize * scale), sShown.data(), kBoldWeight);
+    gTitle = addFont(atlas, kBold, std::round(kTitleSize * scale), heading.data(), kBoldWeight);
     if (!gBody) gBody = atlas->AddFontDefault();
     if (!gBold) gBold = gBody;
     if (!gTitle) gTitle = gBold;

@@ -510,6 +510,4 @@ void devices(Models& m) {
 
 void addDecorStandIns(Models& m) { cubes(m), sheets(m), plants(m), clusters(m), devices(m); }
 
-std::string decorStamp() { return __DATE__ " " __TIME__; }
-
 } // namespace tessera::java::detail

@@ -8,30 +8,17 @@
 
 namespace tessera::ui::packscreen {
 
-// A pack of the game's global resource packs, as the window shows it (read only there).
+// 全局页的轻量元数据。图标等到行可见再从主线程请求。
 struct GlobalPack {
     std::string id;             // pack UUID
     std::string name, description;
-    std::string iconPng;        // pack_icon.png, may be empty
     bool        on   = false;   // in the global stack
     bool        java = false;   // has Java-format files (assets/minecraft), which Tessera reads only from its own folder
     bool        inFolder = false; // Tessera's folder has the pack too
 };
 // Loads the language picked in the window ("packScreenLanguage" in settings.json), if one was.
 void init(std::filesystem::path const& settingsFile);
-// The game's language code ("zh_TW", "zh_CN", "en_US"...), followed until one is picked in the window.
-void setLanguage(std::string const& code);
 int  language(); // 0 Traditional Chinese, 1 Simplified Chinese, 2 English, 3 Japanese
-// Main thread, before open(): the global packs, switched-on ones top first.
-void setGlobalPacks(std::vector<GlobalPack> packs);
-// Main thread: true once after Done changed the global packs (ids of the switched-on ones, top
-// first). Handed over only after the window let go of the game's graphics; the caller applies
-// the stack, which reloads the resources.
-bool takeGlobalOrder(std::vector<std::string>& ids);
-// Main thread: true once after the button that copies global packs with Java files to Tessera's
-// folder (their ids, top first), when the window let go of the game's graphics. The caller
-// copies them and reloads.
-bool takeCopyRequest(std::vector<std::string>& ids);
 // Testing aid: press that button.
 void testCopy();
 // Testing aid: switch the first global pack on (or the first on one off) and press Done.
@@ -51,10 +38,5 @@ bool isOpen();
 // Testing aid: switch the first switched-on pack off (or the first other one on) and press Done.
 void testToggleAndApply();
 void testShowTab(int tab);
-
-// Show the "global resource packs (experimental)" button.
-void setGlobalPacksButton(bool show);
-// Main thread: true once after that button was pressed (open the global pack form then).
-bool takeGlobalFormRequest();
 
 } // namespace tessera::ui::packscreen

@@ -1,7 +1,7 @@
 // Tessera - Java resource pack baking (platform independent, no game headers).
 //
 // Reads a Java-layout pack (assets/minecraft/blockstates, models, textures), takes
-// every Java block state from the Chunker Java->Bedrock table, renders each of the
+// Java input states and maps them through the external StructGen library, renders each of the
 // six faces of the state's models flat ("bakes" them) and produces Tessera rules in
 // the state_textures.json format plus the images those rules point at.
 // This is the C++ form of tools/convert_java_pack.py.
@@ -234,6 +234,6 @@ struct BedrockState {
     std::string states; // "key=value,key=value" as in the table
 };
 using MappingTable = std::map<std::string, std::map<std::string, BedrockState>>;
-MappingTable const& mappings(); // decompressed once, on first use
+std::shared_ptr<MappingTable const> mappings(); // 持有快照，切档时旧任务仍能读完
 
 } // namespace tessera::java

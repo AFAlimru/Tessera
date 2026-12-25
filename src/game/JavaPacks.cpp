@@ -1,8 +1,12 @@
 #include "game/StudioLink.h"
+#include "game/BakeStore.h"
 #include "game/JavaPacks.h"
+#include "game/JavaPacksFluid.h"
+#include "game/JavaPacksFont.h"
+#include "game/JavaPacksSource.h"
 #include "core/java/ZipAssets.h"
+#include "core/java/Profiles.h"
 
-#include "core/java/Font.h"
 #include "core/java/JavaPack.h"
 #include "game/Ctm.h"
 #include "game/FolderPacks.h"
@@ -66,6 +70,9 @@ namespace {
 
 ll::io::Logger* gLog = nullptr;
 
+using source::StackAssets;
+using source::kBlockstates;
+
 // Where the baked images live, as far as the atlas is concerned: no pack holds
 // them, the load hooks below hand them out.
 constexpr std::string_view kSpriteDir = "textures/tessera_java/";
@@ -96,205 +103,6 @@ uint64_t fnv(void const* data, size_t size, uint64_t h = 1469598103934665603ull)
     }
     return h;
 }
-
-constexpr std::string_view kBlockstates = "assets/minecraft/blockstates/";
-
-// The Java files of Tessera's own pack folder, seen as one Java pack (the highest pack holding
-// a file wins). The game's packs (Global Resources, a world's or server's) are not read for
-// them; only the Bedrock textures the game shows are, to stand in for pictures a Java model names.
-// Diagnostics: when data/dump_fallback.txt exists, stand-in textures are written to data/fallback/.
-std::filesystem::path gDumpDir;
-
-std::mutex gTextureLoadMutex; // see StackAssets::bedrockTexture
-
-class StackAssets : public java::Assets {
-public:
-    explicit StackAssets(ResourcePackManager& packs) : mPacks(packs), mFolder(folderpacks::current()) {}
-
-    std::optional<std::string> read(std::string const& path) const override {
-        if (!mayHave(path)) return std::nullopt;
-        return mFolder->read(path);
-    }
-
-    // False for a model, texture or blockstate file that no pack lists: most of a bake's reads
-    // are such misses (a file the pack does not have, read from the vanilla assets instead).
-    bool mayHave(std::string const& path) const {
-        if (!path.ends_with(".json") && !path.ends_with(".png")) return true;
-        std::string prefix;
-        for (std::string_view dir : {std::string_view("assets/minecraft/models/"), std::string_view("assets/minecraft/textures/"), kBlockstates})
-            if (path.starts_with(dir)) prefix = dir;
-        if (prefix.empty() || (prefix == kBlockstates && path.find('/', prefix.size()) != std::string::npos)) return true;
-        {
-            std::lock_guard lock(mListMutex);
-            if (auto it = mKnown.find(prefix); it != mKnown.end()) return it->second.empty() || it->second.contains(path);
-        }
-        auto const                      names = list(prefix);
-        std::unordered_set<std::string> known(names.begin(), names.end());
-        std::lock_guard                 lock(mListMutex);
-        auto const&                     set = mKnown.emplace(prefix, std::move(known)).first->second;
-        return set.empty() || set.contains(path);
-    }
-
-    // What read(path) gives, as a stamp (see java::Assets::stamp); nothing when no pack has the
-    // file or it is not known that way.
-    std::optional<uint64_t> readStamp(std::string const& path) const {
-        if (!mayHave(path)) return std::nullopt; // (no file: nothing to read anyway)
-        auto s = mFolder->stamp(path);
-        return s && *s ? s : std::nullopt;
-    }
-
-    // Is the file in the stack's listing of models/ or textures/ (what the bake's packHas asks)?
-    bool listed(std::string const& path) const {
-        std::string prefix;
-        for (std::string_view dir : {std::string_view("assets/minecraft/models/"), std::string_view("assets/minecraft/textures/")})
-            if (path.starts_with(dir)) prefix = dir;
-        if (prefix.empty()) return false;
-        (void)mayHave(prefix + "x.json"); // its listing, once
-        std::lock_guard lock(mListMutex);
-        auto it = mKnown.find(prefix);
-        return it != mKnown.end() && it->second.contains(path);
-    }
-
-    // Which packs a bake is made of, in order (a prebake is for these only): the game's packs
-    // too, whose Bedrock textures can stand in.
-    std::string key() const {
-        std::string out;
-        try {
-            mPacks.iteratePacks([&](PackInstance const& instance) {
-                out += std::format("{:x}/{};", reinterpret_cast<uintptr_t>(&*instance.mPack), instance.mSubpackIndex);
-            });
-        } catch (...) {
-            return {};
-        }
-        for (auto const& n : mFolder->names()) out += "|" + n;
-        return out;
-    }
-
-    // Every pack's copy of a file, highest pack first.
-    std::vector<std::string> readAll(std::string const& path) const override { return mFolder->readAll(path); }
-
-    // Files under assets/minecraft/<blockstates|models|textures>/ of every pack
-    // (blockstates directly in that folder; models and textures in any subfolder).
-    std::vector<std::string> list(std::string const& prefix) const override {
-        if (!prefix.starts_with("assets/minecraft/") || !prefix.ends_with("/")) return {};
-        {
-            std::lock_guard lock(mListMutex);
-            if (auto it = mListed.find(prefix); it != mListed.end()) return it->second;
-        }
-        bool const               flat = prefix == kBlockstates;
-        std::vector<std::string> out; // sorted, as the folder lists them
-        for (auto const& path : mFolder->list(prefix)) {
-            if (flat && path.find('/', prefix.size()) != std::string::npos) continue;
-            if (path.ends_with(".json") || path.ends_with(".png")) out.push_back(path);
-        }
-        if (gLog && flat && !out.empty())
-            gLog->info("Java packs: {} blockstate file(s) in {} pack(s) of Tessera's pack folder", out.size(), mFolder->names().size());
-        std::lock_guard lock(mListMutex);
-        mListed[prefix] = out;
-        return out;
-    }
-
-    // A Bedrock texture for a Java name that a player-installed pack (not the game's own)
-    // holds: the pack's pictures win over the vanilla Java ones.
-    std::optional<java::Image> userBedrockTexture(std::string const& javaName) const {
-        // Packs of Tessera's own folder first: the game does not load their Bedrock textures,
-        // Tessera reads the PNGs itself.
-        if (!mFolder->empty()) {
-            std::string const dir = javaName.starts_with("item/") ? "textures/items/" : "textures/blocks/";
-            if (auto image = java::bedrockAsJava(javaName, [&](std::string const& name) -> std::optional<java::Image> {
-                    auto png = mFolder->read(dir + name + ".png");
-                    return png ? java::decodePng(*png) : std::nullopt;
-                }))
-                return image;
-        }
-        {
-            std::lock_guard lock(mListMutex);
-            if (!mUserTextures) {
-                mUserTextures.emplace();
-                try {
-                    mPacks.iteratePacks([&](PackInstance const& instance) {
-                        ResourcePack const& pack = *instance.mPack;
-                        PackManifest const* m    = nullptr;
-                        try {
-                            m = pack.mImpl.get()->mPack.get()->mManifest.get();
-                        } catch (...) {}
-                        if (!m) return;
-                        auto const origin = PackOrigin(m->mPackOrigin);
-                        if (origin != PackOrigin::User && origin != PackOrigin::Dev) return;
-                        for (char const* dir : {"textures/blocks", "textures/items"})
-                            pack.forEachIn(
-                                Core::Path{std::string(dir)},
-                                [&](Core::Path const& file) {
-                                    std::string p = file.value;
-                                    std::replace(p.begin(), p.end(), '\\', '/');
-                                    auto const at = p.find(dir);
-                                    if (at == std::string::npos) return;
-                                    p = p.substr(at);
-                                    if (auto dot = p.rfind('.'); dot != std::string::npos && dot > p.rfind('/')) p.resize(dot);
-                                    mUserTextures->insert(p);
-                                },
-                                instance.mSubpackIndex, true
-                            );
-                    });
-                } catch (...) {}
-            }
-            std::string const dir = javaName.starts_with("item/") ? "textures/items/" : "textures/blocks/";
-            bool              any = false;
-            for (auto const& name : java::bedrockTextureNames(javaName)) any |= mUserTextures->contains(dir + name);
-            if (!any) return std::nullopt;
-        }
-        return bedrockTexture(javaName);
-    }
-
-    std::optional<java::Image> bedrockTexture(std::string const& javaName) const {
-        // Java "item/x" textures live under Bedrock's textures/items/.
-        std::string const dir = javaName.starts_with("item/") ? "textures/items/" : "textures/blocks/";
-        return java::bedrockAsJava(javaName, [&](std::string const& name) -> std::optional<java::Image> {
-            try {
-                std::unique_lock load(gTextureLoadMutex); // bakes run on several threads; the game's loader one at a time
-                mce::Image image =
-                    static_cast<ResourceLoader const&>(mPacks).loadTexture(userPath(dir + name));
-                load.unlock();
-                if (image.isEmpty() || image.imageFormat != mce::ImageFormat::RGBA8Unorm || image.mDepth > 1) return std::nullopt;
-                size_t const n = size_t(image.mWidth) * size_t(image.mHeight);
-                if (image.mImageBytes.size() < n * 4) return std::nullopt;
-                java::Image out;
-                out.width  = int(image.mWidth);
-                out.height = int(image.mHeight);
-                out.pixels.resize(n);
-                std::memcpy(out.pixels.data(), image.mImageBytes.data(), n * 4);
-                if (!gDumpDir.empty()) {
-                    std::string file = javaName;
-                    std::replace(file.begin(), file.end(), '/', '_');
-                    file += "__" + name;
-                    std::replace(file.begin(), file.end(), '/', '_');
-                    std::ofstream(gDumpDir / (file + ".png"), std::ios::binary) << java::encodePng(out);
-                }
-                return out;
-            } catch (...) {}
-            return std::nullopt;
-        });
-    }
-
-private:
-    ResourcePackManager&                            mPacks;
-    std::shared_ptr<folderpacks::Stack const>       mFolder;
-    mutable std::mutex                                        mListMutex;
-    mutable std::map<std::string, std::vector<std::string>> mListed;
-    mutable std::map<std::string, std::unordered_set<std::string>> mKnown; // see mayHave
-    mutable std::optional<std::set<std::string>>            mUserTextures; // textures/blocks|items/<name> in user packs
-};
-
-// ---------------------------------------------------------------------------
-// Cache: a bake is kept on disk with a fingerprint of everything it read (files,
-// listings, stand-in textures). The next atlas build re-reads those inputs (cheap)
-// and reuses the bake when nothing changed.
-// ---------------------------------------------------------------------------
-struct Input {
-    char        kind; // 'r' read, 'l' list, 't' stand-in texture
-    std::string key;
-    uint64_t    hash;
-};
 
 uint64_t hashOf(std::optional<std::string> const& bytes) { return bytes ? fnv(bytes->data(), bytes->size()) | 1 : 0; }
 uint64_t hashOf(std::vector<std::string> const& list) {
@@ -342,91 +150,21 @@ public:
         mInputs.push_back({'u', name, hashOf(out)});
         return out;
     }
-    std::vector<Input> inputs() const {
+    std::vector<cache::Input> inputs() const {
         std::lock_guard lock(mMutex);
         return mInputs;
     }
-    void note(char kind, std::string key, uint64_t hash) const {
-        std::lock_guard lock(mMutex);
-        mInputs.push_back({kind, std::move(key), hash});
-    }
-
 private:
     StackAssets const&         mInner;
     mutable std::mutex         mMutex;
-    mutable std::vector<Input> mInputs;
+    mutable std::vector<cache::Input> mInputs;
 };
 
 struct Baked {
     std::string                                       version;
-    std::vector<Input>                                inputs;
     std::string                                       rules;
     std::vector<std::pair<std::string, std::string>> pngs;    // texture name -> PNG
     std::vector<std::pair<std::string, std::string>> sources; // texture name -> a Java texture drawn into it
-};
-
-void put(std::string& out, uint64_t v) { out.append(reinterpret_cast<char const*>(&v), 8); }
-void put(std::string& out, std::string const& s) {
-    put(out, uint64_t(s.size()));
-    out += s;
-}
-bool get(std::string_view& in, uint64_t& v) {
-    if (in.size() < 8) return false;
-    std::memcpy(&v, in.data(), 8);
-    in.remove_prefix(8);
-    return true;
-}
-bool get(std::string_view& in, std::string& s) {
-    uint64_t n = 0;
-    if (!get(in, n) || in.size() < n) return false;
-    s.assign(in.data(), size_t(n));
-    in.remove_prefix(size_t(n));
-    return true;
-}
-
-// ---------------------------------------------------------------------------
-// Bake store: what each unit of a bake (a Java block, or the block items) read, with a
-// fingerprint of each input, and what it made; its images go in one file beside it. A reload
-// re-bakes only the units whose inputs changed, and earlier pack combinations stay in the
-// store (oldest dropped past a size cap), so switching back to one is quick.
-// ---------------------------------------------------------------------------
-constexpr std::string_view kStoreMagic = "TesseraBakeStore2";
-
-struct UnitEntry {
-    std::string           name;
-    std::vector<uint32_t> inputs; // into Store::table (units share most of what they read)
-    java::BakeUnit     out; // out.inputs unused
-    uint64_t           lastUsed = 0;
-    uint64_t           bytes    = 0; // its size in the store file
-};
-
-struct Store {
-    bool                                                    loaded = false;
-    std::unordered_map<std::string, std::vector<UnitEntry>> units; // newest first
-    struct Image {
-        uint64_t offset = 0, size = 0;
-    };
-    std::unordered_map<std::string, Image> images; // in images.bin
-    uint64_t                               clock      = 0;
-    uint64_t                               generation = 0; // images.bin's: a rewritten one gets a new one
-    uint64_t                               fileSize   = 0; // images.bin's, live or not
-    // A pack file's stamp (its pack, path, size and time) -> the fingerprint of its bytes, so a
-    // file not changed since is not read again to check a unit (stamps.bin).
-    std::unordered_map<uint64_t, uint64_t> stamps;
-    std::unordered_set<uint64_t>           stampsUsed; // by this bake
-    std::vector<Input>                        table; // every input of every entry, once
-    std::unordered_map<std::string, uint32_t> tableIndex; // kind + hash + key -> table
-
-    static std::string idOf(char kind, std::string const& key, uint64_t hash) {
-        std::string id(1, kind);
-        id.append(reinterpret_cast<char const*>(&hash), 8);
-        return id += key;
-    }
-    uint32_t intern(char kind, std::string const& key, uint64_t hash) {
-        auto [it, added] = tableIndex.emplace(idOf(kind, key, hash), uint32_t(table.size()));
-        if (added) table.push_back({kind, key, hash});
-        return it->second;
-    }
 };
 
 std::filesystem::path gStoreDir; // data/bake
@@ -434,7 +172,6 @@ uint64_t              gStoreCap = 256ull << 20;
 unsigned              gBakeThreads = 0; // set by install: "bakeThreads", else bakeThreadsFor()
 bool                  gFullCheck   = false; // "bakeFullCheck": read every file to check the stored units
 std::mutex            gStampMutex;  // gStore.stamps, from the bake's threads
-constexpr std::string_view kStampsMagic = "TesseraStamps1";
 
 // Physical memory in MB (0: not known).
 uint64_t physicalMemoryMB() {
@@ -457,7 +194,7 @@ unsigned bakeThreadsFor(unsigned cores, uint64_t memoryMB) {
     return n;
 }
 std::mutex            gStoreMutex;
-Store                 gStore;
+cache::Store          gStore;
 
 // Vanilla Java assets from the player's own Java client jar (models and blockstates packs
 // build on); null when there is none.
@@ -471,340 +208,27 @@ uint64_t vanillaHash() {
     return fnv(p.data(), p.size(), gVanillaStamp) | 1;
 }
 
-void putUnit(std::string& out, UnitEntry const& e) {
-    put(out, e.name);
-    put(out, e.out.context);
-    put(out, uint64_t(e.inputs.size()));
-    out.append(reinterpret_cast<char const*>(e.inputs.data()), e.inputs.size() * 4);
-    put(out, e.out.rules);
-    put(out, uint64_t(e.out.rules_n));
-    put(out, uint64_t(int64_t(e.out.count)));
-    put(out, uint64_t(e.out.shaped));
-    put(out, uint64_t(e.out.itemShapes));
-    put(out, uint64_t(e.out.textures.size()));
-    for (auto const& t : e.out.textures) put(out, t);
-    put(out, uint64_t(e.out.sources.size()));
-    for (auto const& [name, list] : e.out.sources) {
-        put(out, name);
-        put(out, uint64_t(list.size()));
-        for (auto const& s : list) put(out, s);
-    }
-    put(out, uint64_t(e.out.problems.size()));
-    for (auto const& p : e.out.problems) put(out, p);
-    put(out, e.lastUsed);
-}
-
-bool getUnit(std::string_view& in, UnitEntry& e) {
-    uint64_t n = 0, v = 0;
-    if (!get(in, e.name) || !get(in, e.out.context) || !get(in, n) || in.size() / 4 < n) return false;
-    e.inputs.resize(size_t(n));
-    std::memcpy(e.inputs.data(), in.data(), size_t(n) * 4);
-    in.remove_prefix(size_t(n) * 4);
-    for (uint32_t id : e.inputs)
-        if (id >= gStore.table.size()) return false;
-    if (!get(in, e.out.rules) || !get(in, v)) return false;
-    e.out.rules_n = size_t(v);
-    if (!get(in, v)) return false;
-    e.out.count = int(int64_t(v));
-    if (!get(in, v)) return false;
-    e.out.shaped = v != 0;
-    if (!get(in, v)) return false;
-    e.out.itemShapes = size_t(v);
-    if (!get(in, n)) return false;
-    for (uint64_t k = 0; k < n; ++k) {
-        std::string t;
-        if (!get(in, t)) return false;
-        e.out.textures.push_back(std::move(t));
-    }
-    if (!get(in, n)) return false;
-    for (uint64_t k = 0; k < n; ++k) {
-        std::string name;
-        uint64_t    m = 0;
-        if (!get(in, name) || !get(in, m)) return false;
-        auto& list = e.out.sources[name];
-        for (uint64_t j = 0; j < m; ++j) {
-            std::string s;
-            if (!get(in, s)) return false;
-            list.push_back(std::move(s));
-        }
-    }
-    if (!get(in, n)) return false;
-    for (uint64_t k = 0; k < n; ++k) {
-        std::string p;
-        if (!get(in, p)) return false;
-        e.out.problems.push_back(std::move(p));
-    }
-    return get(in, e.lastUsed);
-}
-
-std::filesystem::path imagesFile() { return gStoreDir / "images.bin"; }
-
-void loadStore() {
-    if (gStore.loaded) return;
-    gStore.loaded = true;
-    if (gStoreDir.empty()) return;
-    std::error_code ec;
-    if (std::ifstream in(gStoreDir / "stamps.bin", std::ios::binary); in) {
-        std::string const bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        std::string_view  view(bytes);
-        std::string       magic;
-        uint64_t          n = 0;
-        if (get(view, magic) && magic == kStampsMagic && get(view, n) && view.size() >= n * 16) {
-            gStore.stamps.reserve(size_t(n));
-            for (uint64_t i = 0; i < n; ++i) {
-                uint64_t k = 0, v = 0;
-                get(view, k);
-                get(view, v);
-                gStore.stamps.emplace(k, v);
-            }
-        }
-    }
-    std::filesystem::remove_all(gStoreDir / "img", ec); // images as files of their own (a test build)
-    bool ok = false;
-    if (std::ifstream in(gStoreDir / "units.bin", std::ios::binary); in) {
-        std::string const bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        std::string_view  view(bytes);
-        std::string       version;
-        uint64_t          n = 0;
-        if (view.starts_with(kStoreMagic)) {
-            view.remove_prefix(kStoreMagic.size());
-            uint64_t tableSize = 0;
-            if (get(view, version) && version == java::bakerVersion() && get(view, gStore.clock) && get(view, tableSize)) {
-                ok = true;
-                for (uint64_t k = 0; k < tableSize && ok; ++k) {
-                    Input i;
-                    ok = !view.empty();
-                    if (!ok) break;
-                    i.kind = view.front();
-                    view.remove_prefix(1);
-                    ok = get(view, i.key) && get(view, i.hash);
-                    if (ok) gStore.intern(i.kind, i.key, i.hash);
-                }
-                ok = ok && get(view, n);
-                for (uint64_t k = 0; k < n && ok; ++k) {
-                    size_t const before = view.size();
-                    UnitEntry    e;
-                    ok      = getUnit(view, e);
-                    e.bytes = before - view.size();
-                    if (ok) gStore.units[e.name].push_back(std::move(e));
-                }
-                // The images' index, valid only with the images.bin it was written for.
-                uint64_t generation = 0, count = 0, header = 0;
-                auto const size = std::filesystem::file_size(imagesFile(), ec);
-                if (std::ifstream f(imagesFile(), std::ios::binary); f) f.read(reinterpret_cast<char*>(&header), 8);
-                if (ok && !ec && get(view, generation) && generation == header && get(view, count)) {
-                    for (uint64_t k = 0; k < count; ++k) {
-                        std::string  name;
-                        Store::Image img;
-                        if (!get(view, name) || !get(view, img.offset) || !get(view, img.size) || img.offset + img.size > size) {
-                            gStore.images.clear();
-                            break;
-                        }
-                        gStore.images.emplace(std::move(name), img);
-                    }
-                    gStore.generation = generation;
-                    gStore.fileSize   = size;
-                }
-            }
-        }
-    }
-    if (!ok) { // none yet, or from another build of the baker: start over
-        gStore.units.clear();
-        gStore.table.clear();
-        gStore.tableIndex.clear();
-        gStore.clock = 0;
-    }
-    if (gStore.images.empty()) {
-        std::filesystem::remove(imagesFile(), ec);
-        gStore.generation = 0;
-        gStore.fileSize   = 0;
-    }
-    for (auto& [name, list] : gStore.units)
-        std::stable_sort(list.begin(), list.end(), [](UnitEntry const& a, UnitEntry const& b) { return a.lastUsed > b.lastUsed; });
-}
-
-// Adds images to images.bin (a new one when there is none).
-void appendImages(std::vector<std::pair<std::string, std::string const*>> const& fresh) {
-    if (gStoreDir.empty() || fresh.empty()) return;
-    std::error_code ec;
-    std::filesystem::create_directories(gStoreDir, ec);
-    if (gStore.fileSize == 0) {
-        gStore.generation = uint64_t(std::chrono::system_clock::now().time_since_epoch().count()) | 1;
-        std::ofstream f(imagesFile(), std::ios::binary | std::ios::trunc);
-        f.write(reinterpret_cast<char const*>(&gStore.generation), 8);
-        if (!f) return;
-        gStore.fileSize = 8;
-    }
-    std::ofstream f(imagesFile(), std::ios::binary | std::ios::app);
-    for (auto const& [name, png] : fresh) {
-        f.write(png->data(), std::streamsize(png->size()));
-        if (!f) return;
-        gStore.images[name] = {gStore.fileSize, png->size()};
-        gStore.fileSize += png->size();
-    }
-}
-
-// Drops the least recently used entries past the size cap (never those of the current bake)
-// and the images no entry uses (rewriting images.bin when much of it is unused); writes the store.
-void saveStore() {
-    if (gStoreDir.empty()) return;
-    std::error_code                           ec;
-    std::unordered_map<std::string, uint32_t> refs;
-    std::vector<UnitEntry*>                   all;
-    uint64_t                                  total = 0;
-    for (auto& [name, list] : gStore.units)
-        for (auto& e : list) {
-            all.push_back(&e);
-            total += e.bytes;
-            for (auto const& t : e.out.textures) ++refs[t];
-        }
-    for (auto const& [name, img] : gStore.images) total += refs.contains(name) ? img.size : 0;
-    std::sort(all.begin(), all.end(), [](UnitEntry const* a, UnitEntry const* b) { return a->lastUsed < b->lastUsed; });
-    std::set<UnitEntry const*> dropped;
-    for (auto* e : all) {
-        if (total <= gStoreCap || e->lastUsed >= gStore.clock) break;
-        dropped.insert(e);
-        total -= e->bytes;
-        for (auto const& t : e->out.textures)
-            if (--refs[t] == 0)
-                if (auto it = gStore.images.find(t); it != gStore.images.end()) total -= it->second.size;
-    }
-    size_t   droppedImages = 0;
-    uint64_t live          = 8;
-    for (auto it = gStore.images.begin(); it != gStore.images.end();) {
-        if (refs[it->first] == 0) {
-            it = gStore.images.erase(it);
-            ++droppedImages;
-        } else {
-            live += it->second.size;
-            ++it;
-        }
-    }
-    // Much of images.bin unused: copy the rest to a new one.
-    if (gStore.fileSize > live && gStore.fileSize - live > std::max<uint64_t>(16ull << 20, gStore.fileSize / 4)) {
-        try {
-            std::ifstream in(imagesFile(), std::ios::binary);
-            auto const    tmp        = gStoreDir / "images.bin.tmp";
-            uint64_t      generation = uint64_t(std::chrono::system_clock::now().time_since_epoch().count()) | 1;
-            if (generation == gStore.generation) ++generation;
-            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-            out.write(reinterpret_cast<char const*>(&generation), 8);
-            uint64_t                                      at = 8;
-            std::unordered_map<std::string, Store::Image> moved;
-            std::string                                   buf;
-            for (auto const& [name, img] : gStore.images) {
-                buf.resize(size_t(img.size));
-                in.seekg(std::streamoff(img.offset));
-                in.read(buf.data(), std::streamsize(img.size));
-                out.write(buf.data(), std::streamsize(img.size));
-                if (!in || !out) throw std::runtime_error("copy");
-                moved[name] = {at, img.size};
-                at += img.size;
-            }
-            in.close();
-            out.close();
-            std::filesystem::rename(tmp, imagesFile());
-            gStore.images     = std::move(moved);
-            gStore.generation = generation;
-            gStore.fileSize   = at;
-        } catch (...) {
-            if (gLog) gLog->warn("Java packs: could not compact the bake store's images");
-        }
-    }
-    std::string out(kStoreMagic);
-    put(out, java::bakerVersion());
-    put(out, gStore.clock);
-    // The table again with only what the entries kept use.
-    {
-        std::vector<uint32_t> remap(gStore.table.size(), UINT32_MAX);
-        std::vector<Input>    table;
-        for (auto& [name, list] : gStore.units) {
-            std::erase_if(list, [&](UnitEntry const& e) { return dropped.contains(&e); });
-            for (auto& e : list)
-                for (auto& id : e.inputs) {
-                    if (remap[id] == UINT32_MAX) {
-                        remap[id] = uint32_t(table.size());
-                        table.push_back(gStore.table[id]);
-                    }
-                    id = remap[id];
-                }
-        }
-        gStore.table = std::move(table);
-        gStore.tableIndex.clear();
-        for (size_t k = 0; k < gStore.table.size(); ++k)
-            gStore.tableIndex.emplace(Store::idOf(gStore.table[k].kind, gStore.table[k].key, gStore.table[k].hash), uint32_t(k));
-    }
-    put(out, uint64_t(gStore.table.size()));
-    for (auto const& i : gStore.table) {
-        out += i.kind;
-        put(out, i.key);
-        put(out, i.hash);
-    }
-    std::string body;
-    uint64_t    count = 0;
-    for (auto& [name, list] : gStore.units) {
-        for (auto& e : list) {
-            size_t const before = body.size();
-            putUnit(body, e);
-            e.bytes = body.size() - before;
-            ++count;
-        }
-    }
-    std::erase_if(gStore.units, [](auto const& kv) { return kv.second.empty(); });
-    put(out, count);
-    out += body;
-    put(out, gStore.generation);
-    put(out, uint64_t(gStore.images.size()));
-    for (auto const& [name, img] : gStore.images) {
-        put(out, name);
-        put(out, img.offset);
-        put(out, img.size);
-    }
-    try {
-        std::filesystem::create_directories(gStoreDir, ec);
-        auto const tmp = gStoreDir / "units.bin.tmp";
-        {
-            std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-            f << out;
-            if (!f) throw std::runtime_error("write");
-        }
-        std::filesystem::rename(tmp, gStoreDir / "units.bin");
-    } catch (...) {
-        if (gLog) gLog->warn("Java packs: could not write the bake store");
-    }
-    if (gLog && (!dropped.empty() || droppedImages))
-        gLog->info("Java packs: bake store over {} MB: dropped {} old entr(ies) and {} image(s)", gStoreCap >> 20, dropped.size(), droppedImages);
-    // The stamps: those of earlier bakes too (other combinations), unless there are very many.
-    if (gStore.stamps.size() > 400000)
-        std::erase_if(gStore.stamps, [](auto const& kv) { return !gStore.stampsUsed.contains(kv.first); });
-    gStore.stampsUsed.clear();
-    std::string st;
-    put(st, std::string(kStampsMagic));
-    put(st, uint64_t(gStore.stamps.size()));
-    for (auto const& [k, v] : gStore.stamps) {
-        put(st, k);
-        put(st, v);
-    }
-    try {
-        auto const tmp = gStoreDir / "stamps.bin.tmp";
-        {
-            std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-            f << st;
-            if (!f) throw std::runtime_error("write");
-        }
-        std::filesystem::rename(tmp, gStoreDir / "stamps.bin");
-    } catch (...) {}
-}
-
 // Bakes the stack's Java assets: units whose inputs are as an earlier bake saw them are taken
 // from the store, the rest baked now. Empty rules: nothing to bake. Call with gStoreMutex held.
 Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(float)> const& progress = {}) {
+    auto const profileStart = std::chrono::steady_clock::now();
+    bool const profileChanged = java::profiles::select(assets.read("pack.mcmeta"));
+    std::string const fingerprint = java::profiles::fingerprint();
+    auto const profileMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - profileStart).count();
+    if (profileChanged) {
+        if (gLog) gLog->info("{}", java::profiles::report());
+    }
+    if (fingerprint.empty()) {
+        if (gLog) gLog->error("{}", java::profiles::report());
+        return {};
+    }
     auto const start = std::chrono::steady_clock::now();
     auto       ms    = [&] {
         return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
     };
-    loadStore();
-    uint64_t const clock = ++gStore.clock;
+    auto const storeStart = std::chrono::steady_clock::now();
+    gStore.begin(gStoreDir, java::bakerVersion());
+    auto const storeMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - storeStart).count();
 
     // kind + key -> fingerprint as the stack is now. Asked from the bake's threads as each checks
     // its units against the store (the reads, most of the cost, go on side by side).
@@ -824,17 +248,15 @@ Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(fl
             auto const stamp = gFullCheck ? std::nullopt : assets.readStamp(key);
             if (stamp) {
                 std::lock_guard lock(gStampMutex);
-                if (auto it = gStore.stamps.find(*stamp); it != gStore.stamps.end()) {
-                    gStore.stampsUsed.insert(*stamp);
-                    h = it->second;
+                if (auto known = gStore.lookupStamp(*stamp)) {
+                    h = *known;
                     break;
                 }
             }
             h = hashOf(assets.read(key));
             if (stamp) {
                 std::lock_guard lock(gStampMutex);
-                gStore.stamps[*stamp] = h;
-                gStore.stampsUsed.insert(*stamp);
+                gStore.rememberStamp(*stamp, h);
             }
             break;
         }
@@ -874,24 +296,11 @@ Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(fl
     if (useStore)
         options.reuse = [&](std::string const& name, std::string const& context) -> std::optional<java::BakeUnit> {
             // The store does not change while the bake runs, and each unit is asked for once.
-            auto it = gStore.units.find(name);
-            if (it == gStore.units.end()) return std::nullopt;
-            for (auto& e : it->second) {
-                if (e.out.context != context) continue;
-                bool ok = true;
-                for (uint32_t id : e.inputs)
-                    if (auto const& i = gStore.table[id]; hashNow(i.kind, i.key) != i.hash) {
-                        ok = false;
-                        break;
-                    }
-                for (auto const& t : e.out.textures) ok = ok && gStore.images.contains(t);
-                if (!ok) continue;
-                e.lastUsed = clock;
-                std::lock_guard lock(callbackMutex);
-                reused.push_back(e.out);
-                return e.out;
-            }
-            return std::nullopt;
+            auto const* unit = gStore.reuse(name, context, hashNow);
+            if (!unit) return std::nullopt;
+            std::lock_guard lock(callbackMutex);
+            reused.push_back(*unit);
+            return *unit;
         };
     for (std::string_view dir : {std::string_view("assets/minecraft/models/"), std::string_view("assets/minecraft/textures/"), kBlockstates})
         (void)assets.mayHave(std::string(dir) + "x.json"); // the stack's listings, before the threads want them
@@ -905,12 +314,11 @@ Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(fl
         now.emplace(std::move(id), i.hash);
         if (i.kind == 'r' && !gFullCheck)
             if (auto const stamp = assets.readStamp(i.key)) {
-                gStore.stamps[*stamp] = i.hash;
-                gStore.stampsUsed.insert(*stamp);
+                std::lock_guard lock(gStampMutex);
+                gStore.rememberStamp(*stamp, i.hash);
             }
     }
-    std::map<std::string, std::string>                       pngs; // name -> PNG, every image the rules use
-    std::vector<std::pair<std::string, std::string const*>> fresh; // new to the store
+    std::map<std::string, std::string> pngs; // name -> PNG, every image the rules use
     // The images of the units baked now, PNG-encoded on several threads.
     {
         std::vector<std::pair<std::string, java::Image const*>> todo;
@@ -937,8 +345,7 @@ Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(fl
         work();
         for (auto& t : pool) t.join();
         for (size_t k = 0; k < todo.size(); ++k) {
-            std::string& png = pngs[todo[k].first] = std::move(encoded[k]);
-            if (!gStore.images.contains(todo[k].first)) fresh.emplace_back(todo[k].first, &png);
+            pngs[todo[k].first] = std::move(encoded[k]);
         }
     }
     std::map<std::string, std::vector<std::string>> sources;
@@ -951,19 +358,9 @@ Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(fl
     };
     for (auto& [name, unit] : result.units) {
         addSources(unit);
-        UnitEntry e;
-        e.name = name;
-        for (auto const& i : unit.inputs) e.inputs.push_back(gStore.intern(i.kind, i.key, hashNow(i.kind, i.key)));
-        e.lastUsed = clock;
-        e.out      = std::move(unit);
-        e.out.inputs.clear();
-        auto& list = gStore.units[name];
-        std::erase_if(list, [&](UnitEntry const& old) { // the same unit baked again: keep one
-            return old.out.context == e.out.context && old.inputs == e.inputs;
-        });
-        list.insert(list.begin(), std::move(e));
+        gStore.keep(name, std::move(unit), hashNow);
     }
-    appendImages(fresh);
+    if (!gStore.appendImages(pngs) && gLog) gLog->warn("Java packs: could not append the bake store's images");
     auto const    encodeMs = ms();
     bool          complete = true;
     std::ifstream images;
@@ -976,17 +373,9 @@ Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(fl
                 std::lock_guard lock(gMutex); // the images in use now (the last bake's)
                 if (auto it = gPng.find(std::string(kSpriteDir) + t); it != gPng.end()) png = it->second;
             }
-            if (auto it = gStore.images.find(t); !png && it != gStore.images.end()) {
-                if (!images.is_open()) images.open(imagesFile(), std::ios::binary);
-                std::string bytes(size_t(it->second.size), '\0');
-                images.seekg(std::streamoff(it->second.offset));
-                images.read(bytes.data(), std::streamsize(bytes.size()));
-                if (images) png = std::move(bytes);
-                else images.clear();
-            }
+            if (!png) png = gStore.readImage(t, images);
             if (!png) {
                 complete = false;
-                gStore.images.erase(t);
                 continue;
             }
             pngs.emplace(t, std::move(*png));
@@ -994,11 +383,21 @@ Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(fl
     }
     if (!complete && useStore) { // an image went missing from the store: bake it all afresh
         if (gLog) gLog->warn("Java packs: images missing from the bake store; baking everything again");
-        --gStore.clock;
         return bakeLocked(assets, false, progress);
     }
     if (progress) progress(0.95f);
-    saveStore();
+    auto const saveStart = std::chrono::steady_clock::now();
+    auto const saved = gStore.save(gStoreCap);
+    auto const saveMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - saveStart).count();
+    if (gLog) {
+        if (saved.droppedUnits || saved.droppedImages)
+            gLog->info("Java packs: bake store over {} MB: dropped {} old entr(ies) and {} image(s)", gStoreCap >> 20,
+                       saved.droppedUnits, saved.droppedImages);
+        if (!saved.compacted)
+            gLog->warn("Java packs: could not compact the bake store's images");
+        if (!saved.unitsSaved || !saved.stampsSaved)
+            gLog->warn("Java packs: could not write the bake store");
+    }
     if (progress) progress(1.f);
 
     Baked baked;
@@ -1011,9 +410,10 @@ Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(fl
     studiolink::count("java_images", baked.pngs.size());
     studiolink::count("java_problems", result.problems.size() + missing.size());
     if (gLog) {
-        gLog->info("Java packs: {} rule(s), {} image(s); {} of {} unit(s) reused, {} baked; bake {} ms, images {} ms, total {} ms",
+        gLog->info("Java packs: {} rule(s), {} image(s); {} of {} unit(s) reused, {} baked; bake {} ms, images {} ms, total {} ms, "
+                   "profile {} ms, store {} ms, save {} ms",
                    result.ruleCount, baked.pngs.size(), result.reused.size(), result.reused.size() + result.units.size(),
-                   result.units.size(), bakeMs, encodeMs - bakeMs, ms());
+                   result.units.size(), bakeMs, encodeMs - bakeMs, ms(), profileMs, storeMs, saveMs);
         for (size_t i = 0; i < result.problems.size() && i < 12; ++i) gLog->warn("Java packs: {}", result.problems[i]);
         if (result.problems.size() > 12) gLog->warn("Java packs: ... {} more problem(s)", result.problems.size() - 12);
         if (!missing.empty()) {
@@ -1042,7 +442,7 @@ std::optional<Baked> takePrebaked(std::string const& key) {
     auto pre = std::move(*gPrebaked);
     gPrebaked.reset();
     bool const fresh = std::chrono::steady_clock::now() - gPrebakedAt < std::chrono::minutes(2);
-    if (key.empty() || pre.first != key || !fresh) {
+    if (key.empty() || pre.first != key || !fresh || pre.second.version != java::bakerVersion()) {
         if (gLog) gLog->info("Java packs: the bake made before the reload is for other packs; baking again");
         return std::nullopt;
     }
@@ -1063,7 +463,7 @@ std::vector<std::pair<std::string, std::string>> bakeStack(ResourcePackManager& 
         return {};
     }
 
-    if (!gDumpDir.empty()) // diagnostics: Bedrock's own textures of interest
+    if (source::dumping()) // diagnostics: Bedrock's own textures of interest
         for (char const* n : {"block/grass_side", "block/grass_carried", "block/grass_top"}) (void)assets.bedrockTexture(n);
     std::optional<Baked> baked = takePrebaked(assets.key());
     if (!baked) baked = bakeWithStore(assets);
@@ -1121,7 +521,6 @@ bool isOurs(std::string path) {
 }
 
 void hookLocationLoad(ResourcePackManager& packs);
-bool fontAddsPage(std::string const& path);
 
 LL_TYPE_INSTANCE_HOOK(
     AtlasHook, ll::memory::HookPriority::Highest, TextureAtlas, &TextureAtlas::_createAtlas, TextureAtlasResourceCallbacks,
@@ -1244,7 +643,7 @@ LL_TYPE_INSTANCE_HOOK(
     if (png && pathOf(location).starts_with("font/glyph_")) { // a page only the Java font has
         bool adds = false;
         try {
-            adds = fontAddsPage(pathOf(location));
+            adds = font::addsPage(pathOf(location));
         } catch (...) {}
         if (adds) {
             auto const known = origin(userPath("textures/blocks/stone"), extensions);
@@ -1256,85 +655,6 @@ LL_TYPE_INSTANCE_HOOK(
     auto const known = origin(userPath("textures/blocks/stone"), extensions);
     if (known.first >= 0) result = {known.first, std::string_view(*png)}; // the view points at the caller's entry
     return result;
-}
-
-// Fluids have no model: Java packs restyle them by replacing these four textures, which
-// Bedrock keeps under other names. Both store the animation as a strip of square frames.
-struct FluidTexture {
-    std::string_view bedrock, java;
-    bool             flow;
-};
-constexpr FluidTexture kFluids[] = {
-    {"textures/blocks/water_still_grey", "block/water_still", false},
-    {"textures/blocks/water_flow_grey", "block/water_flow", true},
-    {"textures/blocks/lava_still", "block/lava_still", false},
-    {"textures/blocks/lava_flow", "block/lava_flow", true},
-};
-std::unordered_map<std::string, std::pair<uint64_t, std::string>> gFluidPng; // Bedrock path -> source hash, PNG
-std::atomic<bool> gFlowSidesMiddle[2]; // water, lava: the pack's flow .mcmeta asks for centred sides
-
-// The Java texture of Tessera's pack folder as Bedrock wants it, or nullopt when no pack has it.
-// Frames follow the .mcmeta frame list.
-std::optional<std::string> fluidTexture(FluidTexture const& fluid) {
-    std::string const base = "assets/minecraft/textures/" + std::string(fluid.java) + ".png";
-    std::string       source, meta;
-    try {
-        if (fluid.flow) gFlowSidesMiddle[fluid.java == "block/lava_flow"].store(false, std::memory_order_release);
-        auto const folder = folderpacks::current();
-        auto       r      = folder->read(base);
-        if (!r || r->empty()) return std::nullopt;
-        source = std::move(*r);
-        meta   = folder->read(base + ".mcmeta").value_or(std::string{});
-    } catch (...) {
-        return std::nullopt;
-    }
-    if (fluid.flow)
-        if (auto j = nlohmann::json::parse(meta, nullptr, false, true); j.is_object())
-            if (auto t = j.find("tessera"); t != j.end() && t->is_object() && t->value("flow_sides", std::string()) == "middle")
-                gFlowSidesMiddle[fluid.java == "block/lava_flow"].store(true, std::memory_order_release);
-    uint64_t const hash = fnv(meta.data(), meta.size(), fnv(source.data(), source.size()));
-    {
-        std::lock_guard lock(gMutex);
-        if (auto it = gFluidPng.find(std::string(fluid.bedrock)); it != gFluidPng.end() && it->second.first == hash) return it->second.second;
-    }
-    auto image = java::decodePng(source);
-    if (!image || image->width <= 0 || image->height % image->width != 0) return std::nullopt;
-    int const frame = image->width, count = image->height / frame;
-    std::vector<int> order;
-    if (auto j = nlohmann::json::parse(meta, nullptr, false, true); j.is_object())
-        if (auto a = j.find("animation"); a != j.end() && a->is_object())
-            if (auto f = a->find("frames"); f != a->end() && f->is_array())
-                for (auto const& e : *f) {
-                    int const index = e.is_number_integer() ? e.get<int>() : e.is_object() ? e.value("index", -1) : -1;
-                    if (index >= 0 && index < count) order.push_back(index);
-                }
-    if (order.empty())
-        for (int i = 0; i < count; ++i) order.push_back(i);
-    if (order.size() > 256) order.resize(256);
-    // Flowing: Bedrock's texture is one tile repeated 2x2 (it keeps a tile of half the width).
-    // A block face shows the middle of that repeat, where four tiles meet, and in Java the
-    // middle of the frame: so the tile is the frame's middle with its halves swapped.
-    bool const  tiled = fluid.flow && frame >= 4;
-    int const   half  = frame / 2;
-    java::Image out;
-    out.width  = frame;
-    out.height = frame * int(order.size());
-    out.pixels.resize(size_t(out.width) * size_t(out.height));
-    auto from = [&](int v) {
-        if (!tiled) return v;
-        int const t = v % half;
-        return t < frame / 4 ? t + half : t;
-    };
-    for (size_t k = 0; k < order.size(); ++k)
-        for (int y = 0; y < frame; ++y)
-            for (int x = 0; x < frame; ++x)
-                out.pixels[(k * size_t(frame) + size_t(y)) * size_t(frame) + size_t(x)] = image->at(from(x), order[k] * frame + from(y));
-    int const size = frame;
-    std::string png = java::encodePng(out);
-    if (gLog) gLog->info("Java packs: {} drawn from the pack's {} ({} frame(s) of {} px)", fluid.bedrock, fluid.java, order.size(), size);
-    std::lock_guard lock(gMutex);
-    gFluidPng[std::string(fluid.bedrock)] = {hash, png};
-    return png;
 }
 
 using LoadPair = bool (ResourcePackLoader::*)(ResourceLocationPair const&, std::string&, gsl::span<std::string const>) const;
@@ -1386,116 +706,15 @@ bool serveOwn(ResourceLocationPair const& pair, std::string& stream, gsl::span<s
                 return true;
             }
         } else if (path.starts_with("textures/blocks/")) {
-            if (auto dot = path.rfind('.'); dot != std::string::npos && dot > path.rfind('/')) path.resize(dot);
-            for (auto const& fluid : kFluids)
-                if (path == fluid.bedrock) {
-                    if (auto png = fluidTexture(fluid)) {
-                        stream = std::move(*png);
-                        return true;
-                    }
-                    break;
-                }
+            if (auto png = fluid::texture(path)) {
+                stream = std::move(*png);
+                return true;
+            }
         }
     }
     return false;
 }
 
-
-// ---- Java fonts ---------------------------------------------------------------------------------------------------
-// Bedrock loads its pixel font from font/default8*.png and the rest of Unicode from font/glyph_XX.png.
-// After the game has read a page, it is redrawn with the glyphs of the pack folder's Java font
-// (assets/minecraft/font, textures/font). The font is read again when it is older than a few
-// seconds: pages come in bursts (start, pack change, F3+R).
-std::mutex                        gFontMutex;
-std::chrono::steady_clock::time_point gFontAt{};
-std::shared_ptr<java::Font const> gFont;
-uint64_t                          gFontLogged = 0;
-struct FontPage {
-    uint64_t    in = 0, out = 0; // hash of the game's page (with the font's), of our result
-    std::string png;
-};
-std::unordered_map<std::string, FontPage> gFontPages;
-
-std::shared_ptr<java::Font const> packFont() {
-    auto const now = std::chrono::steady_clock::now();
-    {
-        std::lock_guard lock(gFontMutex);
-        if (gFontAt != std::chrono::steady_clock::time_point{} && now - gFontAt < std::chrono::seconds(3)) return gFont;
-    }
-    std::shared_ptr<java::Font const> font;
-    try {
-        auto const       folder = folderpacks::current();
-        java::Font::Reader read = [&](std::string const& path) { return folder->read(path); };
-        if (auto f = java::Font::load(read)) font = std::make_shared<java::Font const>(std::move(*f));
-    } catch (...) {}
-    std::lock_guard lock(gFontMutex);
-    gFontAt = now;
-    gFont   = font;
-    if (gLog && font && font->hash() != gFontLogged) {
-        gFontLogged = font->hash();
-        std::string from;
-        for (auto const& s : font->sources()) from += (from.empty() ? "" : ", ") + s;
-        gLog->info("Java font: {} glyphs from {}", font->glyphs(), from);
-    }
-    return font;
-}
-
-// The font page name ("default8", "glyph_E3") of a resource path, or empty.
-std::string fontPageName(std::string path) {
-    if (!path.starts_with("font/")) return {};
-    if (path.ends_with(".png")) path.resize(path.size() - 4);
-    std::string page = path.substr(5);
-    if (!(page.starts_with("default8") || page.starts_with("glyph_")) || page.find('/') != std::string::npos) return {};
-    return page;
-}
-
-// A glyph page Bedrock does not have (most of the private use area) but the Java font draws on.
-bool fontAddsPage(std::string const& path) {
-    std::string const page = fontPageName(path);
-    if (!page.starts_with("glyph_")) return false;
-    auto const font = packFont();
-    return font && font->covers(page);
-}
-
-// `stream` holds the page the game just loaded (loaded == false: the game has none, and a blank
-// page is made when the font draws on it); replaced when the Java font changes it.
-// true when stream holds a page.
-bool fontPage(std::string path, std::string& stream, bool loaded = true) {
-    std::string const page = fontPageName(path);
-    if (page.empty()) return loaded;
-    if (path.ends_with(".png")) path.resize(path.size() - 4);
-    if (debugLogging() && gLog) gLog->info("Java font: the game loads {} ({})", path, loaded ? std::to_string(stream.size()) + " bytes" : "missing");
-    if (!loaded) {
-        if (!fontAddsPage(path)) return false;
-        java::Image blank;
-        blank.width = blank.height = 256;
-        blank.pixels.assign(size_t(256) * 256, 0);
-        stream = java::encodePng(blank);
-    }
-    uint64_t const raw = fnv(stream.data(), stream.size());
-    {
-        std::lock_guard lock(gFontMutex);
-        if (auto it = gFontPages.find(page); it != gFontPages.end() && it->second.out == raw) return true; // already ours
-    }
-    auto const font = packFont();
-    if (!font) return true;
-    uint64_t const in = raw ^ font->hash();
-    {
-        std::lock_guard lock(gFontMutex);
-        if (auto it = gFontPages.find(page); it != gFontPages.end() && it->second.in == in) {
-            stream = it->second.png;
-            return true;
-        }
-    }
-    auto image = java::decodePng(stream);
-    if (!image || !font->apply(page, *image)) return true;
-    std::string png = java::encodePng(*image);
-    if (gLog) gLog->info("Java font: {} drawn with the pack's glyphs ({}x{})", path, image->width, image->height);
-    std::lock_guard lock(gFontMutex);
-    gFontPages[page] = {in, fnv(png.data(), png.size()), png};
-    stream = std::move(png);
-    return true;
-}
 
 LL_TYPE_INSTANCE_HOOK(
     LoadHook, ll::memory::HookPriority::Normal, ResourcePackLoader, static_cast<LoadPair>(&ResourcePackLoader::$load),
@@ -1504,7 +723,7 @@ LL_TYPE_INSTANCE_HOOK(
     if (serveOwn(pair, stream, extensions)) return true;
     bool ok = origin(pair, stream, extensions);
     if (pngIn(extensions)) try {
-            ok = fontPage(pathOf(*pair.mResourceLocation), stream, ok);
+            ok = font::page(pathOf(*pair.mResourceLocation), stream, ok);
         } catch (...) {}
     return ok;
 }
@@ -1539,7 +758,7 @@ bool locationLoad(ResourceLoader const* self, ResourceLocation const& location, 
     bool ok = gLocationLoadOrigin(self, location, stream, extensions);
     try {
         std::string const full = pathOf(location);
-        if (full.starts_with("font/") && (full.ends_with(".png") || pngIn(extensions))) ok = fontPage(full, stream, ok);
+        if (full.starts_with("font/") && (full.ends_with(".png") || pngIn(extensions))) ok = font::page(full, stream, ok);
     } catch (...) {}
     return ok;
 }
@@ -1564,13 +783,13 @@ LL_TYPE_INSTANCE_HOOK(
     if (serveOwn(pair, stream, extensions)) return true;
     bool ok = origin(pair, stream, extensions);
     if (pngIn(extensions)) try {
-            ok = fontPage(pathOf(*pair.mResourceLocation), stream, ok);
+            ok = font::page(pathOf(*pair.mResourceLocation), stream, ok);
         } catch (...) {}
     return ok;
 }
 
 // The game sets its pack stacks at start, before it loads the fonts: hook the location load
-// there already (the atlas hook comes later), so font/default8 passes through fontPage too.
+// there already (the atlas hook comes later), so font/default8 passes through font::page too.
 LL_TYPE_INSTANCE_HOOK(
     SetStackHook, ll::memory::HookPriority::Normal, ResourcePackManager, &ResourcePackManager::setStack, bool,
     std::unique_ptr<ResourcePackStack> stack, ResourcePackStackType stackType
@@ -1649,7 +868,7 @@ std::vector<std::pair<std::string, std::string>> ItemSession::vanillaDefinitions
     return out;
 }
 
-bool flowSidesMiddle(bool lava) { return gFlowSidesMiddle[lava].load(std::memory_order_acquire); }
+bool flowSidesMiddle(bool lava) { return fluid::flowSidesMiddle(lava); }
 
 std::string rulesJson() {
     std::lock_guard lock(gMutex);
@@ -1693,10 +912,14 @@ void adoptPixels(std::unordered_map<std::string, std::string> const& byOldName) 
 bool install(ll::io::Logger& logger, std::filesystem::path const& cacheDir) {
     if (gInstalled) return true;
     gLog         = &logger;
+    source::setLog(&logger);
+    fluid::setLog(&logger);
+    font::setLog(&logger);
     gStoreDir    = cacheDir.empty() ? std::filesystem::path{} : cacheDir / "bake";
     if (!cacheDir.empty()) {
         std::error_code ec;
         std::filesystem::remove(cacheDir / "java_bake.cache", ec); // the single-bake cache of earlier versions
+        std::filesystem::remove_all(gStoreDir / "img", ec);         // images as files of their own (a test build)
         // data/settings.json "bakeCacheMB": how big the bake store may grow (a phone may want less).
         try {
             if (std::ifstream in(cacheDir / "settings.json"); in) {
@@ -1716,9 +939,7 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& cacheDir) {
         if (gLog) gLog->info("Java packs: baking on {} thread(s) ({} core(s), {} MB of memory)", gBakeThreads, std::thread::hardware_concurrency(), physicalMemoryMB());
     }
     if (!cacheDir.empty() && std::filesystem::exists(cacheDir / "dump_fallback.txt")) {
-        gDumpDir = cacheDir / "fallback";
-        std::error_code ec;
-        std::filesystem::create_directories(gDumpDir, ec);
+        source::enableDump(cacheDir / "fallback");
     }
     // Vanilla Java assets: data/java_vanilla.txt names a jar ("off" for none); otherwise the
     // newest Java client under %APPDATA%\.minecraft\versions.

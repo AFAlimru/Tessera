@@ -1,0 +1,286 @@
+// 运行真实的 ImGui 菜单、列表、后台 I/O、解码与会话；只替换游戏和显卡边界。
+#include "core/java/ZipAssets.h"
+#include "game/Engine.h"
+#include "game/FolderPacks.h"
+#include "game/LoadingScreen.h"
+#include "game/PackCatalog.h"
+#include "core/java/Thumbnail.h"
+#include "ui/MenuMetrics.h"
+#include "ui/MenuWork.h"
+#include "ui/Overlay.h"
+#include "ui/PackView.h"
+#include "ui/UiCommon.h"
+#include <imgui_internal.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <thread>
+#include <utility>
+
+namespace fs = std::filesystem;
+using namespace tessera;
+using namespace std::chrono_literals;
+namespace bridge = ui::menubridge;
+namespace screen = ui::packscreen;
+namespace {
+fs::path root;
+unsigned saves{}, reloads{}, live{}, allocations{}, lastFrame{}, generation{};
+bool failUpload{};
+bool failSlotFullOnce{};
+unsigned slotFullSeen{};
+std::string measurement;
+void check(bool value, char const* why) { if (!value) throw std::runtime_error(why); }
+void write(fs::path const& name, std::string const& bytes) {
+    fs::create_directories(name.parent_path());
+    std::ofstream f(name, std::ios::binary);
+    if (!f.write(bytes.data(), std::streamsize(bytes.size()))) throw std::runtime_error("fixture write");
+}
+}
+namespace tessera::game {
+bool debugLogging() { return true; }
+void requestHotReload() { ++reloads; }
+namespace folderpacks {
+fs::path folder() { return root / "resourcepacks"; }
+std::uint64_t generation() { return ::generation; }
+bool save(std::vector<Entry> const& list) { ++saves; return !list.empty(); }
+}
+namespace loading {
+bool enabled() { return true; }
+void setEnabled(bool) {}
+}
+}
+namespace tessera::ui {
+void graphicsFailed();
+void log::write(int, std::string const& value) {
+    if (value.starts_with("menu_perf")) measurement = value;
+    std::clog << value << '\n';
+}
+namespace overlay {
+bool install() { return true; }
+HWND gameWindow() { return {}; }
+ImTextureID createTexture(void const* image, int width, int height, bool* slotFull) {
+    if (slotFull) *slotFull = false;
+    check(image && width <= 128 && height <= 128, "thumbnail dimensions");
+    if (std::exchange(failUpload, false)) return 0;
+    if (std::exchange(failSlotFullOnce, false)) {
+        if (slotFull) *slotFull = true;
+        ++slotFullSeen;
+        return 0;
+    }
+    ++live;
+    return ++allocations;
+}
+void releaseTexture(ImTextureID handle) {
+    if (!handle) return;
+    check(live != 0, "double release");
+    --live;
+}
+}
+}
+namespace {
+void tick() {
+    if (!ui::wantsFrame()) {
+        ui::onDeviceLost();
+        ui::graphicsReleased();
+        check(!live, "textures after close");
+        return;
+    }
+    ui::prepareFrame(1280, 720);
+    ImGui::NewFrame();
+    ui::drawFrame();
+    ImGui::Render();
+    ui::menumetrics::submitted();
+    check(allocations - lastFrame <= 4, "upload budget");
+    lastFrame = allocations;
+}
+void until(auto condition) {
+    auto const end = std::chrono::steady_clock::now() + 10s;
+    while (!condition()) {
+        check(std::chrono::steady_clock::now() < end, "UI / worker timeout");
+        tick();
+        std::this_thread::yield();
+    }
+}
+void begin() {
+    check(!screen::isOpen(), "still active");
+    ui::menumetrics::begin();
+    check(screen::open(), "open");
+}
+void cancel() {
+    screen::close();
+    tick();
+    tick();
+    check(!screen::isOpen() && !ui::blocksGameInput(), "close / input release");
+}
+std::string makeIcon(unsigned dim) {
+    java::Image image{int(dim), int(dim), std::vector<uint32_t>(dim * dim, 0xff809040)};
+    return java::encodePng(image);
+}
+void fixture() {
+    auto const dir = game::folderpacks::folder();
+    auto const png = makeIcon(256);
+    check(!java::decodeMenuPng(makeIcon(1025)), "oversized icon");
+    check(!java::decodeMenuPng("bad"), "bad icon");
+    for (unsigned i = 0; i != 300; ++i) {
+        auto const pack = dir / ("base-" + std::to_string(i));
+        write(pack / "manifest.json", R"({"header":{"name":"Sample","uuid":"AaBb","description":"Hello"}})");
+        write(pack / "pack_icon.png", png);
+    }
+    auto const pack = dir / "java";
+    fs::create_directories(pack / "assets/minecraft");
+    write(pack / "pack.mcmeta", R"({"pack":{"description":["One",{"text":"Two"}]},"overlays":{"entries":[{"directory":"v75","formats":75}]}})");
+    write(pack / "v75/pack.png", png);
+    write(root / "data/resourcepacks.json", R"({"packs":[{"name":"base-1","on":true},{"name":"base-0","on":false}]})");
+    write(dir / "incomplete.zip", "not an archive");
+}
+void checkCatalog() {
+    auto const s = game::catalog::scan({});
+    check(s.ok && s.rows.size() == 301 && s.skipped.size() == 1 && s.ids.contains("aabb"), "catalog");
+    check(!s.rows.back().on && s.rows.back().name == "base-0" && s.rows[299].name == "base-1", "priority");
+    auto const it = std::ranges::find(s.rows, "java", &game::catalog::Row::name);
+    check(it != s.rows.end() && it->description == "OneTwo" && it->javaEdition, "java description");
+    check(game::catalog::icon(it->name, it->stamp).has_value(), "format 75 overlay");
+    write(game::folderpacks::folder() / "java/v75/pack.png", "changed");
+    check(!game::catalog::icon(it->name, it->stamp), "stale icon");
+    std::stop_source cancelled;
+    cancelled.request_stop();
+    check(!game::catalog::scan(cancelled.get_token()).ok, "cancelled scan");
+}
+void checkVisible(int count, bool simulateFailure) {
+    using ui::menu::view;
+    for (int run = 0; run < count; ++run) {
+        begin();
+        failUpload = simulateFailure && run == 0;
+        tick();
+        until([&] { return view.editable() && live == 10; });
+        for (unsigned i = 0; i < 30; ++i) tick();
+        check(live < 32 && !bridge::takeGlobalRequest(), "visible only; no global scan");
+        check(view.local.on.size() == 300 && view.local.off.size() == 1, "order in UI");
+        cancel();
+        check(measurement.find("editable_ms=-1") == std::string::npos, "editable marker");
+        check(measurement.find("icons_ms=-1") == std::string::npos, "icons marker");
+        if (run) check(measurement.find("decode=0.00/0") != std::string::npos, "reuse decoded thumbnails");
+    }
+    check(!saves && !reloads, "cancel wrote settings");
+}
+void checkSlotFullRetry() {
+    using ui::menu::view;
+    begin();
+    failSlotFullOnce = true;
+    tick();
+    until([&] { return view.editable() && live == 10; });
+    check(slotFullSeen == 1, "slot-full path reported");
+    for (unsigned i = 0; i < 30; ++i) tick();
+    cancel();
+}
+void checkGlobal() {
+    using ui::menu::view;
+    begin(); tick();
+    screen::testShowTab(1);
+    std::uint64_t session{};
+    until([&] { session = bridge::takeGlobalRequest(); return session != 0; });
+    bridge::publishGlobal(session, {{"xx", "Global", "", true, true}}, true);
+    until([&] { return view.global.status == ui::menu::Status::Ready; });
+    until([&] { return view.local.status == ui::menu::Status::Ready; });
+    std::uint64_t id{};
+    std::string uuid;
+    check(bridge::takeIconRequest(id, uuid) && id == session && uuid == "xx", "global visible icon request");
+    bridge::publishIcon(id, uuid, makeIcon(32));
+    check(ui::menu::canCopy(), "copy badge");
+    view.global.on.push_back({"yy", "p2", "second", ""});
+    ui::menu::finish(true, true);
+    bool changed{};
+    std::vector<std::string> order, copy;
+    check(!bridge::takeApply(order, changed, copy), "applied before graphics release");
+    tick();
+    check(bridge::takeApply(order, changed, copy) && changed && order.size() == 2 && copy == std::vector<std::string>{"xx"}, "transaction");
+    check(!bridge::takeApply(order, changed, copy) && !reloads, "duplicate reload");
+    begin(); tick();
+    bridge::publishGlobal(session, {{"old", "late", "", true}}, true);
+    tick();
+    check(view.global.on.empty(), "stale publication");
+    screen::testShowTab(0);
+    until([&] { return view.tab == 0 && view.editable(); });
+    screen::testToggleAndApply(); tick(); tick();
+    check(saves == 1 && reloads == 1, "apply exactly once");
+}
+
+void checkScrolling() {
+    using ui::menu::view;
+    begin(); tick();
+    until([&] { return view.editable() && live == 10; });
+    ImGuiWindow* list = nullptr;
+    for (auto* w : ImGui::GetCurrentContext()->Windows) {
+        if (std::string_view(w->Name).find("##selected") != std::string_view::npos) list = w;
+    }
+    check(list && list->ScrollMax.y > 0, "scrollable column");
+    auto const before = allocations;
+    auto const fullBefore = slotFullSeen;
+    failSlotFullOnce = true;
+    for (int page = 1; page <= 38; ++page) {
+        ImGui::SetScrollY(list, list->ScrollMax.y * float(page) / 38.f);
+        tick(); tick(); tick();
+        // 末页含无图标的 Java 包；不在仅完成部分上传时滚到下一屏。
+        until([&] { return live >= (page == 38 ? 9u : 10u); });
+        check(live < 40, "offscreen handles retired");
+    }
+    std::clog << "scroll uploads=" << allocations - before << " live=" << live << '\n';
+    check(allocations - before > 255, "traversed more icons than the DX12 descriptor count");
+    check(slotFullSeen == fullBefore + 1, "slot-full retry during scrolling");
+    ImGui::SetScrollY(list, 0.f);
+    tick(); tick(); tick();
+    until([] { return live == 10; });
+    cancel();
+}
+void checkClose() {
+    for (int i = 0; i < 30; ++i) {
+        begin(); if (i % 2) tick(); cancel();
+    }
+    begin(); tick(); ++generation; tick(); tick();
+    check(!screen::isOpen(), "stale generation closed");
+    begin(); tick(); ui::graphicsFailed();
+    check(!ui::blocksGameInput() && !bridge::takeGraphicsFailure(), "no fallback before release");
+    tick();
+    check(bridge::takeGraphicsFailure() && !bridge::takeGraphicsFailure(), "fallback once");
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        bool const benchmark = argc == 3 && std::string_view(argv[1]) == "--bench";
+        check(argc == 2 || benchmark, "usage: pack_menu_test <new directory> | --bench <existing 301-pack fixture>");
+        root = fs::absolute(argv[benchmark ? 2 : 1]);
+        if (!benchmark) {
+            check(fs::create_directory(root), "fixture must not exist");
+            fs::create_directory(game::folderpacks::folder());
+        }
+        ImGui::CreateContext();
+        ImGui::GetIO().IniFilename = nullptr;
+        ImGui::GetIO().DisplaySize = {1280, 720};
+        screen::init(root / (benchmark ? "no-settings" : "data/settings.json"));
+        check(screen::language() == 1, "simplified default");
+        if (benchmark) {
+            checkVisible(31, false);
+            bridge::shutdown();
+            ImGui::DestroyContext();
+            return 0;
+        }
+        begin(); tick(); until([] { return ui::menu::view.editable(); }); cancel();
+        fixture(); checkCatalog(); checkVisible(2, true); checkSlotFullRetry(); checkScrolling(); checkGlobal(); checkClose();
+        write(root / "data/settings.json", R"({"packScreenLanguage":"ja"})");
+        screen::init(root / "data/settings.json");
+        check(screen::language() == 3, "Japanese saved");
+        bridge::shutdown();
+        ImGui::DestroyContext();
+        std::clog << "PASS: 301 packs, overlays, clipping, hot cache, cancel x30, stale results, apply, graphics recovery, language\n";
+        return 0;
+    } catch (std::exception const& e) {
+        bridge::shutdown();
+        std::cerr << "FAIL: " << e.what() << '\n';
+        return 1;
+    }
+}

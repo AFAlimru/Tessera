@@ -10,9 +10,6 @@
 #include <string_view>
 
 namespace tessera::java {
-namespace detail {
-std::string statesStamp() { return __DATE__ " " __TIME__; }
-} // namespace detail
 namespace {
 
 using View = std::string_view;

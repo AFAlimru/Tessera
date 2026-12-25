@@ -1231,7 +1231,8 @@ void collectDefinitions(javapacks::ItemSession& session, Snapshot& snap, std::ve
         if (id.starts_with("minecraft:")) id = id.substr(10);
         snap.flatInJava.insert(id);
         // Its Bedrock name, where the block was renamed (Java chain -> Bedrock iron_chain).
-        auto const& table = java::mappings();
+        auto const snapshot = java::mappings();
+        auto const& table = *snapshot;
         if (auto t = table.find(id); t != table.end() && !t->second.empty()) snap.flatInJava.insert(t->second.begin()->second.name);
     };
     for (auto const& path : files)

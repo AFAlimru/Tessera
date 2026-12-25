@@ -1,0 +1,49 @@
+# 本地开发版：外部 SG 静态库与菜单
+
+## 构建边界
+
+这是在本地 1.3.0 工作上合入上游 1.3.1 的开发版本（上游基线 `faa3d8e`），不是新的上游发布。客户端目标是 Windows x64、LeviLamina Client 26.60.9，API 仍为 6。`include/Tessera/Api.h` 不依赖 SG。**不把 SG 的 `.cpp` 或 `.lib` 搬进 Tessera 源码树，不调用 `includes(sgRoot)`，不在 Tessera 下定义 SG 构建目标。**
+
+在 Tessera 之外准备与编译器、架构、运行库一致的 Release `/MD` SDK，默认目录为 `../mods/StructGen`。可只提供以下文件：
+
+```text
+<SG 根>/src/structures/BlockMap.h
+<SG 根>/build/windows/x64/release/StructGen.lib
+<SG 根>/data/blockmap/{profiles.json,blockmap.json,state_families.json,java_space.json}
+<SG 根>/data/blockmap/profiles/<档名>/...   # 多档时才有
+<SG 根>/{LICENSE,NOTICE}
+```
+
+构建前可以指定 `TESSERA_SG_ROOT`，也可用 `TESSERA_SG_LIB` 覆盖静态库的完整路径。SDK 不存在会报错，绝不静默编译第三方代码。预编译库和头文件需要来自同一份 SG。无 SDK 的上游 CI 不能直接构建本地分支；不要把个人路径写进工作流。
+
+```powershell
+$env:XMAKE_STATS='false'
+# 仅在已注册本地 levimc-repo 时设置
+$env:TESSERA_USE_GLOBAL_REPO='1'
+xmake f -a x64 -m release -p windows -y
+xmake build -v -y Tessera tessera_tool bake_test bake_assert sg_test pack_menu_test bake_store_test
+.\build\windows\x64\release\sg_test.exe
+.\build\windows\x64\release\bake_store_test.exe (Join-Path $env:TEMP ('Tessera-store-' + [guid]::NewGuid()))
+.\build\windows\x64\release\bake_assert.exe (Join-Path $env:TEMP ('Tessera-assert-' + [guid]::NewGuid()))
+.\build\windows\x64\release\pack_menu_test.exe (Join-Path $env:TEMP ('Tessera-menu-' + [guid]::NewGuid()))
+```
+
+部署使用整个 `bin/Tessera/`，不需要 SG 的 DLL、LIB 或源码。保留玩家自己的 `data/settings.json`、`data/resourcepacks.json` 和 `resourcepacks/`。离线工具也要保留旁边的 `versions/java/`、`data/blockmap/`，不能只拷 EXE。再分发前核对 SG 映射数据来源和许可；详见[第三方声明](../THIRD_PARTY_NOTICES.md)。
+
+## 映射的来源与升级
+
+- `versions/java/states.tsv.z` 仅三列：最小 Java DataVersion、Java 名称、属性串。它由 `python tools/chunker_mappings/source_states.py` 从上游已有数据抽取；普通构建使用已生成的目录，不运行此脚本。这样保留音符、红石等渲染所需的源态。SG 的 `java_space.json` 补充目录尚未收录的方块。Java 源态不决定 Bedrock 目标。
+- 所有目标都由预编译库的 `BlockMap::load/map` 提供；没有另一张 Bedrock 映射兜底。`Filtered`、`Dropped`、`Unmapped` 不生成替换；缺表时禁用映射并记错。渲染依然保留 Tessera 的计算状态和模型处理。工具可用 `TESSERA_STRUCTGEN_BLOCKMAP` 指向匹配的 SG 数据目录或其 `blockmap.json`，仅对测试进程设置即可。
+- Java 档由栈中优先级最高的可读 `pack.mcmeta` 选择，见 `versions/java/profiles.json`。缺失或比最高档更新时使用最新枚举；旧格式按最近不高于输入的档位选择。仍不是每包独立选档。Java 覆盖层遵循本版原版替代模型对应的格式 75。
+- SG 目标取 `data/blockmap/profiles.json` 声明的 `default` 和对应的 `root`，不会自动跳向名字最大的版本。SG 更新时，替换外部 SDK 和匹配的数据，重新配置并构建三个目标，执行测试并核对日志中的目标与映射数。**1.26.70 尚未验证**；即使 SG 新档生效，客户端的 LL 版本、游戏接口和实际渲染也需另外验证。
+- 烘焙缓存指纹包括库内容、烘焙源码及内置模型、有效版本和数据文件。有效版本/映射数据的指纹按文件大小和修改时间缓存，数据变化时才重新读取；烘焙单元和文件戳只在对应部分变化时写回，热命中的保存不改写缓存文件。旧缓存不匹配时重烘焙，不需要删除用户存档。测试 `sg_test` 验证当前 1.26.60 基线的别名、楼梯方向/转角、过滤、版本切换与读者快照存活；`bake_assert` 对规则数、楼梯状态、图片像素和模型依赖错误清单做离线断言；`bake_store_test` 覆盖写入、重开、版本隔离、损坏文件、文件戳、热保存与淘汰。
+
+## 材质包菜单
+
+1. 暂停按钮、F3+P 和 ModMenuBE 请求共用窗口。目录按会话在后台扫描一次；不读全局页图标。列表未就绪不能提交，关闭取消当前会话。复制、顺序和重载在图形资源释放后交接。
+2. 打开全局页才快照游戏仓库标识，随后主线程按帧取元数据和可见图标；首次进世界的独立提示只检查已启用栈。游戏对象不进后台解码队列。单次游戏调用和仓库枚举仍可能超过软预算。
+3. 只为可见行请求缩略图。图标上限 1024×1024，缩略图最大 128×128，跨会话 CPU 缓存 128 个；受控上传，DX12 将复制和绘制录入同一帧并按 fence 回收。关闭不保活游戏设备或旧句柄。正文仍预载常用中文，标题按四种语言的实际字形生成。
+4. 现有 `data/debug.txt` 开关生效时，关闭后 `data/pack_screen.log` 追加 `menu_perf`。`first_ms` 为首次提交，`editable_ms` 为列表可编辑，`icons_ms` 为可见图标就绪或明确无图，`close_ms` 为关闭到图形释放，`slot_full` 为 DX12 图标描述符槽满的次数。`-1` 表示取消或未达到该阶段。各分项为累计毫秒/次数，有线程重叠，不能相加当总耗时。热开时上一次已核验的本地列表会先作为只读预览出现，后台复核完成前不能编辑或提交。
+5. 离线 `pack_menu_test` 运行实际 ImGui、文件读取、后台线程、字体、裁剪和编辑逻辑，替代显卡/游戏接口，使用新的临时目录，保留夹具；覆盖描述符槽满一次时的安全淘汰与重试。`--bench <已有测试夹具目录>` 对同一 301 包夹具运行一次首开和 30 次热开。它不验证游戏的 GPU 队列、设备切换、真实帧时间或服务端。
+
+真机验收请分开测 Esc 原生暂停页与材质包窗口，并覆盖 DX11/DX12、F11、缩放、滚动、拖拽、全局包复制、F3+R、退世界及再进世界。不要把离线数字当作游戏帧率。

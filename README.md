@@ -13,11 +13,18 @@ More: [rules and states](docs/api.md) · [C API for mods](docs/reference/abi.en.
 
 ## Build
 
+This development tree links a **prebuilt, external `StructGen.lib`**. It does not compile or
+vendor StructGen sources. Set `TESSERA_SG_ROOT` to the matching SDK/data root (default:
+`../mods/StructGen`) and optionally `TESSERA_SG_LIB` to the full x64 Release `/MD` archive
+path. The DLL and the two offline tools need their accompanying `data/blockmap/` and
+`versions/java/` folders. See [构建、测试及 SG 数据更新](docs/structgen-menu.md).
+
 ```bash
 export PATH="/path/to/LLVM-22/bin:$PATH"   # clang-cl from LLVM 22
 xmake f -a x64 -m release -p windows -y
 xmake build Tessera          # the mod -> bin/Tessera/
 xmake build tessera_tool     # the pack tool -> build/windows/x64/release/tessera-tool.exe
+xmake build -y bake_test sg_test pack_menu_test
 ```
 
 With `levimc-repo` already registered globally (offline builds), set `TESSERA_USE_GLOBAL_REPO=1` before configuring.

@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — local 1.3.1 development build
+
+- Merge upstream 1.3.1 (generated-structure door facing) while keeping the local pack-menu,
+  StructGen and preferences work. The public API header is unchanged.
+- Link an external prebuilt StructGen archive for Java → Bedrock block mapping. Keep Java
+  state enumeration separate from targets. Cache identity now includes mapping inputs and the library.
+- Load pack metadata on a managed worker. Fetch global packs on demand, clip long lists and
+  cache visible thumbnails. Batch DX12 uploads with the frame and retire resources by fence.
+- Restore the local Simplified Chinese default; keep explicit language choices. Add offline
+  SG and ImGui tests, ZIP integrity checks and bounded model inheritance.
+- Split the incremental bake store, pack source, Java fonts and fluids out of the Java pack
+  runtime into their own modules, keeping the on-disk format and version isolation. Add
+  `bake_store_test` (round trip, version and damage handling, stamps, eviction) and
+  `bake_assert` (rule count, stair state, image pixels and model-dependency problems).
+  The build-side bake fingerprint now covers these split modules instead of only
+  `JavaPacks.cpp`, so a changed source module cannot silently reuse an old bake.
+- Reuse the last verified pack list as a read-only preview while the folder is checked
+  again; edits stay disabled until the new snapshot is verified. Cache the global pack
+  Java-file probe per folder generation, key thumbnail caches by pack stamp, and retry or
+  safely retire an unseen icon when the DX12 descriptor slots are full (`slot_full` in
+  `menu_perf`).
+- Cache the SG mapping fingerprint by mapping-file size and time, and write the bake store's
+  units/stamps only when that part changed. The Java pack log now reports profile, store and
+  save time. A warm save leaves the cache files untouched.
+
 ## [1.3.1] - 2026-12-24
 
 ### Fixed

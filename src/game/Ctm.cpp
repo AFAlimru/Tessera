@@ -126,7 +126,8 @@ UvRect missingRect() { return rectOf("tessera_definitely_not_a_texture"); }
 
 std::vector<std::string> bedrockNamesOf(core::BlockMatch const& m) {
     std::set<std::string> out;
-    auto const&           table = java::mappings();
+    auto const            snapshot = java::mappings();
+    auto const&           table = *snapshot;
     auto                  it    = table.find(m.name);
     if (it == table.end()) return {};
     for (auto const& [props, row] : it->second) {
@@ -158,7 +159,8 @@ UvRect blockFaceRect(std::string const& javaTexture) {
     for (auto const& t : tries) {
         if (!std::string_view(javaTexture).ends_with(t.suffix)) continue;
         std::string const block = javaTexture.substr(0, javaTexture.size() - t.suffix.size());
-        auto const&       table = java::mappings();
+        auto const        snapshot = java::mappings();
+        auto const&       table = *snapshot;
         auto              it    = table.find(block);
         if (it == table.end() || it->second.empty()) continue;
         std::string bedrock = it->second.begin()->second.name;
