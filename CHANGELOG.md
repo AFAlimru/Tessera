@@ -5,6 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [1.3.2] - 2026-12-27
+
+### Added
+
+- **Mob models and motion from Java packs** (OptiFine CEM / EMF: `assets/minecraft/optifine/cem/*.jem`, `*.jpm`). Tessera turns the packs in its folder into Bedrock models and animations on the player's own computer: 51 mobs, their babies, sheep's wool and dyes, saddles, donkeys' chests, armour and held items included. F3+R or the pack screen switches them without a restart. See the guide for the mobs and the limits. Many packs do not allow sharing converted copies: don't pass on `mods/Tessera/resource_packs/TesseraMobs`.
+- **Animated block textures from Java packs move**, with the frames, times and blending of their `.png.mcmeta` (highlighted suspicious sand, respawn anchors, lit furnaces and so on). The game plays them itself, like its own animated textures.
+- The pack screen asks whether to **copy** or **move** a global pack to the Tessera folder. Moving deletes the original, so it takes no space twice.
+
+### Changed
+
+- A pack put into the Tessera folder starts switched off, among the available packs, as in Java; switch it on with F3+P. Packs already there stay as they are.
+
+### Fixed
+
+- A pack whose model names itself as its parent (directly or through other models) no longer keeps loading for ever; the problem is listed and the rest of the pack loads.
+- A value of the wrong type in one block or item model (a number in quotes, say) no longer stops the whole pack from loading: that model is left out and named in the problem list.
+- A damaged block state or model file with thousands of nested lists no longer crashes the game while loading.
+- The game no longer crashes or freezes after leaving a world and joining one again with a Java pack that has 3D models or connected textures.
+- Heads, copper golem statues, chests, beds and other blocks the game draws with their own renderer no longer vanish after packs are reloaded in a world, and holding one during the reload no longer crashes the game.
+- Flowing water and lava show Java's picture on their sides: a pack's direction arrow is whole and in the middle of each block, not cut in two at its edges.
+- Bringing a pack to the Tessera folder reloads once, not two or three times, and a pack with nothing but Java files is no longer left on in Global Resources as well.
+- "Copy to Tessera Folder" no longer fails when it is pressed again while a big pack is still being copied, nor leaves a pack half copied.
+- A locked hopper minecart still shows as locked after leaving the world and coming back, on or off its activator rail.
+- End rods no longer disappear when a pack gives them a model whose pictures have see-through pixels.
+- Enchanting tables and other blocks with a block entity (lecterns, bells, barrels...) no longer turn black where their model's pictures are see-through, such as a glowing layer laid over the block.
+- Pack textures and CIT in the inventory, the hotbar and containers:
+  - Items whose name differs between Java and Bedrock (oak doors, tipped arrows, dyed beds and about 70 more) now get their pack's pictures.
+  - Goat horns, firework rockets, suspicious stews, ominous bottles, axolotl buckets and tipped arrows show the picture for what they hold, not the same one for all.
+  - CIT rules follow OptiFine's and CIT Resewn's: value lists and ranges, patterns, negated rules, component paths, and enchantments with their levels.
+  - Dyed leather and wolf armour and firework stars keep their colour (the nearest of the 16 dyes), trimmed armour keeps its trim, and a loaded crossbow shows what it is loaded with.
+  - Compasses, recovery compasses and clocks move again with a pack's pictures.
+  - 3D item models without a view of their own (smithing templates, maces, some spawn eggs) fill the slot as in Java, instead of being small and turned. 3D icons are lit as in Java.
+  - Peonies and other plants with soft edges no longer show a strip of another texture.
+  - Enchanted compasses, carved pumpkins and other items drawn by a stand-in have their glint.
+  - Splash potions have their colour without a copy of Java Edition's files.
+
 ## [1.3.1] - 2026-12-24
 
 ### Fixed

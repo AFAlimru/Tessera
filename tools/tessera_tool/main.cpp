@@ -862,16 +862,16 @@ int cmdCheck(Args const& args) {
     // --- animated textures ---
     {
         Section s{T("動態貼圖", "动态贴图", "Animated textures"),
-                  T("方塊與物品貼圖目前只顯示第一格畫面（水與熔岩除外，它們用基岩版自己的流體動畫）。",
-                    "方块与物品贴图目前只显示第一帧（水与熔岩除外，它们用基岩版自己的流体动画）。",
-                    "Block and item textures show their first frame for now (except water and lava, which use Bedrock's fluid animation)."),
+                  T("方塊貼圖會動；物品貼圖只顯示第一格畫面。",
+                    "方块贴图会动；物品贴图只显示第一帧。",
+                    "Item textures show their first frame; block textures move."),
                   "warn",
                   {}};
         for (auto const& p : A.list("assets/minecraft/textures/"))
             if (p.ends_with(".png.mcmeta")) {
                 auto              t    = A.read(p);
                 std::string const base = p.substr(0, p.size() - 11);
-                bool const used = (p.starts_with("assets/minecraft/textures/block/") || p.starts_with("assets/minecraft/textures/item/"))
+                bool const used = p.starts_with("assets/minecraft/textures/item/")
                                && !base.ends_with("_n") && !base.ends_with("_s");
                 if (used && t && t->find("\"animation\"") != std::string::npos && p.find("/water_") == std::string::npos
                     && p.find("/lava_") == std::string::npos)

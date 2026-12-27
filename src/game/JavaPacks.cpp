@@ -11,9 +11,11 @@
 
 #include "ll/api/io/Logger.h"
 #include "ll/api/memory/Hook.h"
+#include "ll/api/memory/Signature.h"
 
 #include "mc/client/renderer/TextureGroup.h"
 #include "mc/client/renderer/texture/TextureAtlas.h"
+#include "mc/client/renderer/ptexture/FlipbookTextureDescription.h"
 #include "mc/client/renderer/texture/TextureAtlasResourceCallbacks.h"
 #include "mc/deps/core/container/Blob.h"
 #include "mc/deps/core/file/PathView.h"
@@ -59,6 +61,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <atomic>
+#include <charconv>
 #include <thread>
 
 namespace tessera::game::javapacks {
@@ -84,6 +87,12 @@ void replaceSprites(std::string_view prefix, std::unordered_map<std::string, std
     for (auto& [k, v] : fresh) gPng[k] = std::move(v);
 }
 std::string                                  gRules; // generated rules JSON
+struct Moving { // an atlas image drawn from animated Java textures
+    std::string tile, path; // its name in the atlas, its frames (sprite path)
+    int         ticks = 1;  // each frame's
+    bool        blend = false;
+};
+std::vector<Moving>                          gMoving;
 std::unordered_map<std::string, std::vector<std::string>> gByTexture; // Java texture -> baked images using it
 
 ResourceLocation userPath(std::string const& path) { return ResourceLocation{Core::PathView{path}, ResourceFileSystem::UserPackage}; }
@@ -917,8 +926,12 @@ Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(fl
         std::set<std::string>                                   want;
         for (auto& [name, unit] : result.units) {
             std::vector<std::string> maps; // shader maps of its images
-            for (auto const& t : unit.textures)
+            for (auto const& t : unit.textures) {
                 if (result.pbrTextures.contains(t + "_n")) maps.insert(maps.end(), {t + "_n", t + "_s"});
+                std::string const frames = t + "_a"; // and the frames of a moving one
+                if (auto it = result.pbrTextures.lower_bound(frames); it != result.pbrTextures.end() && it->first.starts_with(frames))
+                    maps.push_back(it->first);
+            }
             unit.textures.insert(unit.textures.end(), maps.begin(), maps.end());
             for (auto const& t : unit.textures) {
                 if (!want.insert(t).second) continue;
@@ -1050,6 +1063,19 @@ std::optional<Baked> takePrebaked(std::string const& key) {
     return std::move(pre.second);
 }
 
+// "<image>_a<ticks><b|f>": the frames of an image (JavaPack.h, pbrTextures).
+std::optional<Moving> movingName(std::string const& name) {
+    auto const at = name.rfind("_a");
+    if (at == std::string::npos || at + 3 >= name.size() || (name.back() != 'b' && name.back() != 'f')) return std::nullopt;
+    Moving      m;
+    auto const* end = name.data() + name.size() - 1;
+    auto const  got = std::from_chars(name.data() + at + 2, end, m.ticks);
+    if (got.ec != std::errc{} || got.ptr != end || m.ticks < 1) return std::nullopt;
+    m.tile  = name.substr(0, at);
+    m.blend = name.back() == 'b';
+    return m;
+}
+
 // Bakes the stack's Java assets (or reuses the cached bake); returns the atlas
 // entries to add (texture name -> sprite path).
 std::vector<std::pair<std::string, std::string>> bakeStack(ResourcePackManager& packs) {
@@ -1060,6 +1086,7 @@ std::vector<std::pair<std::string, std::string>> bakeStack(ResourcePackManager& 
         replaceSprites("tessera_java_", {});
         gRules.clear();
         gByTexture.clear();
+        gMoving.clear();
         return {};
     }
 
@@ -1071,10 +1098,17 @@ std::vector<std::pair<std::string, std::string>> bakeStack(ResourcePackManager& 
     std::unordered_map<std::string, std::string>      png;
     std::vector<std::pair<std::string, std::string>> entries;
     std::set<std::string> withMaps; // images with shader maps: they get a texture set
+    std::vector<Moving>   moving;
     for (auto& [name, bytes] : baked->pngs) {
         if (name.ends_with("_n") || name.ends_with("_s")) { // shader maps (labPBR): served, not atlas tiles
             if (name.ends_with("_n")) withMaps.insert(name.substr(0, name.size() - 2));
             png.emplace(std::string(kSpriteDir) + name, std::move(bytes));
+            continue;
+        }
+        if (auto m = movingName(name)) { // frames: played into the atlas (flipbooks)
+            m->path = std::string(kSpriteDir) + name;
+            png.emplace(m->path, std::move(bytes));
+            moving.push_back(std::move(*m));
             continue;
         }
         std::string path = std::string(kSpriteDir) + name;
@@ -1098,6 +1132,7 @@ std::vector<std::pair<std::string, std::string>> bakeStack(ResourcePackManager& 
         replaceSprites("tessera_java_", std::move(png));
         gRules     = std::move(baked->rules);
         gByTexture = std::move(byTexture);
+        gMoving    = std::move(moving);
     }
     return entries;
 }
@@ -1311,24 +1346,16 @@ std::optional<std::string> fluidTexture(FluidTexture const& fluid) {
     if (order.empty())
         for (int i = 0; i < count; ++i) order.push_back(i);
     if (order.size() > 256) order.resize(256);
-    // Flowing: Bedrock's texture is one tile repeated 2x2 (it keeps a tile of half the width).
-    // A block face shows the middle of that repeat, where four tiles meet, and in Java the
-    // middle of the frame: so the tile is the frame's middle with its halves swapped.
-    bool const  tiled = fluid.flow && frame >= 4;
-    int const   half  = frame / 2;
+    // Flowing: the game stretches one whole frame over 2x2 tiles ("replicate": 2) and, as Java
+    // does, shows its top-left quarter on the sides and its middle on top: the frame goes in as it is.
     java::Image out;
     out.width  = frame;
     out.height = frame * int(order.size());
-    out.pixels.resize(size_t(out.width) * size_t(out.height));
-    auto from = [&](int v) {
-        if (!tiled) return v;
-        int const t = v % half;
-        return t < frame / 4 ? t + half : t;
-    };
-    for (size_t k = 0; k < order.size(); ++k)
-        for (int y = 0; y < frame; ++y)
-            for (int x = 0; x < frame; ++x)
-                out.pixels[(k * size_t(frame) + size_t(y)) * size_t(frame) + size_t(x)] = image->at(from(x), order[k] * frame + from(y));
+    out.pixels.reserve(size_t(out.width) * size_t(out.height));
+    size_t const each = size_t(frame) * size_t(frame);
+    for (int const k : order)
+        out.pixels.insert(out.pixels.end(), image->pixels.begin() + std::ptrdiff_t(each * size_t(k)),
+                          image->pixels.begin() + std::ptrdiff_t(each * size_t(k + 1)));
     int const size = frame;
     std::string png = java::encodePng(out);
     if (gLog) gLog->info("Java packs: {} drawn from the pack's {} ({} frame(s) of {} px)", fluid.bedrock, fluid.java, order.size(), size);
@@ -1581,6 +1608,51 @@ LL_TYPE_INSTANCE_HOOK(
     return origin(std::move(stack), stackType);
 }
 
+// ---- Animated textures ----
+// The game reads every pack's textures/flipbook_textures.json into one list (TickingTextureFactory::
+// parseDynamicTextures) and plays each entry into the block atlas itself. Images drawn from animated
+// Java textures are added to that list, so they move the game's own way. The function is not
+// exported: found by its first bytes in 1.26.60.
+struct Flipbook { // FlipbookTextureDescription (untyped in the headers), as 1.26.60 has it
+    ResourceLocation   texture;
+    std::vector<int>   frames;           // empty: all of them, in order
+    int                replicate = 1, ticks = 1; // "replicate", "ticks_per_frame"
+    bool               blend = true;     // "blend_frames"
+    int                index = 0;        // "atlas_index"
+    std::string        tile;             // "atlas_tile"
+    bool               unk80 = false;
+    std::optional<int> variant;          // "atlas_tile_variant"
+};
+static_assert(sizeof(Flipbook) == sizeof(FlipbookTextureDescription));
+constexpr std::string_view kFlipbooksSig =
+    "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC 18 02 00 00 48 8D AC 24 80 00 00 00 0F 29 B5 80 01 00 00 48 C7 85 78 "
+    "01 00 00 FE FF FF FF 44 88 85 75 01 00 00 48 89 D7 0F 57 C0 0F 11 01 48 89 8D 60 01 00 00 48 C7 41 10 00 00 00 00";
+using FlipbooksFn = std::vector<Flipbook>* (*)(std::vector<Flipbook>*, ResourcePackManager&, bool);
+FlipbooksFn gFlipbooksOrigin = nullptr;
+void*       gFlipbooksTarget = nullptr;
+std::vector<Flipbook>* flipbooks(std::vector<Flipbook>* out, ResourcePackManager& loader, bool off) {
+    gFlipbooksOrigin(out, loader, off);
+    if (off) return out; // animations are switched off in the game's settings
+    std::lock_guard lock(gMutex);
+    for (auto const& m : gMoving) {
+        auto& f   = out->emplace_back(Flipbook{.texture = userPath(m.path)});
+        f.ticks   = m.ticks;
+        f.blend   = m.blend;
+        f.tile    = m.tile;
+    }
+    if (gLog && !gMoving.empty()) gLog->info("Java packs: {} moving picture(s) given to the game", gMoving.size());
+    return out;
+}
+void hookFlipbooks() {
+    auto* fn = ll::memory::SignatureView(ll::memory::Signature::parse(kFlipbooksSig)).resolve(true);
+    if (!fn) {
+        if (gLog) gLog->warn("Java packs: animated textures stand still (the game's flipbook list was not found)");
+        return;
+    }
+    if (ll::memory::hook(fn, reinterpret_cast<void*>(&flipbooks), reinterpret_cast<void**>(&gFlipbooksOrigin), ll::memory::HookPriority::Normal) == 0)
+        gFlipbooksTarget = fn;
+}
+
 bool gInstalled = false;
 
 } // namespace
@@ -1748,6 +1820,7 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& cacheDir) {
     } catch (...) {}
     int failures = 0;
     failures += AtlasHook::hook() != 0;
+    hookFlipbooks();
     failures += PackIndexHook::hook() != 0;
     failures += LoadHook::hook() != 0;
     failures += ManagerLoadHook::hook() != 0;
@@ -1765,6 +1838,8 @@ void uninstall() {
     LoadHook::unhook();
     PackIndexHook::unhook();
     AtlasHook::unhook();
+    if (gFlipbooksTarget) ll::memory::unhook(gFlipbooksTarget, reinterpret_cast<void*>(&flipbooks));
+    gFlipbooksTarget = nullptr;
     gInstalled = false;
 }
 

@@ -4,7 +4,7 @@
 
 **Website: [tessera.yubingserver.top](https://tessera.yubingserver.top)** · [Download](https://tessera.yubingserver.top/download/tessera/latest) · [Browse packs](https://tessera.yubingserver.top/packs) · [News](https://tessera.yubingserver.top/news)
 
-Tessera is a mod for Minecraft Bedrock on Windows that lets resource packs use the **Java Edition formats**: blocks that change with their state, 3D models, seamless glass, item icons that follow rules, and PBR. Without the mod, a Bedrock pack made for Tessera still works as a plain Bedrock pack.
+Tessera is a mod for Minecraft Bedrock on Windows that lets resource packs use the **Java Edition formats**: blocks that change with their state, 3D models, seamless glass, moving textures, item icons that follow rules, mob models with their own motion, and PBR. Without the mod, a Bedrock pack made for Tessera still works as a plain Bedrock pack.
 
 ## What packs can use
 
@@ -13,7 +13,9 @@ Tessera is a mod for Minecraft Bedrock on Windows that lets resource packs use t
 | Block states: a model and texture for each state, turned or picked at random | `blockstates/*.json` |
 | 3D block models from Blockbench, in the world, in hand and in the inventory | `models/block/*.json` |
 | Connected textures (OptiFine CTM): seamless glass, patterns, overlays | `optifine/ctm` |
+| Animated block textures, with their frames, times and blending | `*.png.mcmeta` |
 | Item icons that change with name, enchantment, damage and more | `optifine/cit`, `items/*.json` (1.21.4) |
+| Mob models and motion (OptiFine CEM / EMF): 51 mobs and their babies | `optifine/cem/*.jem`, `*.jpm` |
 | Normal and shine maps (labPBR) | `*_n.png`, `*_s.png` |
 
 Tessera also works out states Bedrock keeps hidden, such as note pitch and pane connections, and other mods can hand it block data of their own.
@@ -24,7 +26,7 @@ Needs Windows, Minecraft Bedrock 1.26.60 and [LeviLamina](https://github.com/Lit
 
 1. Search for Tessera in LeviLauncher's mod browser, or [download it](https://tessera.yubingserver.top/download/tessera/latest) and unpack it into the instance's `mods/Tessera/`.
 2. Put packs in `mods/Tessera/resourcepacks/`. This is the only place Java-format files are read from. Tessera's example pack `TesseraRedstoneInfo.mcpack` is on the [release page](https://github.com/AFAlimru/Tessera/releases/latest).
-3. In a world, press **F3+P** to switch packs on and off, or **F3+R** to reload them.
+3. In a world, press **F3+P** to switch packs on (new ones start off), or **F3+R** to reload them.
 
 > **Java Edition packs** (`.zip`) can go there too. They were made for Java Edition, not for Tessera or Bedrock: some of their content may be missing or look different. Please don't report problems to their authors, and follow the author's license. Tessera does not include or distribute any of them. Use them at your own risk: Tessera's author is not responsible for any problems.
 

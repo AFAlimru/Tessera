@@ -30,16 +30,29 @@ struct EnchantTest {
     int                      min = 1, max = 255;
 };
 
+// A fireworks predicate: the flight, how many explosions, and those that must be among them.
+struct FireworksTest {
+    struct Explosion {
+        std::string         shape; // empty: any
+        std::optional<bool> twinkle, trail;
+    };
+    int                    flightMin = 0, flightMax = 255, sizeMin = 0, sizeMax = 255;
+    std::vector<Explosion> contains;
+};
+
 struct Node {
     enum class Kind { Model, Composite, Condition, Select, Range, Empty, Unsupported } kind = Kind::Unsupported;
     std::string          model;    // Model: model reference ("item/x", "ns:item/x")
     std::vector<Tint>    tints;    // Model
     std::string              predicate;    // Condition on a component: predicate id without ns
     std::vector<EnchantTest> enchantTests; // ... its enchantment tests (all must hold)
+    std::optional<FireworksTest> fireworks; // ... its fireworks test
+    bool                     ignoreDefault = false; // has_component: a value every such item has does not count
     std::vector<NodePtr> children; // Composite
     // Condition / Select / Range
     std::string                                         property; // without "minecraft:"
     std::string                                         component; // has_component / component: id without ns
+    std::string                                         blockState; // select block_state: the state's name
     NodePtr                                             onTrue, onFalse, fallback;
     std::vector<std::pair<std::vector<std::string>, NodePtr>> cases; // Select: when (one or a list) -> model
     std::vector<std::pair<float, NodePtr>>               entries;   // Range: threshold -> model, ascending
@@ -78,9 +91,11 @@ struct Context {
     std::string       displayContext = "gui"; // gui, firstperson_righthand, ...
     int               maxStack       = 64;
     bool              anyEnchantment = false;
+    std::optional<float> live;                 // compass and time, 0..1 as Java has them
 };
 
-// The model set for a stack, or nullopt when the tree ends in something unsupported.
+// The model set for a stack, or nullopt when the tree ends in something unsupported, or in
+// something the game's own icon shows better (a compass needle or clock without ctx.live, an armour trim).
 std::optional<ModelSet> pick(Definition const& def, Context const& ctx);
 
 } // namespace tessera::itemdef

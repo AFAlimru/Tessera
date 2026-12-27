@@ -21,10 +21,12 @@ set_toolchains("clang-cl")
 -- Resource packs are NOT bundled: LeviLamina would auto-mount mods/<name>/resource_packs/*,
 -- forcing the effect on. Packs (packs/TesseraDemo, converted ones under local/) are
 -- installed as normal resource packs so players switch them in Global Resources.
+-- The one exception is made at run time: src/game/Entities.cpp writes the mob files of the
+-- player's own Java packs to resource_packs/TesseraMobs (empty when there are none).
 
 target("Tessera")
     add_rules("@levibuildscript/linkrule")
-    add_rules("@levibuildscript/modpacker", {modVersion = "1.3.1"})
+    add_rules("@levibuildscript/modpacker", {modVersion = "1.3.2"})
     add_cxflags("/utf-8", "/W4", "/EHs")
     add_cxflags(
         "-Wno-microsoft-cast",
@@ -60,7 +62,7 @@ target("bake_test")
     set_languages("c++20")
     add_cxflags("/utf-8", "/EHs")
     add_defines("NOMINMAX", "UNICODE")
-    add_files("tools/bake_test/main.cpp", "src/core/java/*.cpp", "src/core/item/*.cpp")
+    add_files("tools/bake_test/main.cpp", "src/core/java/*.cpp", "src/core/item/*.cpp", "src/core/entity/*.cpp")
     add_includedirs("src")
     add_packages("nlohmann_json", "stb", "zlib")
 

@@ -60,6 +60,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <optional>
 #include <vector>
 
 #ifdef _WIN32
@@ -342,6 +343,17 @@ char const* tr(char const* hant, char const* hans, char const* en) {
     return lang == 0 ? hant : lang == 1 ? hans : en;
 }
 
+// Where the pack is on disk; empty when it cannot be told.
+std::filesystem::path placeOf(ResourcePack const& pack) {
+    try {
+        std::string at = pack.mImpl.get()->mPack.get()->mAccessStrategy->getPackLocation().mPath->value;
+        while (!at.empty() && (at.back() == '/' || at.back() == '\\')) at.pop_back();
+        return std::filesystem::path(std::u8string(at.begin(), at.end()));
+    } catch (...) {
+        return {};
+    }
+}
+
 // The global packs for the pack screen's second tab (main thread: reads the repository).
 void collectGlobalPacks() {
     std::vector<ui::packscreen::GlobalPack> out;
@@ -368,10 +380,18 @@ void collectGlobalPacks() {
             } catch (...) {}
             g.java     = hasJavaFiles(*e.pack);
             g.inFolder = g.java && inFolder.contains(e.id);
+            g.onlyJava = g.java && folderpacks::onlyJavaFiles(placeOf(*e.pack));
         }
         out.push_back(std::move(g));
     };
     for (auto const& e : gActive) add(e, true);
+    // A pack moved to Tessera's folder stays in the game's own list until the game starts again: not shown.
+    std::erase_if(gInactive, [](Entry const& e) {
+        if (!e.pack) return false;
+        auto const      at = placeOf(*e.pack);
+        std::error_code ec;
+        return !at.empty() && !std::filesystem::exists(at, ec) && !ec;
+    });
     for (auto const& e : gInactive) add(e, false);
     gAllEntries.clear();
     for (auto const& e : gActive) gAllEntries.push_back(e);
@@ -380,9 +400,9 @@ void collectGlobalPacks() {
 }
 
 // Done in the pack screen changed the global packs: set the stack (and reload).
-void applyGlobalOrder(std::vector<std::string> const& ids) {
+bool applyGlobalOrder(std::vector<std::string> const& ids) {
     auto client = ll::service::getClientInstance();
-    if (!client) return;
+    if (!client) return false;
     gActive.clear();
     gInactive.clear();
     for (auto const& id : ids)
@@ -392,48 +412,105 @@ void applyGlobalOrder(std::vector<std::string> const& ids) {
         if (std::find(ids.begin(), ids.end(), e.id) == ids.end()) gInactive.push_back(e);
     if (gLog) gLog->info("pack screen: setting the global stack ({} pack(s))", gActive.size());
     ui::log::info("pack menu: setting the global stack ({} pack(s))", gActive.size());
-    apply(client->getMinecraftGame());
+    if (!apply(client->getMinecraftGame())) return false;
+    gOriginalOrder.clear();
+    for (auto const& e : gActive) gOriginalOrder.push_back(e.id);
+    return true;
 }
 
-// The copy button of the pack screen: the chosen global packs go to Tessera's folder, on a
-// thread of their own; frame() reloads when it is done.
-std::atomic<int> gCopied{-1}; // packs copied, once the thread is done
-int              gCopyAsked = 0;
-
-void copyToFolder(std::vector<std::string> const& ids) {
+// The copy and move buttons of the pack screen: the chosen global packs go to Tessera's folder, on
+// a thread of their own. When it is done, pollCopy() sets the global packs and reloads: once for
+// all of it (setting them at the button would show a loading screen for each).
+struct CopyJob {
+    std::vector<std::string>         ids; // as list
     std::vector<folderpacks::Import> list;
+    std::vector<bool>                done;     // as list
+    std::vector<bool>                onlyJava; // as list
+    bool                             move  = false;
+    int                              asked = 0;
+};
+std::unique_ptr<CopyJob>                gCopyJob;          // the thread's until gCopyDone, then the main thread's
+std::atomic<bool>                       gCopyDone{false};
+std::atomic<int>                        gNotRemoved{0};    // originals a move could not delete
+bool                                    gCopying = false;  // main thread: from the button until pollCopy() sees it done
+std::optional<std::vector<std::string>> gOrderAfterCopy;   // main thread: global packs chosen in the window, to set then
+
+void copyToFolder(std::vector<std::string> const& ids, bool move) {
+    // Pressed again before a big pack is through: it would only be copied twice.
+    if (gCopying) {
+        chat(tr("Tessera：還在處理材質包，請稍等…", "Tessera：还在处理资源包，请稍等…", "Tessera: still busy with the packs, please wait..."));
+        return;
+    }
+    auto job   = std::make_unique<CopyJob>();
+    job->move  = move;
+    job->asked = int(ids.size());
     for (auto const& id : ids)
         for (auto const& e : gAllEntries) {
             if (e.id != id || !e.pack) continue;
-            try {
-                std::string const at = e.pack->mImpl.get()->mPack.get()->mAccessStrategy->getPackLocation().mPath->value;
-                list.push_back({std::filesystem::path(std::u8string(at.begin(), at.end())), e.name, e.subpack});
-            } catch (...) {
-                if (gLog) gLog->warn("pack folder: {} has no place on disk", e.name);
-            }
+            if (auto at = placeOf(*e.pack); !at.empty()) {
+                job->ids.push_back(id);
+                job->list.push_back({std::move(at), e.name, e.subpack});
+            } else if (gLog) gLog->warn("pack folder: {} has no place on disk", e.name);
         }
-    gCopyAsked = int(ids.size());
-    chat(tr("Tessera：正在複製材質包…", "Tessera：正在复制资源包…", "Tessera: copying packs..."));
-    std::thread([list = std::move(list)] {
-        int n = 0;
+    gCopying = true;
+    gCopyJob = std::move(job);
+    chat(move ? tr("Tessera：正在移動材質包…", "Tessera：正在移动资源包…", "Tessera: moving packs...")
+              : tr("Tessera：正在複製材質包…", "Tessera：正在复制资源包…", "Tessera: copying packs..."));
+    std::thread([job = gCopyJob.get()] {
+        job->done.assign(job->list.size(), false);
+        job->onlyJava = job->done;
         try {
-            n = folderpacks::importPacks(list);
+            for (size_t i = 0; i < job->list.size(); ++i) job->onlyJava[i] = folderpacks::onlyJavaFiles(job->list[i].source);
+            job->done = folderpacks::importPacks(job->list);
         } catch (...) {}
-        gCopied.store(n);
+        gCopyDone.store(true);
     }).detach();
 }
 
 // Main thread, each frame: the copying is done.
 void pollCopy() {
-    int const n = gCopied.exchange(-1);
-    if (n < 0) return;
-    if (n < gCopyAsked)
+    if (int const n = gNotRemoved.exchange(0))
+        chat(std::vformat(tr("Tessera：{} 個材質包已放進資料夾，但原本的檔案刪不掉（原因在記錄檔）",
+                             "Tessera：{} 个资源包已放进文件夹，但原来的文件删不掉（原因在日志里）",
+                             "Tessera: {} pack(s) are in the folder, but the original files could not be deleted (see the log)"),
+                          std::make_format_args(n)));
+    if (!gCopyDone.exchange(false)) return;
+    gCopying       = false;
+    auto const job = std::move(gCopyJob);
+    int const  n   = int(std::count(job->done.begin(), job->done.end(), true));
+    if (n < job->asked) {
+        int const failed = job->asked - n;
         chat(std::vformat(
-            tr("Tessera：複製了 {} 個材質包，{} 個失敗（原因在記錄檔）", "Tessera：复制了 {} 个资源包，{} 个失败（原因在日志里）",
-               "Tessera: copied {} pack(s), {} failed (see the log)"),
-            std::make_format_args(n, static_cast<int const&>(gCopyAsked - n))
+            tr("Tessera：{} 個材質包已放進資料夾，{} 個失敗（原因在記錄檔）", "Tessera：{} 个资源包已放进文件夹，{} 个失败（原因在日志里）",
+               "Tessera: {} pack(s) are in the folder, {} failed (see the log)"),
+            std::make_format_args(n, failed)
         ));
-    requestHotReload(); // also for changes made in the window before
+    }
+    // Out of the global packs: those moved, and those the game has no use for (they would be there twice).
+    std::vector<std::string> order = gOrderAfterCopy ? *gOrderAfterCopy : gOriginalOrder;
+    gOrderAfterCopy.reset();
+    std::vector<std::filesystem::path> originals;
+    for (size_t i = 0; i < job->ids.size(); ++i) {
+        if (!job->done[i] || !(job->move || job->onlyJava[i])) continue;
+        std::erase(order, job->ids[i]);
+        if (job->move) originals.push_back(job->list[i].source);
+    }
+    bool set = true;
+    if (order != gOriginalOrder) set = applyGlobalOrder(order); // (reloads)
+    else requestHotReload();
+    if (!set) {
+        gNotRemoved = int(originals.size()); // still among the global packs: left where they are
+        requestHotReload();
+    } else if (!originals.empty())
+        std::thread([originals = std::move(originals)] {
+            int left = 0;
+            for (auto const& p : originals) try {
+                    left += folderpacks::removeOriginal(p) ? 0 : 1;
+                } catch (...) {
+                    ++left;
+                }
+            gNotRemoved += left;
+        }).detach();
 }
 
 // Once per game start, some seconds into the first world: switched-on global packs whose Java
@@ -463,8 +540,8 @@ void noticeJavaFiles() {
     chat(std::string(tr("§eTessera 現在只從自己的資料夾讀 Java 檔案，這些全域資源的 Java 效果沒有生效：§r", "§eTessera 现在只从自己的文件夹读取 Java 文件，这些全局资源的 Java 效果没有生效：§r",
                         "§eTessera now reads Java files only from its own folder, so the Java look of these global packs is off: §r"))
          + names);
-    chat(tr("§e按 F3+P →「全域資源」→「複製到 Tessera 資料夾」就能恢復。", "§e按 F3+P →“全局资源”→“复制到 Tessera 文件夹”就能恢复。",
-            "§ePress F3+P > Global Resources > Copy to Tessera Folder to bring it back."));
+    chat(tr("§e按 F3+P →「全域資源」，把它們複製或移動到 Tessera 資料夾就能恢復。", "§e按 F3+P →“全局资源”，把它们复制或移动到 Tessera 文件夹就能恢复。",
+            "§ePress F3+P > Global Resources and copy or move them to the Tessera folder to bring it back."));
 }
 
 // The game's language, from its options (game_language:zh_TW), for Tessera's own screens.
@@ -907,14 +984,16 @@ void frame() {
     static bool buttonSet = false;
     if (!buttonSet) buttonSet = true, ui::packscreen::setGlobalPacksButton(gGlobalPacks);
     ui::modmenulink::poll();
+    bool move = false;
+    if (std::vector<std::string> ids; ui::packscreen::takeCopyRequest(ids, move)) copyToFolder(ids, move);
     if (std::vector<std::string> ids; ui::packscreen::takeGlobalOrder(ids)) {
         try {
-            applyGlobalOrder(ids);
+            if (gCopying) gOrderAfterCopy = std::move(ids); // set, with one reload, when the packs are copied
+            else applyGlobalOrder(ids);
         } catch (...) {
             if (gLog) gLog->error("pack screen: setting the global stack threw");
         }
     }
-    if (std::vector<std::string> ids; ui::packscreen::takeCopyRequest(ids)) copyToFolder(ids);
     pollCopy();
     try {
         noticeJavaFiles();
@@ -947,7 +1026,7 @@ void frame() {
             else if (action == "global") ui::packscreen::testShowTab(1);
             else if (action == "help") ui::packscreen::testShowTab(2);
             else if (action.starts_with("gapply")) ui::packscreen::testToggleGlobalAndApply(action.size() > 7 ? action.substr(7) : std::string());
-            else if (action == "copy") ui::packscreen::testCopy();
+            else if (action == "copy" || action == "move") ui::packscreen::testCopy(action == "move");
             else if (action == "reload") requestHotReload();
             else if (action == "loading_on" || action == "loading_off") loading::setEnabled(action == "loading_on");
             else if (!openScreen()) open();

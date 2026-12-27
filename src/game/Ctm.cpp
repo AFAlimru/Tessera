@@ -186,6 +186,15 @@ struct ThreadCache {
     std::unordered_map<Block const*, std::string>    names;
 };
 thread_local ThreadCache tCache;
+std::atomic<uint64_t>    gBlocksGeneration{1}; // goes up when blocks may be new ones (the caches go by address)
+
+// Called before a block is worked on, never in between: nameOf()'s references must stay good.
+void forgetOldBlocks() {
+    if (auto const now = gBlocksGeneration.load(std::memory_order_acquire); tCache.generation != now) {
+        tCache.names.clear();
+        tCache.generation = now;
+    }
+}
 
 std::string const& nameOf(Block const& block) {
     auto [it, inserted] = tCache.names.try_emplace(&block);
@@ -459,7 +468,11 @@ uint8_t overlayNeighbours(Live const& live, Block const& self, BlockPos const& p
 // Overlays draw with transparent pixels: blocks that get them move to an alpha-tested
 // render layer (their own pixels are opaque, so they look the same).
 std::mutex                                       gLayerMutex;
-std::unordered_map<BlockType*, BlockRenderLayer> gOriginalLayers;
+struct OriginalLayer {
+    BlockRenderLayer layer;
+    std::string      name; // the type's name: another type can come to stand at the same address
+};
+std::unordered_map<BlockType*, OriginalLayer> gOriginalLayers;
 
 // Grass blocks: their texture's alpha is the biome tint mask (opaque layer, nothing is see-
 // through), so they cannot move to an alpha-tested layer nor take see-through overlays.
@@ -475,16 +488,22 @@ void ensureCutout(Block const& block) {
     if (now != BlockRenderLayer::RenderlayerOpaque || tintMasked(block)) return;
     {
         std::lock_guard lock(gLayerMutex);
-        gOriginalLayers.try_emplace(&type, now);
+        gOriginalLayers.try_emplace(&type, OriginalLayer{now, type.getTypeName()});
     }
     type.mRenderLayer = BlockRenderLayer::RenderlayerAlphatestSingleSide;
     game::requestChunkRebuild();
     if (gLog) gLog->info("CTM: {} now draws in the alpha-tested layer (overlays)", nameOf(block));
 }
 
+// Joining a world makes every block type anew and frees the old ones: only types the registry
+// still holds are written to (writing to a freed one broke the game's memory: it crashed or
+// froze some time after joining again).
 void restoreLayers() {
     std::lock_guard lock(gLayerMutex);
-    for (auto const& [type, layer] : gOriginalLayers) type->mRenderLayer = layer;
+    if (gOriginalLayers.empty()) return;
+    for (auto const& [name, type] : *BlockTypeRegistry::get().mBlockLookupMap)
+        if (auto const it = gOriginalLayers.find(type.get()); type && it != gOriginalLayers.end())
+            if (it->second.name == name.getString()) type->mRenderLayer = it->second.layer;
     gOriginalLayers.clear();
 }
 
@@ -647,6 +666,7 @@ std::vector<Sprite> collect() {
 }
 
 void resolve() {
+    gBlocksGeneration.fetch_add(1, std::memory_order_acq_rel);
     std::shared_ptr<Loaded const> loaded;
     {
         std::lock_guard lock(gLoadMutex);
@@ -761,6 +781,7 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
     end             = std::min({end, positions.size(), uv0.size()});
     if (end <= begin) return;
 
+    forgetOldBlocks();
     std::string const& name   = nameOf(block);
     auto const         byName = snap->byBlock.find(name);
 
@@ -947,11 +968,17 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
     }
 }
 
+std::optional<int> originalLayer(Block const& block) {
+    std::lock_guard lock(gLayerMutex);
+    auto const      it = gOriginalLayers.find(const_cast<BlockType*>(&block.getBlockType()));
+    return it == gOriginalLayers.end() ? std::nullopt : std::optional<int>(int(it->second.layer));
+}
+
 void ensureGeometryLayer(Block const& block, bool cutout, bool translucent) {
     auto& type = const_cast<BlockType&>(block.getBlockType());
-    // Blocks with a block entity (cauldrons...) pick their draw pass their own way: a moved
-    // layer makes them vanish.
-    if (int(type.mBlockEntityType) != 0) return;
+    // Blocks drawn in more than one layer (cauldrons, honey, slime) pick their draw pass their
+    // own way: a moved layer makes them vanish.
+    if (type.getExtraRenderLayers() != 0) return;
     auto const now   = BlockRenderLayer(type.mRenderLayer);
     bool const blend = now == BlockRenderLayer::RenderlayerBlend || now == BlockRenderLayer::RenderlayerBlendToOpaque;
     bool const opaque = now == BlockRenderLayer::RenderlayerOpaque || now == BlockRenderLayer::RenderlayerSeasonsOpaque;
@@ -961,11 +988,11 @@ void ensureGeometryLayer(Block const& block, bool cutout, bool translucent) {
     if (!blend && !(cutout && opaque)) return;
     {
         std::lock_guard lock(gLayerMutex);
-        if (!gOriginalLayers.try_emplace(&type, now).second) return;
+        if (!gOriginalLayers.try_emplace(&type, OriginalLayer{now, type.getTypeName()}).second) return;
     }
     type.mRenderLayer = BlockRenderLayer::RenderlayerAlphatestSingleSide;
     game::requestChunkRebuild();
-    if (gLog) gLog->info("P5: {} now draws in the alpha-tested layer", nameOf(block));
+    if (gLog) gLog->info("P5: {} now draws in the alpha-tested layer (was {})", nameOf(block), int(now));
 }
 
 std::vector<std::string> textureNames() {
@@ -991,6 +1018,7 @@ std::string queryFace(Block const& block, int face, std::uint8_t neighbours, int
     auto const snap = snapshot();
     if (!snap) return {};
     try {
+        forgetOldBlocks();
         std::string const name = nameOf(block);
         UvRect const      source = faceTexture(block, kSlot[face]);
         Live const*       best = nullptr;

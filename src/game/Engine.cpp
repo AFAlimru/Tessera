@@ -3,6 +3,7 @@
 #include "game/ApiSelfTest.h"
 #include "game/Providers.h"
 #include "game/Ctm.h"
+#include "game/Entities.h"
 #include "game/FolderPacks.h"
 #include "game/LoadingScreen.h"
 #include "game/Items.h"
@@ -13,6 +14,10 @@
 #include "core/Remap.h"
 #include "core/Rules.h"
 
+#include "ll/api/event/EventBus.h"
+#include "ll/api/event/client/ClientExitLevelEvent.h"
+#include "ll/api/event/client/ClientJoinLevelEvent.h"
+#include "ll/api/event/world/ServerLevelTickEvent.h"
 #include "ll/api/io/Logger.h"
 #include "ll/api/memory/Hook.h"
 #include "ll/api/service/TargetedBedrock.h"
@@ -22,6 +27,7 @@
 #include "mc/deps/minecraft_renderer/resources/ClientTexture.h"
 #include "mc/deps/minecraft_renderer/resources/ServerTexture.h"
 #include "mc/deps/minecraft_renderer/renderer/MaterialPtr.h"
+#include "mc/client/renderer/blockActor/BlockActorRenderDispatcher.h"
 #include "mc/client/gui/screens/ScreenContext.h"
 #include "mc/deps/minecraft_renderer/resources/OffscreenCaptureDescription.h"
 #include "mc/client/renderer/Tessellator.h"
@@ -68,6 +74,7 @@
 #include "mc/world/actor/ActorType.h"
 #include "mc/world/actor/SynchedActorDataEntityWrapper.h"
 #include "mc/entity/components/SynchedActorDataComponent.h"
+#include "mc/entity/components_json_legacy/HopperComponent.h"
 #include "mc/world/actor/DataItem.h"
 #include "mc/legacy/ActorRuntimeID.h"
 #include "ui/PackScreen.h"
@@ -1183,6 +1190,11 @@ thread_local bool tBlockRulesSuppressed = false;
 // 0 water, 1 lava, -1 anything else (by block type, remembered per thread).
 int liquidKind(Block const& block) {
     thread_local std::unordered_map<void const*, int> kinds;
+    thread_local uint64_t                             generation = 0; // another world has other types
+    if (auto const now = gGeneration.load(std::memory_order_acquire); generation != now) {
+        kinds.clear();
+        generation = now;
+    }
     void const* type = &block.getBlockType();
     if (auto it = kinds.find(type); it != kinds.end()) return it->second;
     auto const& n    = block.getTypeName();
@@ -1194,7 +1206,7 @@ int liquidKind(Block const& block) {
 }
 
 // Liquid sides showing the middle of the flowing texture, like the top. The game draws the top
-// from the middle of the flowing tile's 2x2 repeat but the sides from the tile itself, half a
+// from the middle of the flowing frame (2x2 tiles) but the sides from its first tile, half a
 // tile up and left of it, so no picture is centred on both (Java does the same). A pack asks
 // for this in its flow texture's .mcmeta ("tessera": {"flow_sides": "middle"}); the sides'
 // texture coordinates then move half a tile right and down. Only quads standing upright
@@ -1246,9 +1258,21 @@ LL_TYPE_INSTANCE_HOOK(
     if (!entry && !ctmOn) return origin(tess, block, pos, useCache);
     size_t const before = tess.mMeshData->mPositions->size();
     ++tInsideBlockHook;
-    bool const result = origin(tess, block, pos, useCache);
+    bool   result = origin(tess, block, pos, useCache);
+    size_t after  = tess.mMeshData->mPositions->size();
+    // Some shapes (the end rod's, the beacon's) are only built while their own render layer is
+    // being drawn: once Tessera moved the block to the alpha-tested one, the game gives no quads
+    // at all. Asked again as if its own layer were drawn, it builds them (with their light).
+    if (after == before && mRegion) {
+        if (auto const own = ctm::originalLayer(block)) {
+            int const now   = mRenderingLayer;
+            mRenderingLayer = *own;
+            result          = origin(tess, block, pos, useCache);
+            mRenderingLayer = now;
+            after           = tess.mMeshData->mPositions->size();
+        }
+    }
     --tInsideBlockHook;
-    size_t const after = tess.mMeshData->mPositions->size();
     if (after > before) {
         if (entry && !entry->geometry.empty()) {
             applyGeometry(tess, before, after, *entry, block, pos, mRegion);
@@ -1614,6 +1638,20 @@ int refreshSkins(ClientInstance& client) {
     return skins;
 }
 
+// A reload in the world empties the list of block entity renderers (heads, statues, chests, beds...)
+// and the game only fills it again on its way into a world: here the same routine is called.
+void refreshBlockEntityRenderers(ClientInstance& client, MinecraftGame& game) {
+    auto* level = client.getLevel();
+    if (!level || !game.hasActorResourceDefinitionGroup()) return;
+    auto const& data = level->getLevelData();
+    client.getBlockEntityRenderDispatcher().initializeBlockEntityRenderers(
+        client.getGeometryGroup(), client.getTextureGroup(), client.getBlockTessellator(), game.getActorResourceDefinitionGroup(),
+        game.getResourcePackManager(), game.getResourceLoadManager(), data.getBaseGameVersion(),
+        static_cast<Experiments const&>(*data.mExperiments)
+    );
+    if (gLog) gLog->info("hot reload: block entity renderers made anew");
+}
+
 // ---------------------------------------------------------------------------
 // Quick update (Tessera Studio, pictures only): the stack is baked again and each image whose
 // pixels changed is written into the atlas where its old version sits, then the atlas texture
@@ -1686,6 +1724,8 @@ bool quickPatch(MinecraftGame& game, std::string& why) {
     uint8_t*                                     base    = blob.data();
     for (auto const& [oldName, newName] : pairOf) {
         if (oldName == newName) continue;
+        for (auto const& [name, bytes] : fresh->pngs)
+            if (name.starts_with(newName + "_a")) return why = "a moving picture changed", false; // the game plays those itself
         auto png = fresh->pngs.find(newName);
         if (png == fresh->pngs.end()) return why = "a new image is missing from the bake", false;
         auto img = java::decodePng(png->second);
@@ -1746,9 +1786,51 @@ LL_TYPE_INSTANCE_HOOK(
 
 // A hopper minecart that a powered activator rail has locked shows a locked hopper (Java packs
 // can mark it, as they do the locked hopper block). The game keeps that state on the server
-// only, so the client follows the rule that sets it: a cart on an activator rail is locked
-// while the rail is powered and stays so after leaving it. Only this client's copy of the
-// cart's display block changes; nothing is sent or saved.
+// only. In a world of the player's own the server runs in this process and is asked; on another
+// server the client follows the rule that sets it: a cart on an activator rail is locked while
+// the rail is powered and stays so after leaving it. Only this client's copy of the cart's
+// display block changes; nothing is sent or saved.
+struct ServerCarts {
+    std::mutex                        mutex;
+    std::unordered_map<int64_t, bool> locked; // unique id -> locked, for the carts the server has loaded
+};
+ServerCarts                              gServerCarts;
+std::atomic<unsigned>                    gCartWorld{0}; // another number for each world joined or left
+std::vector<ll::event::ListenerPtr>      gCartListeners;
+
+// On the server's thread. A locked cart has lost its hopper component (the game swaps its
+// component groups, and saves which it has: so this also holds after coming back to the world).
+void readServerCarts(Level& level) {
+    static int tick = 0;
+    if (++tick % 4) return;
+    std::unordered_map<int64_t, bool> now;
+    for (Actor* a : level.getRuntimeActorList())
+        if (a && a->getEntityTypeId() == ActorType::MinecartHopper)
+            now[a->getOrCreateUniqueID().rawID] = !a->getEntityContext().hasComponent<HopperComponent>();
+    std::lock_guard lock(gServerCarts.mutex);
+    gServerCarts.locked = std::move(now);
+}
+
+void forgetServerCarts() {
+    ++gCartWorld;
+    std::lock_guard lock(gServerCarts.mutex);
+    gServerCarts.locked.clear();
+}
+
+void listenForCarts(bool on) {
+    auto& bus = ll::event::EventBus::getInstance();
+    for (auto& l : gCartListeners) bus.removeListener(l);
+    gCartListeners.clear();
+    if (!on) return;
+    gCartListeners.push_back(bus.emplaceListener<ll::event::ServerLevelTickEvent>([](ll::event::ServerLevelTickEvent& e) {
+        try {
+            readServerCarts(e.level());
+        } catch (...) {}
+    }));
+    gCartListeners.push_back(bus.emplaceListener<ll::event::ClientJoinLevelEvent>([](ll::event::ClientJoinLevelEvent&) { forgetServerCarts(); }));
+    gCartListeners.push_back(bus.emplaceListener<ll::event::ClientExitLevelEvent>([](ll::event::ClientExitLevelEvent&) { forgetServerCarts(); }));
+}
+
 // Reads or sets an entry the actor already has (the game's own setter is not exported).
 DataItem* actorDataItem(Actor& a, ActorDataIDs id) {
     auto& items = a.mEntityData->mData->mData->mItemsArray.get();
@@ -1778,9 +1860,15 @@ void lockedMinecarts() {
     if (!region) return;
     static int tick = 0;
     if (++tick % 4) return;
-    static std::unordered_map<uint64_t, bool> locked;     // cart -> locked
-    static std::unordered_map<uint64_t, std::pair<int, int>> overridden; // cart -> display id, offset before
-    static Block const* lockedHopper = nullptr;
+    static std::unordered_map<int64_t, bool>                locked; // cart -> locked; kept while a cart is out of sight
+    static std::unordered_map<int64_t, std::pair<int, int>> before; // cart -> its own display id and offset
+    static std::optional<int>                               lockedHopper; // its id: the block itself goes with its world
+    static unsigned                                         world        = 0;
+    if (unsigned const now = gCartWorld; now != world) { // ids and blocks of another world mean nothing here
+        world = now;
+        locked.clear(); // (not `before`: carts are seen some ticks before the game says a world was joined)
+        lockedHopper.reset();
+    }
     if (!lockedHopper) {
         // From its saved form: looking it up by name and a state list leaves toggle_bit unset.
         auto tag = CompoundTag::fromSnbt(R"({"name":"minecraft:hopper","states":{"facing_direction":0,"toggle_bit":1b}})");
@@ -1790,47 +1878,51 @@ void lockedMinecarts() {
         std::string    name;
         StateMap const states = readStates(b->mSerializationId.get(), name);
         if (name != "minecraft:hopper" || intState(states, "toggle_bit", 0) == 0) return;
-        lockedHopper = b.as_ptr();
+        lockedHopper = int(b->mNetworkId);
     }
-    std::unordered_set<uint64_t> seen;
     // The client's actors (the block source's entity query finds none on the client).
     auto* level = client->getLevel();
     if (!level) return;
+    int const lockedId = *lockedHopper;
     for (Actor* a : level->getRuntimeActorList()) {
         if (!a || a->getEntityTypeId() != ActorType::MinecartHopper) continue;
-        uint64_t const id = a->getRuntimeID().rawID;
-        seen.insert(id);
-        Vec3 const&    p = a->getPosition();
-        for (int dy : {0, -1}) {
+        int64_t const id    = a->getOrCreateUniqueID().rawID;
+        bool          known = false;
+        {
+            std::lock_guard lock(gServerCarts.mutex);
+            if (auto it = gServerCarts.locked.find(id); it != gServerCarts.locked.end()) locked[id] = it->second, known = true;
+        }
+        Vec3 const& p = a->getPosition();
+        for (int dy = 0; dy >= -1 && !known; --dy) {
             BlockPos const bp{int(std::floor(p.x)), int(std::floor(p.y)) + dy, int(std::floor(p.z))};
             // (not infoFor: its cache needs the rules, loaded on the threads that draw)
             std::string    name;
             StateMap const states = readStates(region->getBlock(bp).mSerializationId.get(), name);
-            if (name == "minecraft:activator_rail") {
-                locked[id] = intState(states, "rail_data_bit", 0) != 0;
-                break;
-            }
+            if (name == "minecraft:activator_rail") locked[id] = intState(states, "rail_data_bit", 0) != 0, known = true;
         }
-        bool  isOn  = locked.count(id) && locked[id];
-        auto  it    = overridden.find(id);
-        if (isOn && it == overridden.end()) {
-            auto tile   = getActorData<int>(*a, ActorDataIDs::DisplayTileRuntimeId);
-            auto custom = getActorData<schar>(*a, ActorDataIDs::CustomDisplay);
-            auto offset = getActorData<int>(*a, ActorDataIDs::DisplayOffset);
-            if (!tile || !custom || !offset || *custom != 0) continue; // missing, or a cart showing another block
-            overridden[id] = {*tile, *offset};
-            if (!setActorData(*a, ActorDataIDs::DisplayTileRuntimeId, int(lockedHopper->mNetworkId))) continue;
+        auto const seen = locked.find(id);
+        bool const isOn = seen != locked.end() && seen->second;
+        // What the cart shows is read from the cart: one that came back into sight is a new one, with nothing set.
+        auto const tile   = getActorData<int>(*a, ActorDataIDs::DisplayTileRuntimeId);
+        auto const custom = getActorData<schar>(*a, ActorDataIDs::CustomDisplay);
+        auto const offset = getActorData<int>(*a, ActorDataIDs::DisplayOffset);
+        if (!tile || !custom || !offset) continue;
+        bool const ours = *custom != 0 && *tile == lockedId;
+        if (isOn && !ours) {
+            if (*custom != 0) continue; // a cart showing another block
+            before[id] = {*tile, *offset};
+            if (!setActorData(*a, ActorDataIDs::DisplayTileRuntimeId, lockedId)) continue;
             setActorData(*a, ActorDataIDs::DisplayOffset, 1); // the hopper's own height in the cart
             setActorData(*a, ActorDataIDs::CustomDisplay, schar(1));
-        } else if (!isOn && it != overridden.end()) {
-            setActorData(*a, ActorDataIDs::DisplayTileRuntimeId, it->second.first);
-            setActorData(*a, ActorDataIDs::DisplayOffset, it->second.second);
-            setActorData(*a, ActorDataIDs::CustomDisplay, schar(0));
-            overridden.erase(it);
+        } else if (auto const it = before.find(id); !isOn && it != before.end()) {
+            if (ours) {
+                setActorData(*a, ActorDataIDs::DisplayTileRuntimeId, it->second.first);
+                setActorData(*a, ActorDataIDs::DisplayOffset, it->second.second);
+                setActorData(*a, ActorDataIDs::CustomDisplay, schar(0));
+            }
+            before.erase(it);
         }
     }
-    std::erase_if(locked, [&](auto const& e) { return !seen.count(e.first); });
-    std::erase_if(overridden, [&](auto const& e) { return !seen.count(e.first); });
 }
 
 // The local player's tick runs on the client's game thread, where its actors live.
@@ -1875,6 +1967,7 @@ LL_TYPE_INSTANCE_HOOK(
 ) {
     studiolink::beginLoad("packs", true);
     folderpacks::refresh();
+    entities::update(&packs);
     origin(packs, fullVanillaPackOnStack);
 }
 
@@ -1948,6 +2041,7 @@ LL_TYPE_INSTANCE_HOOK(EndFrameHook, ll::memory::HookPriority::Normal, MinecraftG
             if (auto client = ll::service::getClientInstance()) {
                 int const n = refreshSkins(*client);
                 if (gLog) gLog->info("hot reload: skin refresh pass {}: {} skin(s)", pass, n);
+                refreshBlockEntityRenderers(*client, *this);
             }
         } catch (...) {
             if (gLog) gLog->error("hot reload: skin refresh threw");
@@ -2176,11 +2270,13 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& dataDir) {
     failures += NoteEventHook::hook() != 0;
     failures += EndFrameHook::hook() != 0;
     failures += LocalPlayerTickHook::hook() != 0;
+    listenForCarts(true);
     failures += PacksChangedHook::hook() != 0;
     failures += CreateAtlasHook::hook() != 0;
     failures += UploadTextureHook::hook() != 0;
     failures += UnloadTextureHook::hook() != 0;
     folderpacks::init(logger, dataDir.parent_path());
+    entities::init(logger, dataDir.parent_path());
     loading::init(logger, dataDir);
     ui::packscreen::init(dataDir / "settings.json");
     gStudioSignal = dataDir / "studio_reload.txt";
@@ -2207,6 +2303,7 @@ void uninstall() {
     CreateAtlasHook::unhook();
     EndFrameHook::unhook();
     LocalPlayerTickHook::unhook();
+    listenForCarts(false);
     PacksChangedHook::unhook();
     NoteEventHook::unhook();
     CoordinatorTickHook::unhook();

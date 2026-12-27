@@ -186,9 +186,40 @@ std::string itemModelText(View item, View text) {
     return std::format(R"({{"type":"model","model":"{}"{}}})", model, tints.empty() ? "" : ",\"tints\":[" + tints + "]");
 }
 
+// Items whose pictures hang on more than a rule can say.
+std::string liveItemText(View item) {
+    // 32 needles, 64 hours; the first and the last half step show the same one.
+    bool const  clock = item == "clock";
+    int const   n = clock ? 64 : 32, first = clock ? 0 : 16;
+    std::string entries;
+    for (int k = 0; k <= n; ++k)
+        entries += std::format(R"({}{{"threshold":{},"model":{{"type":"model","model":"item/{}_{:02}"}}}})", k ? "," : "",
+                               k ? k - 0.5 : 0.0, item, (k + first) % n);
+    return std::format(R"({{"model":{{"type":"range_dispatch","property":"{}","scale":{},"entries":[{}]}}}})", clock ? "time" : "compass", n,
+                       entries);
+}
+bool wornArmour(View item) { // what can have a trim
+    if (item == "leather_horse_armor") return false;
+    for (View part : {View("_helmet"), View("_chestplate"), View("_leggings"), View("_boots")})
+        if (item.ends_with(part)) return true;
+    return false;
+}
+
 std::string itemText(View item, View rule) {
     for (View prefix : {View("waxed_"), View("infested_")})
         if (item.starts_with(prefix)) item.remove_prefix(prefix.size());
+    if (item == "compass" || item == "recovery_compass" || item == "clock") return liveItemText(item);
+    if (item == "crossbow")
+        return R"({"model":{"type":"select","property":"charge_type","cases":[)"
+               R"({"when":"arrow","model":{"type":"model","model":"item/crossbow_arrow"}},)"
+               R"({"when":"rocket","model":{"type":"model","model":"item/crossbow_firework"}}],)"
+               R"("fallback":{"type":"model","model":"item/crossbow"}}})";
+    if (item == "wolf_armor")
+        return R"({"model":{"type":"condition","property":"has_component","component":"dyed_color",)"
+               R"("on_true":{"type":"model","model":"item/wolf_armor_dyed","tints":[{"type":"constant","value":16777215},{"type":"dye","default":0}]},)"
+               R"("on_false":{"type":"model","model":"item/wolf_armor"}}})";
+    if (wornArmour(item) && rule.find('?') == View::npos)
+        return R"({"model":{"type":"select","property":"trim_material","cases":[],"fallback":)" + itemModelText(item, rule) + "}}";
     size_t const ask = rule.find('?');
     if (ask == View::npos) return "{\"model\":" + itemModelText(item, rule) + "}";
     size_t const      bar   = rule.find('|', ask);

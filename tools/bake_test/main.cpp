@@ -5,6 +5,12 @@
 // Both inputs are extracted folders (the pack zip and the Java client jar). Writes
 // <out>/state_textures.json and <out>/textures/blocks/jt/<name>.png, the same layout
 // the Python converter writes, so tools/compare_bake.py can compare them.
+//
+//   bake_test --mobs <the game's data/resource_packs> <out dir> <pack dir, topmost overlay first>...
+//
+// Mob models and motion (src/core/entity) as the Bedrock files made from them.
+#include "core/entity/Cem.h"
+#include "core/entity/VanillaFiles.h"
 #include "core/java/JavaPack.h"
 #include "core/java/ZipAssets.h"
 
@@ -48,9 +54,44 @@ private:
     std::vector<std::string> mFiles;
 };
 
+// Several folders as one pack, the first on top.
+class Layers : public Assets {
+public:
+    std::vector<DirAssets> dirs;
+    std::optional<std::string> read(std::string const& path) const override {
+        for (auto const& d : dirs)
+            if (auto r = d.read(path)) return r;
+        return std::nullopt;
+    }
+    std::vector<std::string> list(std::string const& prefix) const override {
+        std::vector<std::string> out;
+        for (auto const& d : dirs)
+            for (auto& n : d.list(prefix)) out.push_back(std::move(n));
+        return out;
+    }
+};
+
+int mobs(int argc, char** argv) {
+    auto const                     start = std::chrono::steady_clock::now();
+    tessera::entity::VanillaFiles  vanilla(argv[2]);
+    Layers                         pack;
+    for (int i = 4; i < argc; ++i) pack.dirs.emplace_back(argv[i]);
+    auto const made = tessera::entity::convert(pack, [&](std::string const& p) { return vanilla.read(p); });
+    std::cout << made.mobs.size() << " mobs, " << made.files.size() << " files, "
+              << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count() << " ms\n";
+    for (auto const& n : made.notes) std::cout << "  " << n << "\n";
+    for (auto const& [name, text] : made.files) {
+        fs::path const to = fs::path(argv[3]) / name;
+        fs::create_directories(to.parent_path());
+        std::ofstream(to, std::ios::binary) << text;
+    }
+    return made.mobs.empty();
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc > 4 && std::string(argv[1]) == "--mobs") return mobs(argc, argv);
     if (argc < 4) {
         std::cerr << "usage: bake_test <pack dir> <vanilla dir|-> <out dir> [fallback textures dir]\n";
         return 2;

@@ -158,7 +158,8 @@
 - **方塊物品走遊戲原生的 3D**：遊戲用方塊網格畫的物品（render type 0）不再換成圖片。Java 物品模型的形狀透過 `"item": true` 的規則餵給遊戲：手上走 `BlockTessellator::appendTessellatedBlock`，物品欄格子走 `renderGuiBlock`（格子裡的頂點已經轉到螢幕空間、沒有深度緩衝，所以只畫朝向觀看者的面、由遠到近）。
 - **方塊但顯示成平面圖示的物品**（燈籠、紫水晶簇，render type 1）：手上改成真的 3D（`getRenderTypeFromItem` 回 0）；格子裡仍是照 Java 物品欄視角畫的圖。
 - **依位置隨機挑模型**：blockstate 的加權 variants 用 `"pick": [lo, hi, total]` 規則，位置種子跟 Java 一樣。超出方塊邊界的面再依位置奇偶沿法線微移 0.002 格，避免跟鄰格同一個面重疊。
-- **流體**：Java 的 `water_still`、`water_flow`、`lava_still`、`lava_flow` 貼圖在遊戲讀 Bedrock 對應貼圖時直接換上。流動貼圖要轉成 Bedrock 的排法（一格圖案 2x2 重複，圖案是 Java 影格中間那塊、左右上下對調）。
+- **流體**：Java 的 `water_still`、`water_flow`、`lava_still`、`lava_flow` 貼圖在遊戲讀 Bedrock 對應貼圖時直接換上。流動貼圖整張放進去：遊戲把一整格影格鋪在 2x2 格上（`replicate: 2`），側面用左上那格、頂面用中間，跟 Java 一樣。
+- **動態貼圖**（2026-12-27）：烘焙時每張圖保留影格（`Image::anim`），用到動態貼圖的圖另外畫成直排影格（`<圖名>_a<ticks><b|f>`），再加進遊戲解析 `flipbook_textures.json` 的結果（`parseDynamicTextures`，用開頭位元組找），由遊戲自己播。
 
 ## P5 3D 模型幾何（2026-11-15 第一版）
 
@@ -178,3 +179,13 @@
 - 鐵柵欄類、柵欄、牆：形狀靠鄰居、基岩版沒有對應狀態，P2 不處理，保留基岩版的網格和貼圖（連接材質照常作用）。
 - 玻璃片（2026-11-22 起）：Tessera 自己算四邊的相連（`tessera:pane_north` 等，相鄰的是玻璃片、鐵柵欄、牆、玻璃或實心方塊就算相連），照 Java 方塊狀態挑模型；連接材質也套在模型面上（Fogg05 完美玻璃）。
 - 測試：零雾〇五 Fogg05 全套（19 個包，`local/Fogg05_*_Java`，僅本機測試）在 Be.D.D. 裡：1154 種方塊、11089 條規則、首次烘焙約 32 秒，之後用快取；畫面約 110–120 FPS。
+
+## 生物模型與動作（CEM，2026-12-25）
+
+- `src/core/entity/`：`Molang`（OptiFine 算式 → Molang）、`Cem`（`.jem`／`.jpm` → 基岩版 geometry、animation、client entity）、`Mobs.inc`（51 種生物的對照表、Java 自己的動作）、`VanillaFiles`（讀遊戲的 `vanilla*` 資料夾和 `.brarchive`，取最新版本的實體檔來改）。不依賴遊戲標頭。
+- `src/game/Entities`：啟動時和材質包重新載入時，把結果寫進 `mods/Tessera/resource_packs/TesseraMobs`（LeviLamina 會自動掛載這個位置），只改有變的檔案；材質包沒變時略過（`data/mobs.stamp`；轉換方式有改就把 `kVersion` 加一）。51 種約 1–2 秒。
+- 幼體照 Java 1.21.2 起的規則，用成體模型縮小：分「整隻縮」和「各部位縮、頭較大」。幼體有自己的變數（`v.k_`），成體是 `v.j_`。
+- 盔甲、手持物：模型裡放遊戲用的骨頭名稱（`kSlots`）；幼體盔甲的尺寸不同，用 `kSmallArmor` 對上。
+- 只改一部分部位的模型整隻留給遊戲：沒寫的部位要用 Java 原版的形狀，Tessera 沒有。
+- 遊戲外測試：`bake_test --mobs <遊戲的 resource_packs> <輸出> <材質包…>`。不要把別人的材質包或轉換結果放進倉庫。
+- 還沒做：史萊姆、岩漿立方怪、駱馬、熾足獸、雪人、蠹魚、哞菇、嗅探獸、魚類；隨機模型和貼圖；發光層、項圈。

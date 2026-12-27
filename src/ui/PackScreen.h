@@ -16,6 +16,7 @@ struct GlobalPack {
     bool        on   = false;   // in the global stack
     bool        java = false;   // has Java-format files (assets/minecraft), which Tessera reads only from its own folder
     bool        inFolder = false; // Tessera's folder has the pack too
+    bool        onlyJava = false; // nothing else in it: the game itself has no use for it
 };
 // Loads the language picked in the window ("packScreenLanguage" in settings.json), if one was.
 void init(std::filesystem::path const& settingsFile);
@@ -28,12 +29,13 @@ void setGlobalPacks(std::vector<GlobalPack> packs);
 // first). Handed over only after the window let go of the game's graphics; the caller applies
 // the stack, which reloads the resources.
 bool takeGlobalOrder(std::vector<std::string>& ids);
-// Main thread: true once after the button that copies global packs with Java files to Tessera's
-// folder (their ids, top first), when the window let go of the game's graphics. The caller
-// copies them and reloads.
-bool takeCopyRequest(std::vector<std::string>& ids);
-// Testing aid: press that button.
-void testCopy();
+// Main thread: true once after one of the buttons that bring global packs with Java files to
+// Tessera's folder (their ids, top first; move: the originals are to go), when the window let go
+// of the game's graphics. The caller copies them and reloads, once. Ask before takeGlobalOrder:
+// what that gives belongs to the same reload.
+bool takeCopyRequest(std::vector<std::string>& ids, bool& move);
+// Testing aid: press one of those buttons.
+void testCopy(bool move);
 // Testing aid: switch the first global pack on (or the first on one off) and press Done.
 void testToggleGlobalAndApply(std::string const& nameContains = {});
 
