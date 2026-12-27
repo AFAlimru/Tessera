@@ -8,10 +8,13 @@
 #include "game/Items.h"
 #include "game/JavaPacks.h"
 #include "game/PackMenu.h"
+#include "game/HotReload.h"
+#include "game/RenderSnapshot.h"
 #include "game/WorldStates.h"
 
 #include "core/Remap.h"
 #include "core/Rules.h"
+#include "core/java/Profiles.h"
 
 #include "ll/api/io/Logger.h"
 #include "ll/api/memory/Hook.h"
@@ -79,6 +82,7 @@
 #include <atomic>
 #include <charconv>
 #include <chrono>
+#include <exception>
 #include <format>
 #include <fstream>
 #include <cstring>
@@ -89,7 +93,6 @@
 #include <variant>
 #include <set>
 #include <array>
-#include <thread>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -112,8 +115,7 @@ constexpr char const* kRulesFile = "state_textures.json";
 // ---------------------------------------------------------------------------
 // Rule snapshot (swapped on resource (re)load) and caches keyed by generation.
 // ---------------------------------------------------------------------------
-std::mutex                      gSnapMutex;
-std::shared_ptr<RuleSet const>  gRules;
+RenderSnapshot<RuleSet>         gRules;
 std::atomic<uint64_t>           gGeneration{1};
 std::atomic<int>                gDiagBudget{0}; // detailed logs for the first N rule hits (debug only)
 bool                            gDebugLogs = false; // data/debug.txt exists
@@ -121,13 +123,7 @@ std::mutex                           gDiagMutex;
 std::unordered_map<std::string, int> gDiagCounts;
 std::atomic<int>                gBuildDiagBudget{0};
 std::atomic<bool>               gRebuildAllChunks{false}; // set when resources reload while a world is open
-// In-world reload: 0 idle, 1 asked the game to reload (waiting for the terrain atlas),
-// 2 atlas finished (block textures still point at the old atlas).
-std::atomic<int>                gHotStage{0};
-std::atomic<bool>               gReloadRequested{false}; // from the pack menu
-// Tessera Studio's live link: Studio rewrites data/studio_reload.txt after saving a pack that sits
-// (linked) in resourcepacks/; a new time on it asks for a reload, as F3+R does.
-std::filesystem::path           gStudioSignal;
+
 // For quick updates: the terrain atlas as uploaded (a copy of its pixels) and the texture group holding it.
 std::mutex                       gAtlasMutex;
 std::weak_ptr<mce::TextureGroup> gTerrainGroup;
@@ -162,8 +158,8 @@ thread_local bool                                       tReplayingUploads = fals
 std::atomic<int>                                        gUploadDiag{40};
 
 std::shared_ptr<RuleSet const> rulesSnapshot() {
-    std::lock_guard lock(gSnapMutex);
-    return gRules;
+    thread_local RenderSnapshot<RuleSet>::Reader reader;
+    return gRules.read(reader);
 }
 
 void loadRules(ResourcePackManager& packs, char const* reason) {
@@ -198,10 +194,7 @@ void loadRules(ResourcePackManager& packs, char const* reason) {
     studiolink::count("rules", set->rules.size());
     studiolink::count("java_block_rules", javaCount);
     studiolink::loaded();
-    {
-        std::lock_guard lock(gSnapMutex);
-        gRules = std::move(set);
-    }
+    gRules.publish(std::move(set));
     gGeneration.fetch_add(1, std::memory_order_acq_rel);
     {
         std::lock_guard lock(gDiagMutex);
@@ -384,7 +377,9 @@ compileEntry(BlockInfo const& info, StateMap const& states, RuleSet const& rules
     auto const& name  = info.name;
     auto        entry = std::make_shared<BlockEntry>();
     entry->name       = name;
-    for (auto const& [k, v] : states) entry->statesText += std::format("{}={} ", k, v.toString());
+    if (gDebugLogs) {
+        for (auto const& [k, v] : states) entry->statesText += std::format("{}={} ", k, v.toString());
+    }
 
     for (auto index : rules.rulesFor(name)) {
         auto const& rule = rules.rules[index];
@@ -935,7 +930,8 @@ void applyEntry(Tessellator& tess, size_t begin, size_t end, BlockEntry const& e
     s.colors     = colors.size() >= s.count ? colors.data() : nullptr;
     s.pbrIndices = pbr.size() >= s.count ? pbr.data() : nullptr;
 
-    bool const diag = gLog && takeDiag(entry.name + ' ' + entry.statesText);
+    bool const diag = gLog && gDiagBudget.load(std::memory_order_relaxed) > 0
+                   && takeDiag(entry.name + ' ' + entry.statesText);
     if (diag) {
         gLog->info(
             "{} @({},{},{}) [{}] vertices {}..{} ({}), uv/color/pbr sizes {}/{}/{}",
@@ -1062,24 +1058,22 @@ void applyGeometry(Tessellator& tess, size_t begin, size_t end, BlockEntry const
     float const nudgeWay = !region ? 0.f : ((pos.x + pos.y + pos.z) & 1) ? 1.f : -1.f;
     bool const  freshMesh = positions.empty(); // nothing drawn yet: this sets the mesh's streams
     bool const paneLike = entry.name.ends_with("_pane") || entry.name.ends_with("_bars");
-    std::vector<GeoDraw const*> order;
-    order.reserve(shapes.size());
-    for (auto const& g : shapes) order.push_back(&g);
+    // 世界模型按原顺序直接遍历；只有槽位视图需要筛面并按深度排序。
+    std::vector<std::pair<float, GeoDraw const*>> seen;
     if (slotView) {
         auto at = [](GeoDraw const& g, int k) { return glm::vec3{g.pos[size_t(k * 3)], g.pos[size_t(k * 3 + 1)], g.pos[size_t(k * 3 + 2)]}; };
-        std::vector<std::pair<float, GeoDraw const*>> seen;
-        for (auto const* g : order) {
-            glm::vec3 const out = glm::cross(at(*g, 3) - at(*g, 0), at(*g, 1) - at(*g, 0)); // outward, model space
+        seen.reserve(shapes.size());
+        for (auto const& g : shapes) {
+            glm::vec3 const out = glm::cross(at(g, 3) - at(g, 0), at(g, 1) - at(g, 0)); // outward, model space
             if ((view * out).z >= 0) continue;                                                // the viewer is toward -z
-            glm::vec3 const centre = (at(*g, 0) + at(*g, 1) + at(*g, 2) + at(*g, 3)) * 0.25f;
-            seen.emplace_back((view * centre).z, g);
+            glm::vec3 const centre = (at(g, 0) + at(g, 1) + at(g, 2) + at(g, 3)) * 0.25f;
+            seen.emplace_back((view * centre).z, &g);
         }
         std::stable_sort(seen.begin(), seen.end(), [](auto const& a, auto const& b) { return a.first > b.first; });
-        order.clear();
-        for (auto const& [z, g] : seen) order.push_back(g);
     }
-    for (auto const* gp : order) {
-        auto const& g = *gp;
+    auto const drawCount = slotView ? seen.size() : shapes.size();
+    for (size_t i = 0; i < drawCount; ++i) {
+        auto const& g = slotView ? *seen[i].second : shapes[i];
         if (g.cull >= 0 && g.cull < 6 && region) {
             BlockPos const np{pos.x + kDir[g.cull][0], pos.y + kDir[g.cull][1], pos.z + kDir[g.cull][2]};
             Block const&   nb = region->getBlock(np);
@@ -1128,9 +1122,9 @@ void applyGeometry(Tessellator& tess, size_t begin, size_t end, BlockEntry const
     static std::mutex                     geoDiagMutex;
     static std::unordered_map<std::string, int> geoDiag;
     bool                                  logIt = false;
-    {
+    if (gDebugLogs) {
         std::lock_guard lock(geoDiagMutex);
-        logIt = gDebugLogs && ++geoDiag[entry.name + entry.statesText] <= 1;
+        logIt = ++geoDiag[entry.name + entry.statesText] <= 1;
     }
     if (gLog && logIt) {
         std::string dirs;
@@ -1594,8 +1588,6 @@ void replayUploads(mce::TextureGroup& group, ClientInstance* client) {
 // player turns invisible. The game sets a skin up again when it finds it marked
 // uninitialised (and refreshes its data when marked dirty); its own
 // ClientSkinSystem::reload, which would do this, is not exported.
-std::chrono::steady_clock::time_point gSkinRefreshStart;
-int                                   gSkinRefreshNext = 0; // 1..2 while passes are due (main thread only)
 
 int refreshSkins(ClientInstance& client) {
     int   skins  = 0;
@@ -1734,12 +1726,12 @@ LL_TYPE_INSTANCE_HOOK(
         gTerrainGroup = group;
         gTerrainImage = outFinal;
     }
-    if (!terrain || gHotStage.load(std::memory_order_acquire) != 1)
+    auto const ticket = terrain ? reload::atlasTicket() : 0;
+    if (!ticket)
         return origin(root, std::move(status), finished, std::move(group), mip, packs, std::move(outFinal), std::move(outSources));
-    std::function<void()> const done = [finished] {
+    std::function<void()> const done = [finished, ticket] {
         if (finished) finished();
-        int expected = 1;
-        gHotStage.compare_exchange_strong(expected, 2, std::memory_order_acq_rel);
+        reload::atlasFinished(ticket);
     };
     return origin(root, std::move(status), done, std::move(group), mip, packs, std::move(outFinal), std::move(outSources));
 }
@@ -1878,192 +1870,24 @@ LL_TYPE_INSTANCE_HOOK(
     origin(packs, fullVanillaPackOnStack);
 }
 
-// Reload resource packs without leaving the world (Java's F3+T; T opens chat
-// here, so the key is F3+R). Experimental.
+bool reloadTextures(MinecraftGame& game) {
+    auto client = ll::service::getClientInstance();
+    auto* level = client ? client->getLevel() : nullptr;
+    if (!level) return false;
+    auto const& experiments = static_cast<Experiments const&>(*level->getLevelData().mExperiments);
+    BlockGraphics::reloadBlockTextures(game.getResourcePackManager(), experiments);
+    if (auto group = game.getTextureGroup()) replayUploads(*group, &*client);
+    packmenu::logStacks("after reload");
+    return true;
+}
+
 LL_TYPE_INSTANCE_HOOK(EndFrameHook, ll::memory::HookPriority::Normal, MinecraftGame, &MinecraftGame::endFrame, void) {
     origin();
     packmenu::frame();
     apitest::frame();
-    static int waited = 0; // frames spent in the current stage
-    auto const startHotReload = [this](int& waitedFrames) {
-        try {
-            ResourcePackManager& packs = getResourcePackManager();
-            if (gLog) gLog->info("hot reload requested, inGame={}", isInGame());
-            say("Tessera: reloading resource packs...");
-            gHotStage.store(1, std::memory_order_release);
-            waitedFrames = 0;
-            loading::setProgress(0.65f);
-            // The listener notification (onActiveResourcePacksChanged) returns without
-            // doing anything in-world; this is the routine behind it.
-            _onActiveResourcePacksChanged(packs, true);
-        } catch (...) {
-            gHotStage.store(0, std::memory_order_release);
-            if (gLog) gLog->error("hot reload threw");
-            studiolink::loaded();
-            loading::hide();
-        }
-    };
-    int const  stage  = gHotStage.load(std::memory_order_acquire);
-    if (stage == 0) waited = 0;
-    else ++waited;
-    if (stage == 1 && waited > 60 * 30) { // the atlas never came back
-        gHotStage.store(0, std::memory_order_release);
-        if (gLog) gLog->warn("hot reload: no terrain atlas after the reload request; giving up");
-        studiolink::loaded();
-        say("Tessera: reload did not finish");
-        loading::hide();
-    }
-    if (stage == 2 && waited > 3) { // a few frames after the atlas, as the textures settle
-        gHotStage.store(0, std::memory_order_release);
-        try {
-            auto client = ll::service::getClientInstance();
-            auto* level = client ? client->getLevel() : nullptr;
-            if (level) {
-                // Experiments adds no data to ExperimentStorage, which is what LevelData keeps.
-                auto const& experiments = static_cast<Experiments const&>(*level->getLevelData().mExperiments);
-                if (gLog) gLog->info("hot reload: terrain atlas ready, reloading block textures");
-                BlockGraphics::reloadBlockTextures(getResourcePackManager(), experiments);
-                if (auto group = getTextureGroup()) replayUploads(*group, &*client);
-                packmenu::logStacks("after reload");
-                gSkinRefreshStart = std::chrono::steady_clock::now();
-                gSkinRefreshNext  = 1;
-                loading::setProgress(0.9f);
-            } else if (gLog) {
-                gLog->info("hot reload: atlas ready but no world is open");
-                loading::hide();
-            }
-            if (!level) studiolink::loaded(); // (with a world, the rules just loaded say so)
-        } catch (...) {
-            if (gLog) gLog->error("hot reload: reloading block textures threw");
-            studiolink::loaded();
-            loading::hide();
-        }
-    }
-    // Two passes, 2 s and 6 s after the reload: the entity definitions finish
-    // reloading some time after the terrain atlas, and a pass before that is lost.
-    if (gSkinRefreshNext >= 1 && gSkinRefreshNext <= 2
-        && std::chrono::steady_clock::now() - gSkinRefreshStart > std::chrono::seconds(gSkinRefreshNext == 1 ? 2 : 6)) {
-        int const pass = gSkinRefreshNext++;
-        try {
-            if (auto client = ll::service::getClientInstance()) {
-                int const n = refreshSkins(*client);
-                if (gLog) gLog->info("hot reload: skin refresh pass {}: {} skin(s)", pass, n);
-            }
-        } catch (...) {
-            if (gLog) gLog->error("hot reload: skin refresh threw");
-        }
-        if (pass == 1) loading::hide(); // the world as the new packs draw it
-    }
-#ifdef _WIN32
-    static bool wasDown = false;
-    bool        down    = false;
-    DWORD       pid     = 0;
-    bool const  focused = [&] {
-        HWND const fg = GetForegroundWindow();
-        return fg && GetWindowThreadProcessId(fg, &pid) && pid == GetCurrentProcessId();
-    }();
-    if (focused) down = (GetAsyncKeyState(VK_F3) & 0x8000) && (GetAsyncKeyState('R') & 0x8000);
-    bool const pressed   = down && !wasDown;
-    wasDown              = down;
-    // Tessera Studio: what it reads back (status, load report), and F3+S sends it the block looked at.
-    studiolink::tick(isInGame());
-    static bool pickWasDown = false;
-    bool const  pickDown    = focused && (GetAsyncKeyState(VK_F3) & 0x8000) && (GetAsyncKeyState('S') & 0x8000);
-    if (pickDown && !pickWasDown) {
-        try {
-            if (std::string const name = sendPickToStudio(); !name.empty()) say("Tessera Studio: " + name);
-            else say("Tessera Studio: look at a block, then press F3+S");
-        } catch (...) {}
-    }
-    pickWasDown = pickDown;
-    // Studio's signal, looked at twice a second.
-    static int                             signalWait = 0;
-    static std::filesystem::file_time_type signalSeen{};
-    if (!gStudioSignal.empty() && ++signalWait >= 30) {
-        signalWait = 0;
-        std::error_code ec;
-        auto const      t = std::filesystem::last_write_time(gStudioSignal, ec);
-        if (!ec && t != signalSeen) {
-            bool const first = signalSeen == std::filesystem::file_time_type{};
-            signalSeen       = t;
-            if (!first) { // an old signal from before the game started is not a request
-                std::string kind;
-                if (std::ifstream in(gStudioSignal); in) std::getline(in, kind);
-                bool done = false;
-                if (kind.starts_with("quick") && stage == 0) {
-                    std::string why;
-                    studiolink::beginLoad("quick");
-                    try {
-                        folderpacks::refresh(); // the pictures as saved now
-                        done = quickPatch(*this, why);
-                    } catch (...) {
-                        why = "threw";
-                    }
-                    if (gLog) gLog->info("Tessera Studio: quick update {} ({})", done ? "done" : "not possible", why.empty() ? "ok" : why);
-                    if (done) say("Tessera: updated the changed pictures"), studiolink::loaded();
-                }
-                if (!done) {
-                    if (gLog) gLog->info("Tessera Studio saved a pack: reloading");
-                    gReloadRequested.store(true);
-                }
-            }
-        }
-    }
-    // The loading screen goes up first; once it has been drawn, the Java bake runs on a thread
-    // of its own (the game, and the screen's bar, keep going); the reload, which holds the game
-    // while it builds the atlas, comes last and takes that bake as it is.
-    static bool                               covered = false;
-    static std::shared_ptr<std::atomic<bool>> baking;
-    auto const startBake = [this] {
-        studiolink::beginLoad("reload");
-        folderpacks::refresh(); // the packs as the reload will see them
-        auto done = std::make_shared<std::atomic<bool>>(false);
-        baking    = done;
-        if (gLog) gLog->info("hot reload: baking the Java packs first");
-        try {
-            std::thread([packs = &getResourcePackManager(), done] {
-                try {
-                    javapacks::prebake(*packs, [](float f) { loading::setProgress(0.05f + 0.6f * f); });
-                } catch (...) {
-                    if (gLog) gLog->error("hot reload: baking the Java packs threw");
-                }
-                done->store(true, std::memory_order_release);
-            }).detach();
-        } catch (...) {
-            done->store(true);
-        }
-    };
-    if (baking) {
-        if (!baking->load(std::memory_order_acquire)) return;
-        baking.reset();
-        startHotReload(waited);
-        return;
-    }
-    if (covered) {
-        if (!loading::drawn()) return;
-        covered = false;
-        startBake();
-        return;
-    }
-    if (stage != 0) return; // a request waits for the reload under way to finish
-    // ... and for the one just done to settle: a reload started right after another (entity
-    // definitions and skins still reloading) crashed the game. Requests in that time are merged.
-    bool const settling = (gSkinRefreshNext >= 1 && gSkinRefreshNext <= 2) || std::chrono::steady_clock::now() - gSkinRefreshStart < std::chrono::seconds(8);
-    if (settling && gSkinRefreshStart != std::chrono::steady_clock::time_point{}) {
-        if (pressed) say("Tessera: still settling from the last reload, try again in a few seconds");
-        return; // a pending request (from Studio) stays pending
-    }
-    bool const requested = gReloadRequested.exchange(false);
-    if (!pressed && !requested) return;
-    if (isInGame() && loading::enabled()) packmenu::readLanguage(*this);
-    if (isInGame() && loading::show()) {
-        covered = true;
-        return;
-    }
-    startBake();
-#endif
+    static constexpr reload::EngineOps ops{sendPickToStudio, quickPatch, reloadTextures, refreshSkins};
+    reload::frame(*this, ops);
 }
-
 
 bool gInstalled = false;
 
@@ -2120,7 +1944,7 @@ Block const* findBlock(std::string_view blockName, std::string_view statesJson) 
     return nullptr;
 }
 
-void requestHotReload() { gReloadRequested.store(true); }
+void requestHotReload() { reload::request(); }
 
 bool blockHasItemShape(std::string const& blockName) {
     auto const rules = rulesSnapshot();
@@ -2151,6 +1975,9 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& dataDir) {
     if (gInstalled) return true;
     gLog = &logger;
     studiolink::init(logger, dataDir);
+    reload::init(logger, dataDir);
+    if (java::profiles::load(dataDir)) logger.info("{}", java::profiles::report());
+    else logger.error("{}", java::profiles::report());
     world::setLogger(&logger);
     ctm::setLogger(&logger);
     ctm::setDiagFile(dataDir / "ctm_diag.log");
@@ -2183,7 +2010,7 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& dataDir) {
     folderpacks::init(logger, dataDir.parent_path());
     loading::init(logger, dataDir);
     ui::packscreen::init(dataDir / "settings.json");
-    gStudioSignal = dataDir / "studio_reload.txt";
+
     // The in-world pack menu (F3+P): the Java packs of Tessera's folder; the global packs too
     // only with data/pack_menu.txt (switching those in a world is not reliable yet).
     {
@@ -2199,13 +2026,14 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& dataDir) {
 
 void uninstall() {
     if (!gInstalled) return;
+    EndFrameHook::unhook();
+    reload::stop();
     items::uninstall();
     javapacks::uninstall();
     packmenu::uninstall();
     UnloadTextureHook::unhook();
     UploadTextureHook::unhook();
     CreateAtlasHook::unhook();
-    EndFrameHook::unhook();
     LocalPlayerTickHook::unhook();
     PacksChangedHook::unhook();
     NoteEventHook::unhook();

@@ -1,5 +1,7 @@
 # Tessera 路線圖
 
+> 以下為上游歷史紀錄。本地 1.3.0 開發版的映射與選單實作請看[整合說明](structgen-menu.md)。
+
 目標：讓基岩版材質包能做到 Java 版材質包做得到的事。材質包作者照 Java 的寫法寫（blockstates、models、OptiFine CTM／CIT、1.21.4 物品定義、LabPBR），Tessera 在基岩版原生讀取、渲染。另外提供一個幫作者打包、檢查的工具。
 
 - **不做**的事：轉換別人的 Java 材質包並散布。除了授權問題，轉換也會帶來大量差異；基岩版 UI 也跟 Java 版不同。

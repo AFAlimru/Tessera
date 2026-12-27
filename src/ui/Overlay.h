@@ -20,7 +20,7 @@ HWND gameWindow();
 
 // Render thread only (inside the screen's frame callbacks).
 // An RGBA picture for ImGui::Image / AddImage; 0 when it cannot be made.
-ImTextureID createTexture(void const* rgba, int width, int height);
+ImTextureID createTexture(void const* rgba, int width, int height, bool* slotFull = nullptr);
 void        releaseTexture(ImTextureID texture);
 
 } // namespace tessera::ui::overlay

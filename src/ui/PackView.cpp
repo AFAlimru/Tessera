@@ -1,0 +1,161 @@
+#include "ui/PackView.h"
+#include "ui/PackTexts.h"
+#include "ui/Fonts.h"
+#include "ui/OreTheme.h"
+#include "ui/Overlay.h"
+#include "ui/MenuMetrics.h"
+#include "game/LoadingScreen.h"
+#include <algorithm>
+#include <imgui_internal.h>
+
+namespace tessera::ui::menu {
+namespace col = ore::color;
+using ore::s;
+namespace {
+bool header(ImDrawList* dl, ImVec2 min, ImVec2 max) {
+    auto& gTab = view.tab;
+    auto& gShowHelp = view.help;
+    float const headerH = s(60);
+    ore::panel(dl, min, {max.x, min.y + headerH}, col::PanelLight, true);
+    ImFont* title = fonts::title() ? fonts::title() : ImGui::GetFont();
+    dl->AddText(title, title->FontSize, {min.x + s(16), min.y + (headerH - title->FontSize) * 0.5f}, col::Text, T().title);
+    float const tw = title->CalcTextSizeA(title->FontSize, FLT_MAX, 0, T().title).x;
+    // Tabs: Tessera's folder (editable) and the game's global packs (shown only).
+    ImGui::SetCursorScreenPos({min.x + s(34) + tw, min.y + (headerH - s(40)) * 0.5f});
+    if (ore::button("##tab0", T().tabFolder, gTab == 0 ? ore::Variant::Primary : ore::Variant::Dark, {0, s(40)})) gTab = 0;
+    ImGui::SameLine(0, s(8));
+    if (ore::button("##tab1", T().tabGlobal, gTab == 1 ? ore::Variant::Primary : ore::Variant::Dark, {0, s(40)})) gTab = 1;
+    ImGui::SetCursorScreenPos({max.x - s(94) - s(150), min.y + (headerH - ImGui::GetFrameHeight()) * 0.5f});
+    ImGui::SetNextItemWidth(s(138));
+    languagePicker();
+    ImGui::SetCursorScreenPos({max.x - s(48), min.y + (headerH - s(38)) * 0.5f});
+    bool closed = ore::iconButton("##close", "X", ore::Variant::Dark, s(38));
+    ImGui::SetCursorScreenPos({max.x - s(94), min.y + (headerH - s(38)) * 0.5f});
+    if (ore::iconButton("##help", "?", gShowHelp ? ore::Variant::Primary : ore::Variant::Dark, s(38))) gShowHelp = !gShowHelp;
+
+    return closed;
+}
+
+bool body(ImDrawList* dl, ImVec2 min, ImVec2 max) {
+    int const gTab = view.tab;
+    menumetrics::page(gTab);
+    bool const gShowHelp = view.help;
+    auto const& gSkippedText = view.skipped;
+    float const headerH = s(60), footerH = s(64), pad = s(16);
+    bool         copy = false;
+    ImVec2 const bodyMin{min.x + pad, min.y + headerH + pad};
+    bool const         offerCopy = gTab == 1 && !gShowHelp && canCopy();
+    std::string        noteText  = gTab == 0 ? (gSkippedText.empty() ? "" : T().skipped + gSkippedText) : std::string(offerCopy ? T().copyNote : T().globalNote);
+    if (gTab == 0 && !gShowHelp && view.local.hasJava)
+        noteText = T().javaNote + (noteText.empty() ? "" : "\n" + noteText);
+    float const        noteWrap  = max.x - pad - bodyMin.x;
+    float const        noteH     = noteText.empty() ? 0.0f
+                                 : offerCopy       ? s(50)
+                                                   : ImGui::CalcTextSize(noteText.c_str(), nullptr, false, noteWrap).y + s(10);
+    ImVec2 const       bodyMax{max.x - pad, max.y - footerH - noteH};
+    if (noteH > 0) {
+        dl->PushClipRect({bodyMin.x, bodyMax.y}, {bodyMax.x, bodyMax.y + noteH}, true);
+        float const textY = offerCopy ? bodyMax.y + s(8) + (s(38) - ImGui::GetFontSize()) * 0.5f : bodyMax.y + s(6);
+        dl->AddText(nullptr, 0, {bodyMin.x, textY}, gTab == 0 || offerCopy ? col::Yellow : col::TextDim, noteText.c_str(), nullptr,
+                    offerCopy ? 0.0f : noteWrap);
+        dl->PopClipRect();
+        if (offerCopy) {
+            ImGui::SetCursorScreenPos({bodyMin.x + ImGui::CalcTextSize(noteText.c_str()).x + s(16), bodyMax.y + s(8)});
+            copy = ore::button("##copy", T().copy, ore::Variant::Primary, {0, s(38)});
+        }
+    }
+    bool const checking = !view.tab && view.local.status == Status::Checking;
+    if (!gShowHelp && (view.editable() || checking)) drawLists(bodyMin, bodyMax, !view.editable());
+    else if (!gShowHelp) {
+        dl->AddText(bodyMin, col::TextDim, statusText(view.page().status == Status::Failed));
+        menumetrics::ready(false, false, 0, 0);
+    }
+
+    if (gShowHelp) { // in place of the lists; ? or Esc closes it
+        menumetrics::ready(false, false, 0, 0);
+        ImVec2 const hMin{bodyMin.x, bodyMin.y}, hMax{bodyMax.x, bodyMax.y};
+        ore::panel(dl, hMin, hMax, col::PanelLight, true);
+        ImFont* bold = fonts::bold() ? fonts::bold() : ImGui::GetFont();
+        dl->AddText(bold, bold->FontSize, {hMin.x + s(20), hMin.y + s(16)}, col::Text, T().helpTitle);
+        ImGui::SetCursorScreenPos({hMin.x + s(20), hMin.y + s(24) + bold->FontSize});
+        ImGui::BeginChild("##help_text", {hMax.x - hMin.x - s(40), hMax.y - hMin.y - s(40) - bold->FontSize}, ImGuiChildFlags_None,
+                          ImGuiWindowFlags_NoBackground);
+        ore::textWrapped(T().help, col::Text);
+        ImGui::EndChild();
+    }
+
+    return copy;
+}
+
+void footer(ImDrawList* dl, ImVec2 min, ImVec2 max, bool closed, bool copy) {
+    auto const gTab = view.tab;
+    bool const gShowHelp = view.help;
+    float const footerH = s(64), pad = s(16);
+    float const by = max.y - footerH + (footerH - s(42)) * 0.5f;
+    ImGui::SetCursorScreenPos({min.x + pad, by});
+    if (ore::button("##folder", T().openFolder, ore::Variant::Dark, {0, s(42)})) openFolder();
+    // The loading screen while packs reload (game/LoadingScreen), on or off.
+    {
+        ImGui::SetCursorScreenPos({ImGui::GetItemRectMax().x + s(18), by + (s(42) - s(30)) * 0.5f});
+        bool on = game::loading::enabled();
+        if (ore::toggle("##loading", &on)) game::loading::setEnabled(on);
+        bool hovered = ImGui::IsItemHovered();
+        ImVec2 const at{ImGui::GetItemRectMax().x + s(8), by + (s(42) - ImGui::GetFontSize()) * 0.5f};
+        dl->AddText(at, col::Text, T().loading);
+        ImVec2 const textMax{at.x + ImGui::CalcTextSize(T().loading).x, at.y + ImGui::GetFontSize()};
+        hovered = hovered || ImGui::IsMouseHoveringRect(at, textMax);
+        if (hovered) ore::tooltip(T().loadingTip);
+        ImGui::SetCursorScreenPos({textMax.x, by});
+        ImGui::Dummy({0, s(42)});
+    }
+    float const noteX = ImGui::GetItemRectMax().x + s(14);
+    ImGui::SetCursorScreenPos({max.x - pad - s(260), by});
+    bool const cancel = ore::button("##cancel", T().cancel, ore::Variant::Secondary, {s(120), s(42)});
+    ImGui::SameLine(0, s(20));
+    bool const done = ore::button("##done", T().done, ore::Variant::Primary, {s(120), s(42)}, !view.editable());
+    float const noteMax = max.x - pad - s(270);
+    if (gTab == 0 && !gShowHelp && noteMax - noteX > s(120)) { // the global tab has its own note above
+        dl->PushClipRect({noteX, max.y - footerH}, {noteMax, max.y}, true);
+        float const footNoteH = ImGui::CalcTextSize(T().note, nullptr, false, noteMax - noteX).y; // one or two lines
+        dl->AddText(nullptr, 0, {noteX, max.y - footerH + (footerH - footNoteH) * 0.5f}, col::TextDim, T().note, nullptr,
+                    noteMax - noteX);
+        dl->PopClipRect();
+    }
+
+    ImGui::End();
+    if (copy) finish(true, true);
+    else if (done) finish(true);
+    else if (closed || cancel) finish(false);
+}
+
+} // namespace
+
+void render() {
+    ImGuiIO& io = ImGui::GetIO();
+    CURSORINFO ci{sizeof(ci)};
+    io.MouseDrawCursor = GetCursorInfo(&ci) && !(ci.flags & CURSOR_SHOWING);
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && ImGui::GetActiveID() == 0) {
+        if (view.help) view.help = false;
+        else return finish(false);
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Tab, false) && ImGui::GetActiveID() == 0) view.tab ^= 1;
+    ImVec2 const display = io.DisplaySize;
+    ImGui::SetNextWindowPos({0, 0});
+    ImGui::SetNextWindowSize(display);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+    ImGui::Begin("##tessera_packs", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings
+                     | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleVar();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled({0, 0}, display, col::Dim);
+    float const margin = std::max(s(24), display.y * 0.05f);
+    float const width = std::min(display.x - margin * 2, s(1100));
+    ImVec2 const min{(display.x - width) * 0.5f, margin};
+    ImVec2 const max{min.x + width, display.y - margin};
+    ore::panel(dl, min, max, col::Panel, true);
+    bool const closed = header(dl, min, max);
+    bool const copy = body(dl, min, max);
+    footer(dl, min, max, closed, copy);
+}
+} // namespace tessera::ui::menu

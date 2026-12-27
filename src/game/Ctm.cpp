@@ -1,8 +1,10 @@
 #include "game/StudioLink.h"
 #include "game/Ctm.h"
+#include "game/CtmTileIndex.h"
 #include "game/Engine.h"
 #include "game/FolderPacks.h"
 #include "game/JavaPacks.h"
+#include "game/RenderSnapshot.h"
 
 #include "core/Remap.h"
 #include "core/ctm/Ctm.h"
@@ -40,6 +42,7 @@
 #include <mutex>
 #include <ranges>
 #include <set>
+#include <span>
 #include <unordered_map>
 
 namespace tessera::game::ctm {
@@ -74,10 +77,8 @@ std::shared_ptr<Loaded> gLoaded;
 // ---------------------------------------------------------------------------
 struct Live {
     core::Rule const*     rule = nullptr;
-    int                   order = 0;          // file order (tile rules first)
     std::vector<UvRect>   tiles;              // invalid rect: <skip>/<default>/missing
     std::vector<std::string> tileNames;       // same order as tiles
-    std::vector<UvRect>   sources;            // matchTiles, in the atlas
     std::set<std::string> blocks;             // matchBlocks, Bedrock names
     std::set<std::string> connectBlocks;      // overlay: neighbours that get drawn onto the face
     std::vector<UvRect>   connectTiles;
@@ -92,22 +93,14 @@ struct Live {
 struct Snapshot {
     std::shared_ptr<Loaded const>                    loaded;
     std::vector<Live>                                live;
-    std::vector<int>                                 byTile;  // rules with sources
+    TileIndex                                        byTile;
     std::unordered_map<std::string, std::vector<int>> byBlock; // Bedrock name -> rules
-    bool                                             anyOverlay = false;
 };
-std::mutex                      gSnapMutex;
-std::shared_ptr<Snapshot const> gSnap;
+RenderSnapshot<Snapshot>        gSnap;
 std::atomic<bool>               gActive{false};
-std::atomic<uint64_t>           gGeneration{1};
 std::atomic<bool>               gBiomeDiag{false}; // debug logging: log each biome name once
 std::mutex                      gBiomeSeenMutex;
 std::set<std::string>           gBiomeSeen;
-
-std::shared_ptr<Snapshot const> snapshot() {
-    std::lock_guard lock(gSnapMutex);
-    return gSnap;
-}
 
 UvRect rectOf(std::string const& name) {
     try {
@@ -126,7 +119,8 @@ UvRect missingRect() { return rectOf("tessera_definitely_not_a_texture"); }
 
 std::vector<std::string> bedrockNamesOf(core::BlockMatch const& m) {
     std::set<std::string> out;
-    auto const&           table = java::mappings();
+    auto const            snapshot = java::mappings();
+    auto const&           table = *snapshot;
     auto                  it    = table.find(m.name);
     if (it == table.end()) return {};
     for (auto const& [props, row] : it->second) {
@@ -158,7 +152,8 @@ UvRect blockFaceRect(std::string const& javaTexture) {
     for (auto const& t : tries) {
         if (!std::string_view(javaTexture).ends_with(t.suffix)) continue;
         std::string const block = javaTexture.substr(0, javaTexture.size() - t.suffix.size());
-        auto const&       table = java::mappings();
+        auto const        snapshot = java::mappings();
+        auto const&       table = *snapshot;
         auto              it    = table.find(block);
         if (it == table.end() || it->second.empty()) continue;
         std::string bedrock = it->second.begin()->second.name;
@@ -181,11 +176,24 @@ UvRect blockFaceRect(std::string const& javaTexture) {
 // ---------------------------------------------------------------------------
 // Per-thread caches
 // ---------------------------------------------------------------------------
-struct ThreadCache {
-    uint64_t                                         generation = 0;
-    std::unordered_map<Block const*, std::string>    names;
+struct BlockNames {
+    RenderSnapshot<Snapshot>::Reader reader;
+    std::uint64_t revision{};
+    unsigned depth{};
+    std::unordered_map<Block const*, std::string> names;
 };
-thread_local ThreadCache tCache;
+thread_local BlockNames tCache;
+
+// 按本次实际读到的快照换代；嵌套查询不能清除外层遍历邻居时仍持有的名字引用。
+struct NameScope {
+    NameScope() {
+        if (tCache.depth++ == 0 && tCache.revision != tCache.reader.revision) {
+            tCache.names.clear();
+            tCache.revision = tCache.reader.revision;
+        }
+    }
+    ~NameScope() { --tCache.depth; }
+};
 
 std::string const& nameOf(Block const& block) {
     auto [it, inserted] = tCache.names.try_emplace(&block);
@@ -313,7 +321,8 @@ uint32_t lerpColor(std::array<uint32_t, 4> const& c, std::array<float, 4> const&
     return out;
 }
 
-void writeQuads(Tessellator& tess, size_t q, V3 const& origin, Side facing, std::vector<std::pair<core::Range, UvRect>> const& parts) {
+using TilePart = std::pair<core::Range, UvRect>;
+void writeQuads(Tessellator& tess, size_t q, V3 const& origin, Side facing, std::span<TilePart const> parts) {
     auto& md        = tess.mMeshData.get();
     auto& positions = md.mPositions.get();
     auto& uv0       = md.mTextureUVs[0].get();
@@ -654,8 +663,7 @@ void resolve() {
     }
     if (!loaded) {
         restoreLayers();
-        std::lock_guard lock(gSnapMutex);
-        gSnap = nullptr;
+        gSnap.publish({});
         gActive.store(false);
         return;
     }
@@ -664,11 +672,9 @@ void resolve() {
     snap->loaded       = loaded;
     UvRect const miss  = missingRect();
     auto valid = [&](UvRect const& r) { return r.valid() && !sameRect(r, miss); };
-    int                        order = 0;
     for (auto const& rule : loaded->rules) {
         Live live;
         live.rule   = &rule;
-        live.order  = order++;
         live.biomes = core::biomeFilter(rule.biomes);
         if (!rule.biomes.empty() && live.biomes.any() && gLog)
             gLog->warn("CTM: {}: biomes has no names Tessera knows (numeric ids?); applies everywhere", rule.file);
@@ -704,12 +710,13 @@ void resolve() {
         // Names that match nothing are tiles of rules from packs not in the stack (OptiFine
         // skips them): only a rule left with no texture at all is worth a warning.
         std::vector<std::string> unknown;
+        std::vector<UvRect> sources;
         for (auto const& name : rule.matchTiles) {
-            size_t const before = live.sources.size();
-            texturesOf(name, live.sources);
-            if (live.sources.size() == before) unknown.push_back(name);
+            size_t const before = sources.size();
+            texturesOf(name, sources);
+            if (sources.size() == before) unknown.push_back(name);
         }
-        if (!unknown.empty() && live.sources.empty() && gLog)
+        if (!unknown.empty() && sources.empty() && gLog)
             gLog->warn("CTM: {}: textures {} not found in Bedrock", rule.file, unknown.front());
         for (auto const& name : rule.connectTiles) texturesOf(name, live.connectTiles);
         for (auto const& m : rule.connectBlocks)
@@ -727,13 +734,12 @@ void resolve() {
                 if (m.props.empty()) live.matchAny.insert(b);
                 else live.matchStates[b].push_back(&m);
             }
-        if (live.sources.empty() && live.blocks.empty()) {
+        if (sources.empty() && live.blocks.empty()) {
             if (gLog) gLog->warn("CTM: {}: matches nothing in Bedrock", rule.file);
             continue;
         }
-        snap->anyOverlay |= live.overlay;
         int const index = int(snap->live.size());
-        if (!live.sources.empty()) snap->byTile.push_back(index);
+        snap->byTile.add(snap->live.size(), sources);
         for (auto const& b : live.blocks) snap->byBlock[b].push_back(index);
         snap->live.push_back(std::move(live));
     }
@@ -741,10 +747,9 @@ void resolve() {
         gLog->info("CTM: {} rule(s) active ({} by texture, {} block name(s))", snap->live.size(), snap->byTile.size(),
                    snap->byBlock.size());
     }
-    gGeneration.fetch_add(1);
-    std::lock_guard lock(gSnapMutex);
-    gSnap = snap->live.empty() ? nullptr : std::shared_ptr<Snapshot const>(snap);
-    gActive.store(gSnap != nullptr);
+    bool const enabled = !snap->live.empty();
+    gSnap.publish(enabled ? std::move(snap) : nullptr);
+    gActive.store(enabled);
     gDiag.store(debugLogging() ? 40 : 0);
     gBiomeDiag.store(debugLogging());
     gPaneDiag.store(0); // per-quad pane lines: raise to debug panes again
@@ -753,7 +758,7 @@ void resolve() {
 bool active() { return gActive.load(std::memory_order_relaxed); }
 
 void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, BlockPos const& pos, BlockSource& region) {
-    auto const snap = snapshot();
+    auto const snap = gSnap.read(tCache.reader);
     if (!snap) return;
     auto& md        = tess.mMeshData.get();
     auto& positions = md.mPositions.get();
@@ -761,8 +766,12 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
     end             = std::min({end, positions.size(), uv0.size()});
     if (end <= begin) return;
 
+    NameScope const names;
     std::string const& name   = nameOf(block);
     auto const         byName = snap->byBlock.find(name);
+    bool const paneLike = isPaneLike(name);
+    // 玻璃板与铁栏即使没有匹配规则也要消除相邻边，不能一起短路。
+    if (!paneLike && !snap->byTile.size() && byName == snap->byBlock.end()) return;
 
     auto const& off    = tess.mPostTransformOffset.get();
     auto const& sc     = tess.mPostTransformScale.get();
@@ -784,6 +793,7 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
         return *biome;
     };
 
+    std::vector<std::pair<Live const*, UvRect>> overlays;
     for (size_t q = begin; q + 4 <= end; q += 4) {
         V3 p[4];
         float cu = 0, cv = 0;
@@ -798,7 +808,7 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
         // Panes and bars stacked on the same kind: Java hides the edge strips between
         // them (so a seamless wall has a frame only at its top); Bedrock draws them.
         // Collapse those quads to a point.
-        bool const paneDiag = isPaneLike(name) && gPaneDiag.load(std::memory_order_relaxed) > 0;
+        bool const paneDiag = paneLike && gPaneDiag.load(std::memory_order_relaxed) > 0;
         if (paneDiag && gPaneDiag.fetch_sub(1) > 0) {
             V3 mn{INFINITY, INFINITY, INFINITY}, mx{-INFINITY, -INFINITY, -INFINITY};
             for (auto const& v : p)
@@ -808,7 +818,7 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
                        pos.x, pos.y, pos.z, q - begin, int(face), (mn.x - origin.x) / sc.x, (mn.y - origin.y) / sc.y,
                        (mn.z - origin.z) / sc.z, (mx.x - origin.x) / sc.x, (mx.y - origin.y) / sc.y, (mx.z - origin.z) / sc.z, cu, cv);
         }
-        if ((face == core::Dir::Up || face == core::Dir::Down) && isPaneLike(name)) {
+        if ((face == core::Dir::Up || face == core::Dir::Down) && paneLike) {
             float const ly = (p[0].y - origin.y) / sc.y;
             bool const  up = face == core::Dir::Up;
             if (std::abs(ly - (up ? 1.0f : 0.0f)) < 1e-3f) {
@@ -825,7 +835,7 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
         // wins. Overlays are collected separately: each one that matches is drawn.
         Live const*              best = nullptr;
         UvRect                   source{};
-        std::vector<std::pair<Live const*, UvRect>> overlays;
+        overlays.clear();
         auto consider = [&](Live const& l, UvRect const& src) {
             if (!(l.rule->faces & core::dirBit(face)) || !heightOk(*l.rule, pos.y)) return;
             if (!l.biomes.any() && !core::biomeOk(l.biomes, biomeAt())) return;
@@ -836,22 +846,20 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
             }
             if (!best || l.rule->weight > best->rule->weight) best = &l, source = src;
         };
-        for (int i : snap->byTile)
-            for (auto const& r : snap->live[size_t(i)].sources)
-                if (r.contains(cu, cv)) {
-                    consider(snap->live[size_t(i)], r);
-                    break;
-                }
-        if (byName != snap->byBlock.end())
+        snap->byTile.visit(cu, cv, [&](size_t i, UvRect const& r) { consider(snap->live[i], r); });
+        if (byName != snap->byBlock.end()) {
+            std::optional<UvRect> faceSource;
             for (int i : byName->second) {
                 auto const& l = snap->live[size_t(i)];
-                if (!statesOk(l.matchAny, l.matchStates, nameOf(block), region, pos)) continue;
-                consider(l, faceTexture(block, int(face)));
+                if (!statesOk(l.matchAny, l.matchStates, name, region, pos)) continue;
+                if (!faceSource) faceSource = faceTexture(block, int(face));
+                consider(l, *faceSource);
             }
+        }
         // Overlays first: they copy the quad as it is now (before a split moves it).
         // Not on grass blocks: their alpha is a tint mask, so an overlay's see-through
         // pixels cannot be drawn there.
-        if (tintMasked(block)) overlays.clear();
+        if (!overlays.empty() && tintMasked(block)) overlays.clear();
         for (auto const& [ov, ovSource] : overlays) {
             auto const& r = *ov->rule;
             std::vector<int> tiles;
@@ -889,10 +897,12 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
         if (!best) continue;
         auto const& rule = *best->rule;
 
-        std::vector<std::pair<core::Range, UvRect>> parts;
+        // 整面仅一片，compact 最多四个象限；不在逐面路径分配临时数组。
+        std::array<TilePart, core::kQuarters.size()> parts;
+        size_t count = 0;
         auto whole = [&](int tile) {
             if (tile < 0 || size_t(tile) >= best->tiles.size() || !best->tiles[size_t(tile)].valid()) return;
-            parts.push_back({{0, 0, 1, 1}, best->tiles[size_t(tile)]});
+            parts[count++] = {{0, 0, 1, 1}, best->tiles[size_t(tile)]};
         };
         switch (rule.method) {
         case core::Method::Compact: {
@@ -906,7 +916,7 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
                 for (size_t i = 0; i < 4; ++i) {
                     int const t = quarters[i];
                     if (size_t(t) < best->tiles.size() && best->tiles[size_t(t)].valid())
-                        parts.push_back({core::kQuarters[i], best->tiles[size_t(t)]});
+                        parts[count++] = {core::kQuarters[i], best->tiles[size_t(t)]};
                 }
             break;
         }
@@ -938,12 +948,12 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
         }
         default: break;
         }
-        if (parts.empty()) continue;
-        if (parts.size() > 1 && tess.mApplyTransform) parts.resize(1); // cannot add quads through a transform
+        if (!count) continue;
+        if (count > 1 && tess.mApplyTransform) count = 1; // cannot add quads through a transform
         if (gLog && gDiag.load(std::memory_order_relaxed) > 0 && gDiag.fetch_sub(1) > 0)
             gLog->info("CTM: {} @({},{},{}) face {} rule {} -> {} part(s)", name, pos.x, pos.y, pos.z, int(face), rule.file,
-                       parts.size());
-        writeQuads(tess, q, origin, facing.side, parts);
+                       count);
+        writeQuads(tess, q, origin, facing.side, {parts.data(), count});
     }
 }
 
@@ -988,10 +998,11 @@ std::string queryFace(Block const& block, int face, std::uint8_t neighbours, int
                                            core::Dir::Up, core::Dir::North, core::Dir::South};
     static constexpr int       kSlot[6] = {4, 5, 0, 1, 2, 3};
     if (face < 0 || face >= 6) return {};
-    auto const snap = snapshot();
+    auto const snap = gSnap.read(tCache.reader);
     if (!snap) return {};
     try {
-        std::string const name = nameOf(block);
+        NameScope const names;
+        auto const& name = nameOf(block);
         UvRect const      source = faceTexture(block, kSlot[face]);
         Live const*       best = nullptr;
         auto const        dir = kFace[face];
@@ -1003,14 +1014,7 @@ std::string queryFace(Block const& block, int face, std::uint8_t neighbours, int
         bool const sourceValid = source.valid();
         float const cu = (source.u0 + source.u1) * 0.5f;
         float const cv = (source.v0 + source.v1) * 0.5f;
-        if (sourceValid) {
-            for (int i : snap->byTile)
-                for (auto const& r : snap->live[size_t(i)].sources)
-                    if (r.contains(cu, cv)) {
-                        consider(snap->live[size_t(i)]);
-                        break;
-                    }
-        }
+        if (sourceValid) snap->byTile.visit(cu, cv, [&](size_t i, UvRect const&) { consider(snap->live[i]); });
         auto const byName = snap->byBlock.find(name);
         if (byName != snap->byBlock.end())
             for (int i : byName->second) {

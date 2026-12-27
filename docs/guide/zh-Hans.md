@@ -59,7 +59,7 @@ Tessera 是 Minecraft 基岩版的客户端模组（Windows、LeviLamina）。�
 ### 给玩家和作者
 - **Tessera 资源包文件夹** `mods/Tessera/resourcepacks/`：放给 Tessera 用的 `.mcpack`（或解开的基岩版资源包文件夹），也可以放 Java 版资源包的 `.zip` 或解开的文件夹（见[声明](#关于-java-版资源包声明)）。Java 格式的文件只从这里读取；其他基岩版内容不会从这里加载。新放进去的会启用。在世界里按 **F3+P** 打开 Tessera 的资源包窗口（排法和 Java 版一样：左边是可用的、右边是已启用的，上面的优先，显示每个包的 `pack_icon.png`，以及 `manifest.json` 里的名称和说明）；按“完成”把选择保存到 `mods/Tessera/data/resourcepacks.json` 并重新加载。第二个页签“全局资源”用同样的方式列出游戏的全局资源，也能在世界里直接开关、排顺序。这些由游戏读取，里面的 Java 文件不会生效；含有 Java 文件的会标出来，按“复制到 Tessera 文件夹”就能把启用中的复制过去（原来的保留）。装了 [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) 的话，它的 Tessera“设置”按钮也会打开同一个窗口。
 - **F3+R**：不离开世界重新加载资源包（实验性）。
-- **窗口语言**：右上角可以选繁體中文、简体中文、English、日本語；没选过就跟游戏的语言。
+- **窗口语言**：右上角可以选中文简体、中文繁體、English、日本語；本地开发版默认简体中文，已保存的选择优先。
 - **示例资源包：**[发布页面](https://github.com/AFAlimru/Tessera/releases/latest)的 `TesseraRedstoneInfo.mcpack`，用像素数字显示红石信号、音高、各种等级、附魔与药水等级，加上液体流向箭头、无缝玻璃、3D 工作台和灯笼。内容全部由 Tessera 自己的脚本（`tools/make_info_pack.py`）画出。
 - **tessera-tool**：不用开游戏就能检查、预览、打包资源包（[见下方](#tessera-tool)）。
 
@@ -74,7 +74,7 @@ Tessera 是 Minecraft 基岩版的客户端模组（Windows、LeviLamina）。�
 ## 怎么运作
 
 1. **读取。** Tessera 只从自己的文件夹 `mods/Tessera/resourcepacks/` 里启用的资源包读取 Java 文件，上面的优先。“全局资源”、世界或服务器的资源包归游戏管，Tessera 只用到其中的基岩版贴图（Java 模型要的贴图自己的包里没有时）和 [`state_textures.json`](../api.md) 规则。不需要安装 Java 版。资源包用到的原版方块状态、物品定义和模型，Tessera 都有自己写的替代品（对应 Java 1.21.11），用游戏本身的基岩版贴图绘制。玩家装了 Java 版（`%APPDATA%\.minecraft\versions`）时，改用它的原版文件和贴图（只读取、不复制）。
-2. **烘焙。** 资源包动到的每个方块，它的每个 Java 方块状态，都会对应到基岩版的方块和状态（用 Chunker 的 Java→基岩版对照表）。每个状态的模型会被“烘焙”：
+2. **烘焙。** 本地开发版枚举 Java 源状态，再由外部静态链接的 StructGen `BlockMap` 返回基岩版方块和状态。未映射的方块不替换。每个状态的模型会被“烘焙”：
    - 普通的方块变成六个面的图；
    - 其他形状变成一组带自己图片的四边形。
    图片加入游戏的地形图集。结果按方块存在 `mods/Tessera/data/bake/`，每个方块连同它读过的文件：重新加载时只重算文件有变的方块，用过的材质包组合换回来不必重算。最多存 256 MB（`data/settings.json` 的 `"bakeCacheMB"` 可改），超过时先丢最久没用的组合。烘焙最多分给 6 条线程，内存少的机器会自动少用几条（`"bakeThreads"` 可改；设 1 最省内存）。检查存档时，大小和修改时间都没变的文件不会重读；`"bakeFullCheck": true` 改成全部重读。

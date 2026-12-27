@@ -96,8 +96,6 @@ std::string cubeOf(std::string const& down, std::string const& up, std::string c
 
 } // namespace
 
-std::string blocksStamp() { return __DATE__ " " __TIME__; }
-
 void addBlockStandIns(std::map<std::string, std::string>& m) {
     // Comparators: the slab, two torches at the back, the front torch (lit while subtracting).
     for (bool on : {false, true})

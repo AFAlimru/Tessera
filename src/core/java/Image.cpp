@@ -1,4 +1,5 @@
 #include "core/java/JavaPack.h"
+#include "core/java/Thumbnail.h"
 
 #include <cstring>
 
@@ -34,6 +35,16 @@ std::optional<Image> decodePng(std::string const& bytes) {
     std::memcpy(image.pixels.data(), data, image.pixels.size() * 4);
     stbi_image_free(data);
     return image;
+}
+
+std::optional<Image> decodeMenuPng(std::string const& bytes) {
+    constexpr int kMaxSide = 1024; // 沿用旧菜单的图标边长限制，改在像素分配前判断
+    constexpr size_t kMaxBytes = 8u << 20;
+    if (bytes.empty() || bytes.size() > kMaxBytes) return {};
+    int w{}, h{}, channels{};
+    if (!stbi_info_from_memory(reinterpret_cast<stbi_uc const*>(bytes.data()), int(bytes.size()), &w, &h, &channels)
+        || w <= 0 || h <= 0 || w > kMaxSide || h > kMaxSide) return {};
+    return decodePng(bytes);
 }
 
 std::string encodePng(Image const& image) {

@@ -11,14 +11,10 @@
 namespace tessera::java {
 namespace detail {
 void addBlockStandIns(std::map<std::string, std::string>& m); // BuiltinBlocks.cpp
-std::string blocksStamp();
 void addShapeStandIns(std::map<std::string, std::string>& m); // BuiltinShapes.cpp
-std::string shapesStamp();
-std::string statesStamp(); // BuiltinStates.cpp
 std::string renamedBlockTexture(std::string_view name); // BedrockNames.cpp
 }
 
-std::string builtinStamp() { return std::string(__DATE__ " " __TIME__ " ") + detail::blocksStamp() + " " + detail::shapesStamp() + " " + detail::statesStamp(); }
 namespace {
 
 std::string cube(std::string_view down, std::string_view up, std::string_view north, std::string_view south,

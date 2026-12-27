@@ -1,0 +1,9 @@
+{
+    "default": "latest",
+    "profiles": [
+        {"version":"1.21.4",  "format":46, "dataVersion":4189},
+        {"version":"1.21.11", "format":75, "dataVersion":4671},
+        {"version":"26.1.2",  "format":84, "dataVersion":4790},
+        {"version":"26.3",    "format":97, "dataVersion":5023}
+    ]
+}

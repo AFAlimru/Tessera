@@ -1,0 +1,144 @@
+#include "core/java/BakeModel.h"
+
+#include "core/java/BakeJson.h"
+#include "core/java/JavaPack.h"
+
+#include <format>
+
+namespace tessera::java::baking {
+namespace {
+
+void readDisplay(Model& m, Json const& j) {
+    if (auto l = j.find("gui_light"); l != j.end() && l->is_string()) m.guiLight = l->get<std::string>();
+    auto d = j.find("display");
+    if (d == j.end() || !d->is_object()) return;
+    for (auto const& [ctx, g] : d->items()) {
+        if (!g.is_object()) continue;
+        std::array<double, 9> t{0, 0, 0, 0, 0, 0, 1, 1, 1};
+        auto read = [&](char const* key, size_t at) {
+            auto v = g.find(key);
+            if (v == g.end() || !v->is_array() || v->size() < 3) return;
+            for (size_t i = 0; i < 3; ++i)
+                if ((*v)[i].is_number()) t[at + i] = (*v)[i].get<double>();
+        };
+        read("rotation", 0);
+        read("translation", 3);
+        read("scale", 6);
+        m.display[ctx] = t;
+        if (ctx == "gui") m.gui = t;
+    }
+}
+
+std::string spriteOf(Json const& v) {
+    if (v.is_object()) return v.value("sprite", std::string{});
+    if (v.is_string()) return v.get<std::string>();
+    return {};
+}
+
+P3 vec(Json const& v) {
+    if (!v.is_array() || v.size() < 3) return {};
+    return {v[0].get<double>(), v[1].get<double>(), v[2].get<double>()};
+}
+
+Face parseFace(Json const& fc) {
+    Face face;
+    face.texture = spriteOf(fc.value("texture", Json("")));
+    if (auto uv = fc.find("uv"); uv != fc.end() && uv->is_array() && uv->size() >= 4) {
+        face.hasUv = true;
+        for (int i = 0; i < 4; ++i) face.uv[i] = (*uv)[size_t(i)].get<double>();
+    }
+    face.rotation  = fc.value("rotation", 0);
+    face.cullface  = fc.value("cullface", std::string{});
+    face.tintindex = fc.value("tintindex", -1);
+    return face;
+}
+
+std::vector<Element> parseElements(Json const& list) {
+    std::vector<Element> out;
+    out.reserve(list.size());
+    for (auto const& e : list) {
+        Element el;
+        el.from  = vec(e.value("from", Json::array()));
+        el.to    = vec(e.value("to", Json::array()));
+        el.shade = e.value("shade", true);
+        if (auto r = e.find("rotation"); r != e.end() && r->is_object()) {
+            Turn t;
+            t.angle   = r->value("angle", 0.0);
+            auto ax   = r->value("axis", std::string("y"));
+            t.axis    = ax.empty() ? 'y' : ax[0];
+            t.rescale = r->value("rescale", false);
+            if (auto o = r->find("origin"); o != r->end()) t.origin = vec(*o);
+            el.turn = t;
+        }
+        if (auto f = e.find("faces"); f != e.end() && f->is_object())
+            for (auto const& [dir, fc] : f->items()) el.faces.emplace_back(dir, parseFace(fc));
+        out.push_back(std::move(el));
+    }
+    return out;
+}
+
+// 子模型替换整个 elements，但只覆盖自己声明的贴图键和展示场景。
+ModelPtr inherit(Json const& j, ModelPtr const& base) {
+    auto model = base ? std::make_shared<Model>(*base) : std::make_shared<Model>();
+    readDisplay(*model, j);
+    if (auto t = j.find("textures"); t != j.end() && t->is_object())
+        for (auto const& [k, v] : t->items()) model->textures[k] = TextureRef{spriteOf(v), v.is_string()};
+    if (auto e = j.find("elements"); e != j.end() && e->is_array())
+        model->elements = std::make_shared<std::vector<Element> const>(parseElements(*e));
+    return model;
+}
+
+std::string parentOf(Json const& j) {
+    auto parent = j.value("parent", std::string{});
+    if (stripNs(parent).starts_with("builtin/")) return {};
+    return parent;
+}
+
+} // namespace
+
+std::string stripNs(std::string_view name) {
+    auto const colon = name.find(':');
+    return std::string(colon == std::string_view::npos ? name : name.substr(colon + 1));
+}
+
+std::optional<std::string> resolveRef(Model const& m, std::string ref) {
+    // Java 的面允许省略贴图键的 #，例如原版 heavy_core。
+    if (!ref.starts_with("#") && m.textures.contains(ref)) ref.insert(ref.begin(), '#');
+    constexpr int kMaxTextureRefs = 8; // 沿用烘焙器的贴图引用链上限
+    for (int i = 0; i < kMaxTextureRefs; ++i) {
+        if (!ref.starts_with("#")) return ref;
+        auto it = m.textures.find(ref.substr(1));
+        ref     = it == m.textures.end() ? std::string{} : it->second.value;
+    }
+    return std::nullopt;
+}
+
+ModelPtr readNamedModel(Assets const& pack, Assets const* vanilla, std::string const& name,
+                        ParentLookup const& parent, std::vector<std::string>& problems) {
+    auto const path = "assets/minecraft/models/" + name + ".json";
+    auto j = parseJson(pack.read(path));
+    if (!j && vanilla) j = parseJson(vanilla->read(path));
+    if (!j || !j->is_object()) j = parseJson(builtinModel(name));
+    if (!j || !j->is_object()) throw MissingModel{name};
+    ModelPtr base;
+    if (auto ref = parentOf(*j); !ref.empty()) {
+        try {
+            base = parent(ref);
+        } catch (MissingModel const&) {
+            // 有自带几何的具名模型即使找不到父模型也能绘制。
+            if (!j->contains("elements")) throw;
+            problems.push_back(std::format("{}: parent {} not found (ignored)", name, stripNs(ref)));
+        }
+    }
+    return inherit(*j, base);
+}
+
+ModelPtr readIconFile(Assets const& pack, std::string const& path, ParentLookup const& parent) {
+    auto j = parseJson(pack.read(path));
+    if (!j || !j->is_object()) return nullptr;
+    auto const ref = parentOf(*j);
+    // 指定路径的 CIT 模型缺父级时由图标入口回退，不能按具名模型忽略。
+    return inherit(*j, ref.empty() ? nullptr : parent(ref));
+}
+
+} // namespace tessera::java::baking
