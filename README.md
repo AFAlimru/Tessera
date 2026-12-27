@@ -2,14 +2,37 @@
 
 # Tessera
 
-LeviLamina client mod for Minecraft Bedrock (1.26.60, Windows): resource packs can use the **Java Edition resource pack format** for blocks and items — block states, 3D models, OptiFine connected textures and CIT, 1.21.4 item definitions, labPBR — on top of everything they already do as Bedrock packs. Packs go in `mods/Tessera/resourcepacks/`, the only place Java-format files are read from.
+**Website: [tessera.yubingserver.top](https://tessera.yubingserver.top)** · [Download](https://tessera.yubingserver.top/download/tessera/latest) · [Browse packs](https://tessera.yubingserver.top/packs) · [News](https://tessera.yubingserver.top/news)
+
+Tessera is a mod for Minecraft Bedrock on Windows that lets resource packs use the **Java Edition formats**: blocks that change with their state, 3D models, seamless glass, item icons that follow rules, and PBR. Without the mod, a Bedrock pack made for Tessera still works as a plain Bedrock pack.
+
+## What packs can use
+
+| Feature | Files |
+| --- | --- |
+| Block states: a model and texture for each state, turned or picked at random | `blockstates/*.json` |
+| 3D block models from Blockbench, in the world, in hand and in the inventory | `models/block/*.json` |
+| Connected textures (OptiFine CTM): seamless glass, patterns, overlays | `optifine/ctm` |
+| Item icons that change with name, enchantment, damage and more | `optifine/cit`, `items/*.json` (1.21.4) |
+| Normal and shine maps (labPBR) | `*_n.png`, `*_s.png` |
+
+Tessera also works out states Bedrock keeps hidden, such as note pitch and pane connections, and other mods can hand it block data of their own.
+
+## Install
+
+Needs Windows, Minecraft Bedrock 1.26.60 and [LeviLamina](https://github.com/LiteLDev/LeviLamina) (easiest with [LeviLauncher](https://github.com/LiteLDev/LeviLauncher)).
+
+1. Search for Tessera in LeviLauncher's mod browser, or [download it](https://tessera.yubingserver.top/download/tessera/latest) and unpack it into the instance's `mods/Tessera/`.
+2. Put packs in `mods/Tessera/resourcepacks/`. This is the only place Java-format files are read from. Tessera's example pack `TesseraRedstoneInfo.mcpack` is on the [release page](https://github.com/AFAlimru/Tessera/releases/latest).
+3. In a world, press **F3+P** to switch packs on and off, or **F3+R** to reload them.
 
 > **Java Edition packs** (`.zip`) can go there too. They were made for Java Edition, not for Tessera or Bedrock: some of their content may be missing or look different. Please don't report problems to their authors, and follow the author's license. Tessera does not include or distribute any of them. Use them at your own risk: Tessera's author is not responsible for any problems.
 
-**Guide** (what it can do, how it works, making packs, tool, API):
-[English](docs/guide/en.md) · [简体中文](docs/guide/zh-Hans.md) · [繁體中文](docs/guide/zh-Hant.md)
+## Guide and more
 
-More: [rules and states](docs/api.md) · [C API for mods](docs/reference/abi.en.md) ([中文](docs/reference/abi.md)) · [roadmap](docs/roadmap.md) · [research notes](docs/research-report.md)
+- **Guide** (features, making packs, tool, API): [English](docs/guide/en.md) · [简体中文](docs/guide/zh-Hans.md) · [繁體中文](docs/guide/zh-Hant.md)
+- **[Tessera Studio](https://github.com/AFAlimru/Tessera-Studio)**: a Windows editor for making Tessera packs, with a live 3D preview.
+- **Reference:** [rules and states](docs/api.md) · [C API for mods](docs/reference/abi.en.md) ([中文](docs/reference/abi.md)) · [roadmap](docs/roadmap.md) · [research notes](docs/research-report.md)
 
 ## Build
 
