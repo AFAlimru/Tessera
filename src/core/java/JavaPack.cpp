@@ -2,6 +2,7 @@
 // Pillow's (QUAD/AFFINE transforms with nearest sampling, alpha_composite) so the
 // output matches the Python prototype.
 #include "core/java/JavaPack.h"
+#include "core/JsonDepth.h"
 #include "core/java/BakeJson.h"
 #include "core/java/BakeModelCache.h"
 #include "core/java/Profiles.h"
@@ -10,6 +11,7 @@
 #include "core/item/ItemDef.h"
 
 #include <algorithm>
+#include <numeric>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -514,11 +516,15 @@ public:
     std::optional<Image> guiIcon(Model const& m, std::vector<uint32_t> const& tints) {
         constexpr int kOut = 64, kSuper = 2, kW = kOut * kSuper;
         constexpr double kPi = 3.14159265358979323846;
-        // Blocks' own view (block/block), when the model chain has none and looks like a block.
-        std::array<double, 9> t = m.gui ? *m.gui : std::array<double, 9>{30, 225, 0, 0, 0, 0, 0.625, 0.625, 0.625};
-        bool const            side = m.guiLight != "front";
-        double const rx = t[0] * kPi / 180, ry = t[1] * kPi / 180, rz = t[2] * kPi / 180;
+        // No display.gui anywhere in the chain: Java shows the model as it is, from the south, filling the slot.
+        std::array<double, 9> const t = m.gui ? *m.gui : kPlainView;
+        // Java's lights for items in slots (Lighting.ITEMS_3D, or ITEMS_FLAT for "gui_light": "front"),
+        // x right, y up, z to the viewer: 0.4 plus 0.6 of each light falling on the face.
         using V = std::array<double, 3>;
+        bool const front  = m.guiLight == "front";
+        V const    light0 = front ? V{-0.22252, 0.17150, 0.95973} : V{-0.93344, 0.26269, -0.24430};
+        V const    light1 = front ? V{-0.21501, 0.97183, 0.09657} : V{-0.10357, 0.97661, 0.18845};
+        double const rx = t[0] * kPi / 180, ry = t[1] * kPi / 180, rz = t[2] * kPi / 180;
         auto turn = [&](V v) { // Rx * Ry * Rz
             v = {v[0] * std::cos(rz) - v[1] * std::sin(rz), v[0] * std::sin(rz) + v[1] * std::cos(rz), v[2]};
             v = {v[0] * std::cos(ry) + v[2] * std::sin(ry), v[1], -v[0] * std::sin(ry) + v[2] * std::cos(ry)};
@@ -564,7 +570,8 @@ public:
                 V const   e1{c1.x - c0.x, c1.y - c0.y, c1.z - c0.z}, e2{c3.x - c0.x, c3.y - c0.y, c3.z - c0.z};
                 V const   raw{e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
                 double const way = (raw[0] * (*d)[0] + raw[1] * (*d)[1] + raw[2] * (*d)[2] >= 0 ? 1.0 : -1.0) * (flipped ? -1.0 : 1.0);
-                std::array<V, 4> s;
+                std::array<V, 4>  s;
+                std::array<P3, 4> own; // the corners in the model, its element turned
                 for (size_t i = 0; i < 4; ++i) {
                     P3 c = oc->corners[i];
                     if (turned) {
@@ -577,7 +584,8 @@ public:
                             if (el.turn->axis != 'z') c.z = o.z + (c.z - o.z) * k;
                         }
                     }
-                    s[i] = place(c);
+                    own[i] = c;
+                    s[i]   = place(c);
                 }
                 V const a1{s[1][0] - s[0][0], s[1][1] - s[0][1], s[1][2] - s[0][2]}, a2{s[3][0] - s[0][0], s[3][1] - s[0][1], s[3][2] - s[0][2]};
                 V       n{a1[1] * a2[2] - a1[2] * a2[1], a1[2] * a2[0] - a1[0] * a2[2], a1[0] * a2[1] - a1[1] * a2[0]};
@@ -585,7 +593,18 @@ public:
                 if (len < 1e-12) continue;
                 for (auto& c : n) c *= way / len;
                 if (n[2] <= 1e-6) continue; // faces away from the viewer
-                double const shade = !el.shade ? 1.0 : side ? std::clamp(0.78 + 0.26 * n[1] - 0.14 * n[0], 0.5, 1.0) : 1.0;
+                // Java lights a face by the axis nearest to its direction; "shade": false is for blocks only.
+                V const m1{own[1].x - own[0].x, own[1].y - own[0].y, own[1].z - own[0].z}, m2{own[3].x - own[0].x, own[3].y - own[0].y, own[3].z - own[0].z};
+                V const out{(m1[1] * m2[2] - m1[2] * m2[1]) * way, (m1[2] * m2[0] - m1[0] * m2[2]) * way, (m1[0] * m2[1] - m1[1] * m2[0]) * way};
+                V       axis{0, -1, 0};
+                double  nearest = -out[1];
+                for (V const& a : {V{0, 1, 0}, V{0, 0, -1}, V{0, 0, 1}, V{-1, 0, 0}, V{1, 0, 0}})
+                    if (double const along = out[0] * a[0] + out[1] * a[1] + out[2] * a[2]; along > nearest + 1e-9) nearest = along, axis = a;
+                for (size_t i = 0; i < 3; ++i)
+                    if (t[6 + i] < 0) axis[i] = -axis[i];
+                axis = turn(axis);
+                auto lit = [&](V const& l) { return std::max(0.0, l[0] * axis[0] + l[1] * axis[1] + l[2] * axis[2]); };
+                double const shade = std::min(1.0, 0.4 + 0.6 * (lit(light0) + lit(light1)));
                 uint32_t const tint = fc.tintindex >= 0 && size_t(fc.tintindex) < tints.size() ? tints[size_t(fc.tintindex)] : 0xFFFFFFu;
                 auto px = [&](size_t i) { return V{(s[i][0] + 0.5) * kW, (0.5 - s[i][1]) * kW, s[i][2]}; };
                 double const sw = tex->width / 16.0, sh = tex->height / 16.0;
@@ -875,6 +894,35 @@ public:
         return flatIcon(*m, tints);
     }
 
+    static constexpr std::array<double, 9> kPlainView{0, 0, 0, 0, 0, 0, 1, 1, 1};
+
+    // A flat item's picture put where the model's display.gui puts it (amethyst buds sit 2 pixels up).
+    static Image placeFlat(Image const& icon, std::optional<std::array<double, 9>> const& view, uint32_t empty = 0u) {
+        std::array<double, 9> const t = view ? *view : kPlainView;
+        if (t[0] == 0 && t[1] == 0 && t[2] == 0 && t[3] == 0 && t[4] == 0 && t[6] == 1 && t[7] == 1) return icon;
+        constexpr double kPi = 3.14159265358979323846;
+        double const x = t[0] * kPi / 180, y = t[1] * kPi / 180, z = t[2] * kPi / 180;
+        // The picture's plane seen from the front: the first two rows and columns of Rx * Ry * Rz * scale.
+        double const a = std::cos(y) * std::cos(z) * t[6], b = -std::cos(y) * std::sin(z) * t[7];
+        double const c = (std::sin(x) * std::sin(y) * std::cos(z) + std::cos(x) * std::sin(z)) * t[6];
+        double const d = (-std::sin(x) * std::sin(y) * std::sin(z) + std::cos(x) * std::cos(z)) * t[7];
+        double const det = a * d - b * c;
+        int const    w   = icon.width;
+        double const px  = t[3] * w / 16, py = t[4] * w / 16;
+        bool const   moved = t[0] == 0 && t[1] == 0 && t[2] == 0 && t[6] == 1 && t[7] == 1 && px == std::floor(px) && py == std::floor(py);
+        int const    size  = moved ? w : std::max(w, 64); // whole pixels stay as they are
+        Image        out   = blank(size, size);
+        for (auto& p : out.pixels) p = empty;
+        if (std::abs(det) < 1e-6) return out;
+        for (int oy = 0; oy < size; ++oy)
+            for (int ox = 0; ox < size; ++ox) {
+                double const vx = (ox + 0.5) / size - 0.5 - t[3] / 16, vy = 0.5 - (oy + 0.5) / size - t[4] / 16;
+                double const mx = (d * vx - b * vy) / det + 0.5, my = 0.5 - (a * vy - c * vx) / det;
+                int const    sx = int(std::floor(mx * w)), sy = int(std::floor(my * w));
+                if (sx >= 0 && sy >= 0 && sx < w && sy < w) out.pixels[size_t(oy) * size_t(size) + size_t(ox)] = icon.at(sx, sy);
+            }
+        return out;
+    }
     std::optional<Image> flatIcon(Model const& model, std::vector<uint32_t> const& tints) {
         Model const* const m = &model;
         // item/generated: layer0, layer1, ... on top of each other, at the largest size.
@@ -887,17 +935,14 @@ public:
         }
         if (layers.empty()) return std::nullopt;
         int size = 0;
-        for (auto const* l : layers) size = std::max(size, l->width);
+        for (auto const* l : layers) size = std::max({size, l->width, l->height});
         Image out = blank(size, size);
         for (size_t li = 0; li < layers.size(); ++li) {
             auto const*    l    = layers[li];
             uint32_t const tint = li < tints.size() ? tints[li] : 0xFFFFFFu;
-            int const      s    = std::max(1, size / std::max(1, l->width));
             for (int y = 0; y < size; ++y)
                 for (int x = 0; x < size; ++x) {
-                    int const sx = x / s, sy = y / s;
-                    if (sx >= l->width || sy >= l->height) continue;
-                    uint32_t px = l->at(sx, sy);
+                    uint32_t px = l->at(x * l->width / size, y * l->height / size); // every layer fills the slot
                     if (tint != 0xFFFFFFu) { // image is RGBA (R low), tints are 0xRRGGBB
                         auto ch = [&](int sh, int tsh) { return ((((px >> sh) & 0xFF) * ((tint >> tsh) & 0xFF) + 127) / 255) << sh; };
                         px = ch(0, 16) | ch(8, 8) | ch(16, 0) | (px & 0xFF000000u);
@@ -905,7 +950,7 @@ public:
                     out.pixels[size_t(y) * size_t(size) + size_t(x)] = over(out.pixels[size_t(y) * size_t(size) + size_t(x)], px);
                 }
         }
-        return out;
+        return placeFlat(out, m->gui);
     }
 
     std::optional<std::pair<Image, Image>> flatPbr(std::string const& ref) {
@@ -920,7 +965,7 @@ public:
         }
         if (layers.empty()) return std::nullopt;
         int size = 0;
-        for (auto const& l : layers) size = std::max(size, l.first->width);
+        for (auto const& l : layers) size = std::max({size, l.first->width, l.first->height});
         Image n = blank(size, size), s = blank(size, size);
         for (auto& p : n.pixels) p = 0xFFFF8080u; // flat, no occlusion
         for (auto& p : s.pixels) p = 0xFF000000u; // rough, not metal, not glowing
@@ -929,18 +974,17 @@ public:
             Maps const* maps = pbrMaps(name, *l);
             if (!maps) continue;
             any = true;
-            int const sc = std::max(1, size / std::max(1, l->width));
             for (int y = 0; y < size; ++y)
                 for (int x = 0; x < size; ++x) {
-                    int const sx = x / sc, sy = y / sc;
-                    if (sx >= l->width || sy >= l->height || (l->at(sx, sy) >> 24) == 0) continue;
+                    int const sx = x * l->width / size, sy = y * l->height / size;
+                    if ((l->at(sx, sy) >> 24) == 0) continue;
                     size_t const at = size_t(y) * size_t(size) + size_t(x);
                     n.pixels[at] = maps->n.at(sx, sy);
                     s.pixels[at] = maps->s.at(sx, sy);
                 }
         }
         if (!any) return std::nullopt;
-        return std::pair<Image, Image>{std::move(n), std::move(s)};
+        return std::pair<Image, Image>{placeFlat(n, m->gui, 0xFFFF8080u), placeFlat(s, m->gui, 0xFF000000u)};
     }
 
     // The labPBR maps of a texture (by Java name), each sized like the texture; nullopt
@@ -1021,6 +1065,34 @@ public:
         if (!n) std::fill(m.n.pixels.begin(), m.n.pixels.end(), 0xFFFF8080u); // flat, no AO
         if (!s) std::fill(m.s.pixels.begin(), m.s.pixels.end(), 0xFF000000u); // rough, no emission
         return m;
+    }
+
+    // 把一套 labPBR 图的像素摘要混入生成的贴图名。相同底色但不同法线/MERS 必须得到
+    // 不同名字，不能只因颜色相同而共用贴图或缓存。没有任何 PBR 图时返回 0。
+    static uint64_t mixPbr(uint64_t h, Maps const* maps) {
+        uint64_t const values[2] = {maps ? hashImage(maps->n) : 0, maps ? hashImage(maps->s) : 0};
+        for (uint64_t value : values)
+            for (unsigned i = 0; i < 8; ++i) {
+                h ^= (value >> (i * 8)) & 0xFF;
+                h *= 1099511628211ull;
+            }
+        return h;
+    }
+
+    uint64_t pbrKey(std::vector<Layer const*> const& layers) {
+        uint64_t h   = 1469598103934665603ull;
+        bool     any = false;
+        for (auto const* layer : layers) {
+            Maps const* maps = layer && layer->tex ? pbrMaps(layer->texName, *layer->tex) : nullptr;
+            any |= maps != nullptr;
+            h = mixPbr(h, maps);
+        }
+        return any ? h : 0;
+    }
+
+    uint64_t pbrKey(std::string const& texName, Image const& colour) {
+        auto const* maps = pbrMaps(texName, colour);
+        return maps ? mixPbr(1469598103934665603ull, maps) : 0;
     }
 
     // One channel set of the maps laid out like the colour image: each layer's map, masked by
@@ -1222,9 +1294,12 @@ private:
         if (!img && data) {
             img = decodePng(*data);
             if (img && img->height > img->width) {
-                // Only a texture with an animation .mcmeta is a strip of frames (use the first).
+                // Only a texture with an animation .mcmeta is a strip of frames (the image is the first shown).
                 auto meta = readAny("assets/minecraft/textures/" + name + ".png.mcmeta");
                 if (meta && meta->find("\"animation\"") != std::string::npos) {
+                    auto anim = readAnimation(*img, *meta);
+                    if (anim) img->pixels = anim->frames[size_t(anim->order.front().first)].pixels;
+                    img->anim   = std::move(anim);
                     img->height = img->width;
                     img->pixels.resize(size_t(img->width) * size_t(img->width));
                 }
@@ -1242,6 +1317,133 @@ private:
         return img;
     }
 
+    // The frames of a strip and how its .mcmeta plays them; null when it stands still.
+    static std::shared_ptr<Animation const> readAnimation(Image const& strip, std::string const& meta) {
+        int const  w = strip.width, count = w > 0 ? strip.height / w : 0;
+        if (nestsTooDeep(meta)) return nullptr;
+        auto const j = Json::parse(meta, nullptr, false, true);
+        if (count < 2 || !j.is_object()) return nullptr;
+        auto const a = j.find("animation");
+        if (a == j.end() || !a->is_object()) return nullptr;
+        auto number = [](Json const& o, char const* key, int other) {
+            auto const it = o.find(key);
+            return it != o.end() && it->is_number() ? int(it->get<double>()) : other;
+        };
+        if (number(*a, "width", w) != w || number(*a, "height", w) != w) return nullptr; // frames that are not square
+        auto out  = std::make_shared<Animation>();
+        int const time = std::clamp(number(*a, "frametime", 1), 1, 1200);
+        if (auto const i = a->find("interpolate"); i != a->end() && i->is_boolean()) out->interpolate = i->get<bool>();
+        if (auto const f = a->find("frames"); f != a->end() && f->is_array())
+            for (auto const& e : *f) {
+                int const index = e.is_number() ? int(e.get<double>()) : e.is_object() ? number(e, "index", -1) : -1;
+                if (index >= 0 && index < count)
+                    out->order.emplace_back(index, e.is_object() ? std::clamp(number(e, "time", time), 1, 1200) : time);
+            }
+        if (out->order.empty())
+            for (int i = 0; i < count; ++i) out->order.emplace_back(i, time);
+        for (auto const& [index, ticks] : out->order) out->length += ticks;
+        if (std::all_of(out->order.begin(), out->order.end(), [&](auto const& o) { return o.first == out->order[0].first; })) return nullptr;
+        size_t const size = size_t(w) * size_t(w);
+        for (int k = 0; k < count; ++k) {
+            Image frame;
+            frame.width = frame.height = w;
+            frame.pixels.assign(strip.pixels.begin() + std::ptrdiff_t(size * size_t(k)), strip.pixels.begin() + std::ptrdiff_t(size * size_t(k + 1)));
+            out->frames.push_back(std::move(frame));
+        }
+        return out;
+    }
+
+    // An animated texture at a tick: the frame shown then, on its way to the next when it blends.
+    static Image frameAt(Animation const& a, int tick) {
+        tick %= a.length;
+        size_t k = 0;
+        while (tick >= a.order[k].second) tick -= a.order[k++].second;
+        Image out = a.frames[size_t(a.order[k].first)];
+        if (!a.interpolate || tick == 0) return out;
+        Image const&   next = a.frames[size_t(a.order[(k + 1) % a.order.size()].first)];
+        uint32_t const n = uint32_t(a.order[k].second), t = uint32_t(tick);
+        for (size_t i = 0; i < out.pixels.size(); ++i) {
+            uint32_t const p = out.pixels[i], q = next.pixels[i];
+            uint32_t       v = p & 0xFF000000u; // Java keeps the first frame's alpha
+            for (int sh : {0, 8, 16}) v |= ((((p >> sh) & 0xFF) * (n - t) + ((q >> sh) & 0xFF) * t) / n) << sh;
+            out.pixels[i] = v;
+        }
+        return out;
+    }
+
+    // Tells apart images that start alike but move differently (part of the image's name).
+    static uint64_t animationHash(std::vector<Image const*> const& used) {
+        uint64_t h = 0;
+        for (auto const* t : used) {
+            if (!t || !t->anim) continue;
+            if (!h) h = 14695981039346656037ull;
+            for (auto const& o : t->anim->order) h = stampMix(h, &o, sizeof(o));
+            h = stampMix(h, &t->anim->interpolate, sizeof(bool));
+            for (auto const& f : t->anim->frames) h = stampMix(h, f.pixels.data(), f.pixels.size() * sizeof(uint32_t));
+        }
+        return h;
+    }
+
+    // The moving form of an image drawn from animated textures: draw(tick) gives it at a tick.
+    template <class Draw>
+    void emitAnimation(std::string const& name, std::vector<Image const*> const& used, Draw&& draw) {
+        std::vector<Animation const*> anims;
+        for (auto const* t : used)
+            if (t && t->anim && std::find(anims.begin(), anims.end(), t->anim.get()) == anims.end()) anims.push_back(t->anim.get());
+        if (anims.empty()) return;
+        std::string const prefix = name + "_a";
+        if (auto it = mResult.pbrTextures.lower_bound(prefix); it != mResult.pbrTextures.end() && it->first.starts_with(prefix)) return;
+        int step = 0;
+        int64_t cycle = 1;
+        int     longest = 0;
+        bool    blend = true;
+        for (auto const* a : anims) {
+            for (auto const& [index, ticks] : a->order) step = std::gcd(step, ticks);
+            cycle   = std::min<int64_t>(std::lcm(cycle, int64_t(a->length)), 1 << 20);
+            longest = std::max(longest, a->length);
+            blend &= a->interpolate;
+        }
+        constexpr int kMaxFrames = 64;
+        if (cycle / step > kMaxFrames) cycle = longest; // together they repeat too late: the longest one's round
+        while (cycle / step > kMaxFrames) step *= 2;
+        int const count = std::max(1, int(cycle / step));
+        Image strip;
+        bool  moves = false;
+        for (int k = 0; k < count; ++k) {
+            Image const f = draw(k * step);
+            if (k == 0) strip.width = f.width, strip.height = f.height * count, strip.pixels.reserve(f.pixels.size() * size_t(count));
+            if (f.width != strip.width || f.height * count != strip.height) return;
+            moves |= k > 0 && !std::equal(f.pixels.begin(), f.pixels.end(), strip.pixels.begin());
+            strip.pixels.insert(strip.pixels.end(), f.pixels.begin(), f.pixels.end());
+        }
+        if (!moves || strip.height > 8192) return;
+        mResult.pbrTextures.emplace(std::format("{}{}{}", prefix, step, blend ? 'b' : 'f'), std::move(strip));
+    }
+    void emitAnimation(std::string const& name, std::vector<Layer const*> const& layers, int scale) {
+        std::vector<Image const*> used;
+        for (auto const* l : layers) used.push_back(l->tex);
+        if (!animationHash(used)) return;
+        emitAnimation(name, used, [&](int tick) {
+            std::vector<Image> frames;
+            std::vector<Layer> copies;
+            frames.reserve(layers.size()), copies.reserve(layers.size());
+            for (auto const* l : layers) {
+                copies.push_back(*l);
+                if (!l->tex || !l->tex->anim) continue;
+                frames.push_back(frameAt(*l->tex->anim, tick));
+                copies.back().tex = &frames.back();
+            }
+            std::vector<Layer const*> ptrs;
+            for (auto const& c : copies) ptrs.push_back(&c);
+            Image out = render(ptrs, scale);
+            // The parts drawn are remembered by their texture's address, and these textures go now.
+            for (auto const& f : frames) dropParts(&f);
+            return out;
+        });
+    }
+    void dropParts(Image const* tex) {
+        std::erase_if(mParts, [&](auto const& p) { return std::memcmp(p.first.data(), &tex, sizeof(tex)) == 0; });
+    }
     int bakeScale(std::vector<Part> const& parts) {
         int need = 1;
         for (auto const& part : parts) {
@@ -1480,14 +1682,18 @@ private:
                     Json q    = Json::object();
                     auto const tint = fc.tintindex >= 0 ? tints.find(fc.tintindex) : tints.end();
                     if (bakeTints && tint != tints.end()) {
-                        Image tinted = *tex;
-                        for (auto& px : tinted.pixels) {
-                            auto ch = [&](int sh, int t) { return uint32_t(((px >> sh) & 0xFF) * uint32_t(t) / 255u) << sh; };
-                            px = ch(0, tint->second[0]) | ch(8, tint->second[1]) | ch(16, tint->second[2]) | (px & 0xFF000000u);
-                        }
-                        q["t"] = emit(tinted);
+                        auto colour = [&](Image tinted) {
+                            for (auto& px : tinted.pixels) {
+                                auto ch = [&](int sh, int t) { return uint32_t(((px >> sh) & 0xFF) * uint32_t(t) / 255u) << sh; };
+                                px = ch(0, tint->second[0]) | ch(8, tint->second[1]) | ch(16, tint->second[2]) | (px & 0xFF000000u);
+                            }
+                            return tinted;
+                        };
+                        q["t"] = emit(colour(*tex), {}, animationHash({tex}) ^ pbrKey(stripNs(*ref), *tex));
+                        emitAnimation(q["t"].get<std::string>(), {tex}, [&](int tick) { return colour(frameAt(*tex->anim, tick)); });
                     } else {
-                        q["t"] = emit(*tex);
+                        q["t"] = emit(*tex, {}, animationHash({tex}) ^ pbrKey(stripNs(*ref), *tex));
+                        emitAnimation(q["t"].get<std::string>(), {tex}, [&](int tick) { return frameAt(*tex->anim, tick); });
                         // The texture as it is: connected-texture rules for it (matchTiles)
                         // apply to this face too.
                         addSource(q["t"].get<std::string>(), stripNs(*ref));
@@ -1784,15 +1990,18 @@ private:
         return names.contains(block);
     }
 
-    std::string emit(Image const& img, std::vector<Layer const*> const& from, std::string_view suffix = {}) {
-        std::string const name = emit(img, suffix);
+    std::string emit(Image const& img, std::vector<Layer const*> const& from, std::string_view suffix = {},
+                     uint64_t pbr = 0) {
+        std::vector<Image const*> used;
+        for (auto const* l : from) used.push_back(l->tex);
+        std::string const name = emit(img, suffix, (suffix.empty() ? animationHash(used) : 0) ^ pbr);
         for (auto const* l : from) addSource(name, l->texName);
         unitSources(name);
         return name;
     }
 
-    std::string emit(Image const& img, std::string_view suffix = {}) {
-        uint64_t const h = hashImage(img) ^ (suffix.empty() ? 0 : 0x9E3779B97F4A7C15ull);
+    std::string emit(Image const& img, std::string_view suffix = {}, uint64_t motion = 0) {
+        uint64_t const h = hashImage(img) ^ (suffix.empty() ? 0 : 0x9E3779B97F4A7C15ull) ^ motion;
         if (auto it = mEmitted.find(h); it != mEmitted.end()) {
             unitName(it->second);
             return it->second;
@@ -1842,8 +2051,9 @@ private:
                     masked = true;
                 }
             }
-            rep[std::string("*:") + face] = emit(img, all, masked ? "_grass" : "");
+            rep[std::string("*:") + face] = emit(img, all, masked ? "_grass" : "", pbrKey(all));
             emitPbr(rep[std::string("*:") + face], all, scale);
+            if (!masked) emitAnimation(rep[std::string("*:") + face], all, scale);
             // Group layers whose planes are within 0.03 of each other (overlays hug their face).
             std::vector<Layer const*> byPlane = all;
             std::stable_sort(byPlane.begin(), byPlane.end(), [](Layer const* a, Layer const* b) { return a->plane < b->plane; });
@@ -1858,8 +2068,10 @@ private:
                     for (auto const* l : ls) lo = std::min(lo, l->plane), hi = std::max(hi, l->plane);
                     Image const sub = render(ls, scale);
                     if (sub.anyOpaque()) {
-                        auto const& name = rep[std::format("*:{}@{:.4f}", face, (lo + hi) / 2)] = emit(sub, ls);
+                        auto const& name =
+                            rep[std::format("*:{}@{:.4f}", face, (lo + hi) / 2)] = emit(sub, ls, "", pbrKey(ls));
                         emitPbr(name, ls, scale);
+                        emitAnimation(name, ls, scale);
                     }
                 }
         }

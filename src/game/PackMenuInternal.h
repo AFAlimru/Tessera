@@ -40,7 +40,7 @@ void requestForm(bool global);
 bool formPending();
 void noticeJavaFiles();
 
-void apply(StackData const& data, Ids const& order, bool changed, Ids const& copy);
+void apply(StackData const& data, Ids const& order, bool changed, Ids const& copy, bool move = false);
 bool copying();
 void pollCopy();
 void stopCopy();

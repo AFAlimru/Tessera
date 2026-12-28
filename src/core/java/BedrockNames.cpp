@@ -173,6 +173,16 @@ std::optional<Image> bedrockAsJava(std::string const& javaTexture, std::function
         }
         return load(base); // a pack's own picture under Java's name
     }
+    // Java's splash potion is an empty bottle over the tinted liquid; Bedrock has only full ones.
+    // What differs between the water and the healing one is liquid.
+    if (javaTexture == "item/splash_potion") {
+        auto       bottle = load("potion_bottle_splash");
+        auto const other  = load("potion_bottle_splash_heal");
+        if (bottle && other && bottle->width == other->width && bottle->height == other->height)
+            for (size_t i = 0; i < bottle->pixels.size(); ++i)
+                if (bottle->pixels[i] != other->pixels[i]) bottle->pixels[i] = {};
+        if (bottle) return bottle;
+    }
     for (auto const& name : bedrockTextureNames(javaTexture)) {
         auto img = load(name);
         if (!img || img->empty()) continue;

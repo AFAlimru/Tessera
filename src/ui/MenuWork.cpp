@@ -276,12 +276,13 @@ void publishApply(Apply transaction) {
     std::lock_guard lock(work.lock);
     work.apply = std::move(transaction);
 }
-bool takeApply(std::vector<std::string>& order, bool& changed, std::vector<std::string>& copy) {
+bool takeApply(std::vector<std::string>& order, bool& changed, std::vector<std::string>& copy, bool& move) {
     std::lock_guard lock(work.lock);
     if (!work.apply) return false;
     order = std::move(work.apply->order);
     changed = work.apply->changed;
     copy = std::move(work.apply->copy);
+    move = work.apply->move;
     work.apply.reset();
     return true;
 }

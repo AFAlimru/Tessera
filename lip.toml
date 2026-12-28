@@ -1,10 +1,10 @@
 format = 4
 id = "github.com/AFAlimru/Tessera"
-version = "1.3.1"
+version = "1.3.2"
 
 [info]
 name = "Tessera"
-description = "Java resource pack features for Minecraft Bedrock: block states, 3D models, connected textures (OptiFine CTM), CIT, 1.21.4 item definitions and labPBR, read straight from Java-format files inside Bedrock packs. A library for packs and mods."
+description = "Java resource pack features for Minecraft Bedrock: block states, 3D models, connected textures (OptiFine CTM), CIT, 1.21.4 item definitions, mob models and motion (CEM), animated textures and labPBR, read straight from Java-format files inside Bedrock packs. A library for packs and mods."
 tags = ["library", "visual"]
 logo = "https://raw.githubusercontent.com/AFAlimru/Tessera/main/docs/images/icon.png"
 

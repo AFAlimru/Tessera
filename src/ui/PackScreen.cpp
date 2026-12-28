@@ -23,7 +23,8 @@ View view;
 namespace {
 enum class Phase { Closed, Opening, Open, Closing, Releasing };
 std::atomic<Phase> phase{Phase::Closed};
-std::atomic<bool> externalOpen{}, testLocal{}, testGlobal{}, testCopyRequest{};
+std::atomic<bool> externalOpen{}, testLocal{}, testGlobal{};
+std::atomic<int> testCopyRequest{}; // 0 none, 1 copy, 2 move
 std::atomic<int> testTab{-1};
 std::mutex testMutex;
 std::string testName;
@@ -35,16 +36,27 @@ std::uint64_t openedGeneration{};
 // 只有核验结果逐行一致时才原地解锁；目录后台仍会复查开关顺序、同名替换和跳过项。
 bool matchesPreview(Page const& page, game::catalog::Snapshot const& data) {
     if (page.status != Status::Checking || page.on.size() + page.off.size() != data.rows.size()) return false;
-    size_t on = 0, off = 0;
+    auto const same = [](Pack const& pack, game::catalog::Row const& row) {
+        return pack.stamp == row.stamp && pack.name == row.name && pack.title == row.title
+            && pack.description == row.description && pack.javaEdition == row.javaEdition;
+    };
+    size_t onIndex = 0;
+    std::vector<bool> seenOff(page.off.size(), false);
+    size_t matchedOff = 0;
     for (auto const& row : data.rows) {
-        auto const& list = row.on ? page.on : page.off;
-        auto& index = row.on ? on : off;
-        if (index == list.size()) return false;
-        auto const& pack = list[index++];
-        if (pack.stamp != row.stamp || pack.name != row.name || pack.title != row.title
-            || pack.description != row.description || pack.javaEdition != row.javaEdition) return false;
+        if (row.on) {
+            if (onIndex == page.on.size() || !same(page.on[onIndex++], row)) return false;
+            continue;
+        }
+        // 关闭的包在界面上按名字排序，目录按保存顺序给出：按名字核对是同一批条目。
+        auto const it = std::ranges::lower_bound(page.off, row.name, {}, &Pack::name);
+        if (it == page.off.end() || it->name != row.name) return false;
+        auto const index = size_t(it - page.off.begin());
+        if (seenOff[index] || !same(*it, row)) return false;
+        seenOff[index] = true;
+        ++matchedOff;
     }
-    return true;
+    return onIndex == page.on.size() && matchedOff == page.off.size();
 }
 
 void accept(game::catalog::Snapshot data) {
@@ -88,6 +100,7 @@ void accept(menubridge::GlobalPage data) {
         pack.description = game::catalog::flatten(row.description);
         pack.java = row.java;
         pack.inFolder = ids && ids->contains(row.id);
+        pack.onlyJava = row.onlyJava;
         pack.id = std::move(row.id);
         pack.name = std::move(row.name);
         fonts::note(pack.title);
@@ -108,15 +121,16 @@ void collect() {
         if (auto data = menubridge::takeGlobal()) accept(std::move(*data));
 }
 
-bool commit(bool copy) {
-    if (!view.editable() || (copy && !canCopy()) || openedGeneration != game::folderpacks::generation()) return false;
+bool commit(bool copy, bool move) {
+    if (!view.editable() || ((copy || move) && !canCopy()) || openedGeneration != game::folderpacks::generation()) return false;
     menubridge::Apply changes;
     if (view.global.status == Status::Ready) {
         for (auto const& p : view.global.on) {
             changes.order.push_back(p.id);
-            if (copy && p.java && !p.inFolder) changes.copy.push_back(p.id);
+            if ((copy || move) && p.java && !p.inFolder) changes.copy.push_back(p.id);
         }
         changes.changed = changes.order != view.global.before;
+        changes.move = move;
     }
     if (view.local.status == Status::Ready) {
         std::vector<std::string> order;
@@ -134,7 +148,8 @@ bool commit(bool copy) {
 }
 
 void clearTests() {
-    testGlobal = testLocal = testCopyRequest = false;
+    testGlobal = testLocal = false;
+    testCopyRequest = 0;
     testTab = -1;
 }
 
@@ -157,13 +172,13 @@ void pollTests() {
         view.help = tab == 2;
         if (tab < 2) view.tab = tab;
     }
-    if (testGlobal || testCopyRequest) { view.tab = 1; view.help = false; }
+    if (testGlobal || testCopyRequest != 0) { view.tab = 1; view.help = false; }
     else if (testLocal) { view.tab = 0; view.help = false; }
     if (!view.editable()) return;
     if (testGlobal.exchange(false)) {
         std::lock_guard lock(testMutex);
         toggleTest(view.global, testName);
-    } else if (testCopyRequest.exchange(false) && canCopy()) finish(true, true);
+    } else if (int const how = testCopyRequest.exchange(0); how && canCopy()) finish(true, how == 1, how == 2);
     else if (testLocal.exchange(false)) toggleTest(view.local, {});
 }
 
@@ -199,8 +214,8 @@ bool canCopy() {
     return view.local.status == Status::Ready && view.global.status == Status::Ready
         && std::ranges::any_of(view.global.on, [](Pack const& p) { return p.java && !p.inFolder; });
 }
-void finish(bool apply, bool copy) {
-    if (apply && (phase != Phase::Open || !commit(copy))) return;
+void finish(bool apply, bool copy, bool move) {
+    if (apply && (phase != Phase::Open || !commit(copy, move))) return;
     menumetrics::closing();
     menubridge::stop();
     clearTests();
@@ -277,7 +292,7 @@ void close() {
         if (phase.compare_exchange_weak(value, Phase::Closing)) break;
 }
 bool isOpen() { return phase != Phase::Closed || menubridge::pending(); }
-void testCopy() { testCopyRequest = true; }
+void testCopy(bool move) { testCopyRequest = move ? 2 : 1; }
 void testToggleGlobalAndApply(std::string const& filter) {
     std::lock_guard lock(testMutex);
     testName = filter;

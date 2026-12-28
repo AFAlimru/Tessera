@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 
 #include <atomic>
+#include <cstddef>
 #include <mutex>
 #include <unordered_map>
 #include <utility>
@@ -80,23 +81,16 @@ std::optional<std::string> build(FluidTexture const& fluid) {
     if (order.empty())
         for (int i = 0; i < count; ++i) order.push_back(i);
     if (order.size() > 256) order.resize(256);
-    // 流动贴图：Bedrock 把半个宽度的图块平铺 2x2，方块面看的是四块相接的中点；
-    // Java 看的是帧的中点，所以取帧的中心并把两半对调。
-    bool const  tiled = fluid.flow && frame >= 4;
-    int const   half  = frame / 2;
+    // 流动贴图：游戏把整帧按 2x2 平铺（"replicate": 2），侧面取左上四分之一、顶面取中间，
+    // 与 Java 一致，所以帧原样写入。
     java::Image out;
     out.width  = frame;
     out.height = frame * int(order.size());
-    out.pixels.resize(size_t(out.width) * size_t(out.height));
-    auto from = [&](int v) {
-        if (!tiled) return v;
-        int const t = v % half;
-        return t < frame / 4 ? t + half : t;
-    };
-    for (size_t k = 0; k < order.size(); ++k)
-        for (int y = 0; y < frame; ++y)
-            for (int x = 0; x < frame; ++x)
-                out.pixels[(k * size_t(frame) + size_t(y)) * size_t(frame) + size_t(x)] = image->at(from(x), order[k] * frame + from(y));
+    out.pixels.reserve(size_t(out.width) * size_t(out.height));
+    size_t const each = size_t(frame) * size_t(frame);
+    for (int const k : order)
+        out.pixels.insert(out.pixels.end(), image->pixels.begin() + std::ptrdiff_t(each * size_t(k)),
+                          image->pixels.begin() + std::ptrdiff_t(each * size_t(k + 1)));
     int const   size = frame;
     std::string png  = java::encodePng(out);
     if (gLog) gLog->info("Java packs: {} drawn from the pack's {} ({} frame(s) of {} px)", fluid.bedrock, fluid.java, order.size(), size);

@@ -28,6 +28,10 @@ struct Texts {
     char const* javaNote;    // shown while there is one
     char const* copyNote;
     char const* copy;
+    char const* move;
+    char const* copyTip;
+    char const* moveTip;
+    char const* moveWarn;    // under moveTip, before the names of packs with Bedrock content
     char const* helpTitle;
     char const* help;
     char const* loading;

@@ -3,11 +3,13 @@
 #include "game/CitIndex.h"
 #include "game/Engine.h"
 #include "game/FolderPacks.h"
+#include "game/ItemFacts.h"
 #include "game/JavaPacks.h"
 #include "game/RenderSnapshot.h"
 
 #include "core/item/Cit.h"
 #include "core/item/ItemDef.h"
+#include "core/item/ItemIds.h"
 #include "core/java/JavaPack.h"
 
 #include "ll/api/io/Logger.h"
@@ -25,6 +27,8 @@
 #include "mc/deps/core/math/Color.h"
 #include "mc/world/item/ItemDescriptor.h"
 #include "mc/client/renderer/game/ItemInHandRenderer.h"
+#include "mc/client/renderer/blockActor/BlockActorRenderDispatcher.h"
+#include "mc/client/renderer/blockActor/BlockActorRenderer.h"
 #include "mc/deps/minecraft_renderer/renderer/MeshContext.h"
 #include "mc/deps/renderer/Camera.h"
 #include "mc/world/level/block/BlockShape.h"
@@ -32,6 +36,7 @@
 #include "mc/world/level/block/Block.h"
 #include "mc/client/gui/controls/renderers/InventoryItemRenderer.h"
 #include "mc/deps/core/utility/PropertyBag.h"
+#include "mc/deps/nbt/CompoundTag.h"
 #include "mc/deps/json/Value.h"
 #include "ll/api/service/TargetedBedrock.h"
 #include "mc/client/game/ClientInstance.h"
@@ -92,7 +97,7 @@ std::atomic<bool>           gRampSprite{false}; // the sprite is in the atlas
 
 struct Snapshot {
     CitIndex              rules;
-    std::set<std::string> items;
+    std::set<std::string> items; // Java ids, as in the packs
     // Java 1.21.4+ item model definitions (items/<id>.json) and the sprite of each model set.
     std::unordered_map<std::string, itemdef::Definition> defs;
     std::map<itemdef::ModelSet, std::string>             defSprites;
@@ -122,37 +127,10 @@ uint64_t fnv(std::string_view s) {
     return h;
 }
 
-// Java enchantment ids in Bedrock's Enchant::Type order.
-constexpr char const* kEnchants[] = {
-    "protection", "fire_protection", "feather_falling", "blast_protection", "projectile_protection", "thorns",
-    "respiration", "depth_strider", "aqua_affinity", "sharpness", "smite", "bane_of_arthropods", "knockback",
-    "fire_aspect", "looting", "efficiency", "silk_touch", "unbreaking", "fortune", "power", "punch", "flame",
-    "infinity", "luck_of_the_sea", "lure", "frost_walker", "mending", "binding_curse", "vanishing_curse", "impaling",
-    "riptide", "loyalty", "channeling", "multishot", "piercing", "quick_charge", "soul_speed", "swift_sneak",
-    "wind_burst", "density", "breach", "lunge",
-};
-
-// Java potion ids by Bedrock's potion aux value.
-constexpr char const* kPotions[] = {
-    "water", "mundane", "mundane", "thick", "awkward", "night_vision", "long_night_vision", "invisibility",
-    "long_invisibility", "leaping", "long_leaping", "strong_leaping", "fire_resistance", "long_fire_resistance",
-    "swiftness", "long_swiftness", "strong_swiftness", "slowness", "long_slowness", "water_breathing",
-    "long_water_breathing", "healing", "strong_healing", "harming", "strong_harming", "poison", "long_poison",
-    "strong_poison", "regeneration", "long_regeneration", "strong_regeneration", "strength", "long_strength",
-    "strong_strength", "weakness", "long_weakness", "wither", "turtle_master", "long_turtle_master",
-    "strong_turtle_master", "slow_falling", "long_slow_falling", "strong_slowness", "wind_charged", "weaving",
-    "oozing", "infested",
-};
-// Java effect ids by Bedrock's suspicious stew aux value.
-constexpr char const* kStewEffects[] = {
-    "night_vision", "jump_boost", "weakness", "blindness", "poison", "saturation", "saturation",
-    "fire_resistance", "regeneration", "wither", "night_vision", "blindness", "nausea",
-};
-
-int enchantIndex(std::string const& id) {
-    for (int i = 0; i < int(std::size(kEnchants)); ++i)
-        if (id == kEnchants[i]) return i;
-    return -1;
+// The Java item a stack is ("tipped_arrow" for Bedrock's arrow with a potion), as packs name it;
+// empty when Java has none.
+std::string javaId(ItemStackBase const& stack) {
+    return itemids::toJava(stack.getTypeName(), stack.getAuxValue()).value_or(std::string{});
 }
 
 // Diagnostics: which icon calls arrive, flushed per line (data/cit_diag.log).
@@ -176,14 +154,29 @@ void diag(std::string const& line) {
     gDiagFile.flush();
 }
 
+// A compass's needle or a clock's hour, 0..1 as Java has them. frame: the game's picture of it, in the
+// order of its atlas (Java's compass_00..31, clock_00..63), or -1: what the player's own shows.
+std::optional<float> liveValue(std::string_view bedrock, int frame) {
+    bool const clock = bedrock == "minecraft:clock", recovery = bedrock == "minecraft:recovery_compass";
+    if (!clock && !recovery && bedrock != "minecraft:compass") return std::nullopt;
+    int const n = clock ? 64 : 32;
+    if (frame < 0) {
+        auto  client = ll::service::getClientInstance();
+        auto* player = client ? client->getLocalPlayer() : nullptr;
+        if (!player) return std::nullopt;
+        frame = clock ? player->mClockSpriteCalc->mFrame : recovery ? player->mRecoveryCompassSpriteCalc->mFrame : player->mCompassSpriteCalc->mFrame;
+    }
+    if (frame < 0 || frame >= n) return std::nullopt;
+    return float(clock ? frame : (frame + 16) % 32) / float(n); // compass_16 is the needle straight up
+}
+
 // The CIT sprite (item atlas texture name) for a stack, or empty when no rule matches.
 // nativeBlock: the game draws this item as a block; pictures of 3D models are then left out
 // (the block's own shape, with its item-form rules, is the real thing).
 std::string matchSprite(ItemStackBase const& stack, std::shared_ptr<Snapshot const> const& snap,
-                        std::string* facts = nullptr, bool gui = true, bool nativeBlock = false) {
+                        std::string* facts = nullptr, bool gui = true, bool nativeBlock = false, int frame = -1) {
     if (!snap || !stack.mItem) return {};
-    std::string id = stack.getTypeName();
-    if (id.starts_with("minecraft:")) id = id.substr(10);
+    std::string const id = javaId(stack);
     if (!snap->items.contains(id)) return {};
     cit::Facts f;
     f.id        = id;
@@ -195,16 +188,14 @@ std::string matchSprite(ItemStackBase const& stack, std::shared_ptr<Snapshot con
         *facts = std::format("{} name {} damage {}/{} count {}", id, f.name ? "\"" + *f.name + "\"" : std::string("-"), f.damage,
                              f.maxDamage, f.count);
     f.enchantLevel = [&](std::string const& java) {
-        int const i = enchantIndex(java);
+        int const i = itemfacts::enchantIndex(java);
         return i < 0 ? 0 : EnchantUtils::getEnchantLevel(Enchant::Type(i), stack);
     };
     int const aux = stack.getAuxValue();
-    if (id == "potion" || id == "splash_potion" || id == "lingering_potion")
-        f.potion = [aux]() -> std::optional<std::string> {
-            if (aux < 0 || aux >= int(std::size(kPotions))) return std::nullopt;
-            return std::string(kPotions[aux]);
-        };
-    else if (id == "suspicious_stew" && aux >= 0 && aux < int(std::size(kStewEffects))) f.stewEffect = kStewEffects[aux];
+    if (id == "potion" || id == "splash_potion" || id == "lingering_potion") f.potion = [aux] { return itemfacts::javaPotion(aux); };
+    else if (id == "tipped_arrow") f.potion = [aux] { return itemfacts::javaTippedArrowPotion(aux); };
+    else if (id == "suspicious_stew") f.stewEffect = itemfacts::javaStewEffect(aux);
+    f.component = [&](std::string const& path) { return itemfacts::component(stack, path); };
     if (auto const* sprite = snap->rules.match(f)) return *sprite;
     // No CIT rule: the item's 1.21.4 definition, if the pack has one.
     if (auto d = snap->defs.find(id); d != snap->defs.end()) {
@@ -213,6 +204,7 @@ std::string matchSprite(ItemStackBase const& stack, std::shared_ptr<Snapshot con
         ctx.displayContext = gui ? "gui" : "firstperson_righthand";
         ctx.maxStack       = std::max(1, int(stack.getMaxStackSize()));
         ctx.anyEnchantment = stack.isEnchanted();
+        ctx.live           = liveValue(stack.getTypeName(), frame);
         if (auto set = itemdef::pick(d->second, ctx))
             if (auto sp = snap->defSprites.find(*set); sp != snap->defSprites.end())
                 if (!(nativeBlock && snap->solidSprites.contains(sp->second))) return sp->second;
@@ -263,8 +255,13 @@ void apply(Item const&, ItemStackBase const& stack, ResolvedItemIconInfo& icon, 
     }
     std::string facts;
     bool const trace = gDiagBudget.load(std::memory_order_relaxed) > 0;
-    auto const sprite = matchSprite(stack, snapshot(), trace ? &facts : nullptr, pane);
-    if (!facts.empty())
+    auto const snap   = snapshot();
+    auto const sprite = matchSprite(stack, snap, trace ? &facts : nullptr, pane, false, pane ? -1 : frame);
+    if (trace && facts.empty()) return;
+    // In a slot a block item's icon is drawn from the block atlas (see blockItemSprite): one left
+    // without a stand-in keeps its own.
+    if (pane && stack.mBlock && !sprite.empty() && snap && snap->seeThroughSprites.contains(sprite)) return;
+    if (trace)
         diag(std::format("{} via {} frame {} pane {} icon {} -> {}", facts, via, frame, pane, std::string(icon.mIconName),
                          sprite.empty() ? "-" : sprite));
     if (sprite.empty()) return;
@@ -299,11 +296,7 @@ void recordSlot(std::string const& collection, int index, ItemStackBase const& s
     auto const snap = snapshot();
     if (!snap) return;
     bool wanted = false;
-    if (!stack.isNull() && stack.mItem) {
-        std::string id = stack.getTypeName();
-        if (id.starts_with("minecraft:")) id = id.substr(10);
-        wanted = snap->items.contains(id);
-    }
+    if (!stack.isNull() && stack.mItem) wanted = snap->items.contains(javaId(stack));
     std::lock_guard lock(gSlotMutex);
     auto const      key = slotKey(collection, index);
     if (wanted) static_cast<ItemStackBase&>(gSlotStacks[key]) = stack;
@@ -379,7 +372,9 @@ std::string standInSprite(ItemStackBase const& s) {
     return it->second.sprite;
 }
 
-std::string blockItemSprite(InventoryItemRenderer::UpdateData const& data, std::shared_ptr<Snapshot const> const& snap) {
+// enchants: the real stack's data when it glints, for the stand-in to glint too.
+std::string blockItemSprite(InventoryItemRenderer::UpdateData const& data, std::shared_ptr<Snapshot const> const& snap,
+                            std::unique_ptr<CompoundTag>& enchants) {
     if (!data.mOwnerPropertyBag || !snap) return {};
     std::optional<ItemStack> holder;
     ItemStack const*         real = slotStack(*data.mOwnerPropertyBag, holder);
@@ -388,11 +383,14 @@ std::string blockItemSprite(InventoryItemRenderer::UpdateData const& data, std::
     bool const drawnAsBlock = real->mBlock && int(InventoryItemRenderer::getRenderTypeFromItem(*real)) == 0;
     auto       sprite       = matchSprite(*real, snap, nullptr, true, drawnAsBlock);
     if (sprite.empty()) return {};
+    // Item icons are cut out, not blended: a stained pane would be solid. The game's own icon stays.
     if (real->mBlock && snap->seeThroughSprites.contains(sprite)) return {};
     // Plain flat items draw the sprite themselves; blocks and items with their own icon atlas
     // (compass, clock...) need the stand-in.
-    if (real->mBlock || atlasIconItem(real->getId()) || int(InventoryItemRenderer::getRenderTypeFromItem(*real)) != 2)
+    if (real->mBlock || atlasIconItem(real->getId()) || int(InventoryItemRenderer::getRenderTypeFromItem(*real)) != 2) {
+        if (real->isEnchanted() && real->mUserData) enchants = real->mUserData->clone();
         return sprite;
+    }
     return {};
 }
 
@@ -460,9 +458,7 @@ bool heldFlat(ItemStack const& stack, Block const& block) {
         if (!stack.mBlock || &stack.mBlock->getBlockType() != &block.getBlockType()) return false;
         auto const snap = snapshot();
         if (!snap || snap->flatInJava.empty()) return false;
-        std::string id = stack.getTypeName();
-        if (id.starts_with("minecraft:")) id = id.substr(10);
-        return snap->flatInJava.contains(id) && blockHasRules(block.getTypeName()) && !blockHasItemShape(block.getTypeName());
+        return snap->flatInJava.contains(javaId(stack)) && blockHasRules(block.getTypeName()) && !blockHasItemShape(block.getTypeName());
     } catch (...) {
         return false;
     }
@@ -533,9 +529,7 @@ void realStack(InventoryItemRenderer& renderer, InventoryItemRenderer::UpdateDat
     if (!data.mOwnerPropertyBag || !snap) return;
     ItemStack& shown = renderer.mItemInstance.get();
     if (shown.isNull() || !shown.mItem) return;
-    std::string id = shown.getTypeName();
-    if (id.starts_with("minecraft:")) id = id.substr(10);
-    if (!snap->items.contains(id)) return;
+    if (!snap->items.contains(javaId(shown))) return;
     std::optional<ItemStack> recorded;
     ItemStack const*         real = slotStack(*data.mOwnerPropertyBag, recorded);
     if (!real || real->isNull() || real->getId() != shown.getId()) return;
@@ -556,8 +550,9 @@ LL_TYPE_INSTANCE_HOOK(
     PropertyBag* bag = nullptr;
     std::optional<Json::Value> savedIdAux;
     auto const snap = snapshot(); // 同一槽位更新内，匹配、透明判定和栈修正必须使用同一代。
+    std::unique_ptr<CompoundTag> enchants;
     try {
-        sprite = blockItemSprite(data, snap);
+        sprite = blockItemSprite(data, snap, enchants);
         bool const was = isStandIn(this->mItemInstance.get());
         if (!sprite.empty() && standInIdAux() != 0) {
             bag = const_cast<PropertyBag*>(data.mOwnerPropertyBag);
@@ -576,7 +571,9 @@ LL_TYPE_INSTANCE_HOOK(
     try {
         if (bag && savedIdAux) {
             bag->mJsonValue.get()["#item_id_aux"] = *savedIdAux;
-            markStandIn(this->mItemInstance.get(), sprite);
+            ItemStack& shown = this->mItemInstance.get();
+            markStandIn(shown, sprite);
+            if (enchants ? !shown.isEnchanted() : bool(shown.mUserData)) shown.mUserData = std::move(enchants);
         } else realStack(*this, data, snap);
     } catch (...) {}
     return r;
@@ -796,11 +793,21 @@ void uncoverColors() {
     gColorCovered.clear();
 }
 
+// While packs reload in the world the block entity renderers are gone for a moment (Engine.cpp makes
+// them anew). Placed blocks are then skipped by the game, but a held one is drawn without a check: a crash.
+bool rendererGone(ItemStack const& item) {
+    Block const* const block = item.mBlock;
+    if (!block || block->getBlockType().getBlockEntityType() == BlockActorType::Undefined) return false;
+    auto const client = ll::service::getClientInstance();
+    return client && !(*client->getBlockEntityRenderDispatcher().mRenderers)[BlockActorRendererId::Skull];
+}
+
 LL_TYPE_INSTANCE_HOOK(
     HandItemHook, ll::memory::HookPriority::Normal, ItemInHandRenderer, &ItemInHandRenderer::renderItem, void,
     BaseActorRenderContext& renderContext, Actor& entity, ItemStack const& item, bool posAndRotSetByJSON, ItemContextFlags itemFlags,
     bool useMatrixAsIs, bool renderingMainHand
 ) {
+    if (rendererGone(item)) return;
     ItemStack const* const outer = tHandStack;
     tHandStack                   = &item;
     bool const outerPosed        = tHandPosed;
@@ -1140,6 +1147,13 @@ std::shared_ptr<java::HandMesh const> handMeshOf(javapacks::ItemSession& session
     return out;
 }
 
+// The present Java name of an item a pack names by a former one (scute, chain) or by Bedrock's.
+std::string canonical(std::string const& item) {
+    auto const ids = itemids::fromJava(item);
+    if (ids.empty()) return item; // nothing on Bedrock is it
+    return itemids::toJava(ids.front().id, ids.front().aux).value_or(item);
+}
+
 void collectDefinitions(javapacks::ItemSession& session, Snapshot& snap, std::vector<ctm::Sprite>& sprites) {
     std::set<std::string> files;
     for (auto const& path : folderpacks::current()->list("assets/minecraft/items/"))
@@ -1182,10 +1196,10 @@ void collectDefinitions(javapacks::ItemSession& session, Snapshot& snap, std::ve
             sprites.push_back({name, std::string(kSpriteDir) + name, java::encodePng(icon)});
             // Shader maps (labPBR) of a flat one-model icon, for shader mods and the game's
             // texture sets (as blocks have).
-            bool const seeThrough = std::any_of(icon.pixels.begin(), icon.pixels.end(), [](uint32_t p) {
-                uint32_t const a = p >> 24;
-                return a > 0 && a < 255;
-            });
+            // (A few such pixels, a soft edge on a flower, may be drawn solid.)
+            size_t half = 0, shown = 0;
+            for (uint32_t const p : icon.pixels) shown += (p >> 24) > 0, half += (p >> 24) > 0 && (p >> 24) < 255;
+            bool const seeThrough = half * 10 > shown;
             if (set.size() == 1 && !solid)
                 if (auto pbr = session.flatPbr(itemdef::splitSpec(set.front()).model)) {
                     std::string const dir = std::string(kSpriteDir);
@@ -1208,8 +1222,8 @@ void collectDefinitions(javapacks::ItemSession& session, Snapshot& snap, std::ve
             for (auto const& w : def->warnings)
                 if (gLog) gLog->warn("item definitions: {}: {}", path, w);
         if (!any) return; // nothing of it can be drawn from this pack stack
-        snap.items.insert(def->item);
-        std::string const item = def->item;
+        std::string const item = canonical(def->item);
+        snap.items.insert(item);
         snap.defs.emplace(item, std::move(*def));
         ++(vanilla ? vanillaUsed : used);
     };
@@ -1225,8 +1239,7 @@ void collectDefinitions(javapacks::ItemSession& session, Snapshot& snap, std::ve
                 auto const info = session.info(itemdef::splitSpec(spec).model);
                 if (!info.found || !info.flat) return;
             }
-        std::string id = def->item;
-        if (id.starts_with("minecraft:")) id = id.substr(10);
+        std::string const id = canonical(def->item);
         snap.flatInJava.insert(id);
         // Its Bedrock name, where the block was renamed (Java chain -> Bedrock iron_chain).
         auto const snapshot = java::mappings();
@@ -1267,11 +1280,15 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
     javapacks::ItemSession   session(packs);
     std::map<std::string, std::string> spriteOf; // icon source -> texture name
     int                      skipped = 0;
+    auto const               exists = [stack = folderpacks::current()](std::string const& path) {
+        auto const stamp = stack->stamp(path);
+        return stamp ? *stamp != 0 : stack->read(path).has_value();
+    };
     for (auto const& path : files) {
         auto text = javapacks::readPackFile(packs, path);
         if (!text) continue;
         std::string error;
-        auto        rule = cit::parse(path, *text, error);
+        auto        rule = cit::parse(path, *text, error, exists);
         if (!rule) {
             ++skipped;
             if (gLog && skipped <= 10) gLog->warn("CIT: {}: {}", path, error);
@@ -1297,16 +1314,19 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
         }
         for (auto const& w : rule->warnings)
             if (gLog) gLog->warn("CIT: {}: {}", path, w);
-        for (auto const& item : rule->items) snap->items.insert(item);
+        for (auto& item : rule->items) snap->items.insert(item = canonical(item));
         snap->rules.add(std::move(*rule), found->second);
     }
     collectDefinitions(session, *snap, sprites);
 
     // Items whose class draws its icon with an unexported override get that override hooked.
-    for (auto const& name : snap->items) {
+    std::set<std::string> bedrockNames;
+    for (auto const& item : snap->items)
+        for (auto const& b : itemids::fromJava(item)) bedrockNames.insert(b.id);
+    for (auto const& name : bedrockNames) {
         try {
             ItemStack probe;
-            probe.reinit(name.find(':') == std::string::npos ? "minecraft:" + name : name, 1, 0);
+            probe.reinit("minecraft:" + name, 1, 0);
             if (Item const* item = probe.isNull() ? nullptr : probe.mItem.get()) {
                 coverItem(*item, name);
                 coverColor(*item);

@@ -93,13 +93,14 @@ void pollAtlas(MinecraftGame& game, EngineOps const& ops) {
     }
 }
 
-void pollSkins(EngineOps const& ops) {
+void pollSkins(MinecraftGame& game, EngineOps const& ops) {
     auto const pass = gState.pollSkin(Clock::now());
     if (!pass) return;
     try {
         if (auto client = ll::service::getClientInstance()) {
             auto const count = ops.refreshSkins(*client);
             gLog->info("热重载：第 {} 次刷新了 {} 个皮肤", *pass, count);
+            ops.refreshBlockEntityRenderers(*client, game);
         }
     } catch (std::exception const& error) {
         gLog->error("热重载：刷新皮肤失败：{}", error.what());
@@ -206,7 +207,7 @@ void frame(MinecraftGame& game, EngineOps const& ops) {
     if (!gLog) return;
     auto const phase = gState.phase();
     if (phase == Phase::Atlas) pollAtlas(game, ops);
-    if (phase == Phase::Settling) pollSkins(ops);
+    if (phase == Phase::Settling) pollSkins(game, ops);
 #ifdef _WIN32
     studiolink::tick(game.isInGame());
     bool const pressed = pollKeys(ops);

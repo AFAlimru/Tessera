@@ -20,6 +20,7 @@ struct EngineOps {
     bool (*patch)(MinecraftGame&, std::string&);
     bool (*reloadTextures)(MinecraftGame&);
     int (*refreshSkins)(ClientInstance&);
+    void (*refreshBlockEntityRenderers)(ClientInstance&, MinecraftGame&);
 };
 
 void init(ll::io::Logger& logger, std::filesystem::path const& dataDir);

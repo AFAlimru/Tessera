@@ -155,6 +155,64 @@ void checkProblems(fs::path const& root) {
     check(!doc.is_discarded() && doc["rules"].is_array(), "failed fixture still returns rules JSON");
 }
 
+void checkPbrIdentity(fs::path const& root) {
+    constexpr uint32_t kAlbedo = 0xFFCC8844u;
+    Image const        albedo{16, 16, std::vector<uint32_t>(16 * 16, kAlbedo)};
+    Image const        normalLo{16, 16, std::vector<uint32_t>(16 * 16, 0x40FF8080u)};
+    Image const        normalHi{16, 16, std::vector<uint32_t>(16 * 16, 0xC0FF8080u)};
+    Image const        specular{16, 16, std::vector<uint32_t>(16 * 16, 0xFFFF0000u)};
+    fs::path const     pack = makePack(
+        root,
+        R"({"variants":{"facing=east,half=bottom,shape=straight,waterlogged=false":{"model":"minecraft:block/pbr_a"}}})"
+    );
+    write(pack / "assets/minecraft/blockstates/stone_stairs.json",
+          R"({"variants":{"facing=east,half=bottom,shape=straight,waterlogged=false":{"model":"minecraft:block/pbr_b"}}})");
+    write(pack / "assets/minecraft/models/block/pbr_a.json",
+          R"({"parent":"minecraft:block/cube_all","textures":{"all":"minecraft:block/pbr_a"}})");
+    write(pack / "assets/minecraft/models/block/pbr_b.json",
+          R"({"parent":"minecraft:block/cube_all","textures":{"all":"minecraft:block/pbr_b"}})");
+    write(pack / "assets/minecraft/textures/block/pbr_a.png", encodePng(albedo));
+    write(pack / "assets/minecraft/textures/block/pbr_b.png", encodePng(albedo));
+    write(pack / "assets/minecraft/textures/block/pbr_a_n.png", encodePng(normalLo));
+    write(pack / "assets/minecraft/textures/block/pbr_b_n.png", encodePng(normalHi));
+    write(pack / "assets/minecraft/textures/block/pbr_a_s.png", encodePng(specular));
+    write(pack / "assets/minecraft/textures/block/pbr_b_s.png", encodePng(specular));
+    DirAssets assets(pack);
+    try {
+        profiles::loadTool(assets.read("pack.mcmeta"));
+    } catch (std::exception const& e) {
+        check(false, e.what());
+        return;
+    }
+    BakeOptions options;
+    options.pack    = &assets;
+    options.threads = 1;
+    BakeResult const result = bake(options);
+    check(result.problems.empty(), "PBR fixture has no problems");
+    auto const doc = Json::parse(result.rulesJson, nullptr, false);
+    check(!doc.is_discarded() && doc["rules"].is_array(), "PBR rules JSON");
+    std::map<std::string, std::string> names;
+    for (auto const& rule : doc["rules"]) {
+        if (rule.value("item", false) || !rule.contains("replace")) continue;
+        std::string const block = rule.value("block", std::string{});
+        if (block != "oak_stairs" && block != "stone_stairs") continue;
+        for (auto const& [face, name] : rule["replace"].items()) {
+            check(name.is_string(), "PBR replacement name");
+            if (name.is_string()) names[block] = name.get<std::string>();
+        }
+    }
+    check(names.contains("oak_stairs") && names.contains("stone_stairs"), "both PBR blocks present");
+    if (!names.contains("oak_stairs") || !names.contains("stone_stairs")) return;
+    auto const& first  = names["oak_stairs"];
+    auto const& second = names["stone_stairs"];
+    check(first != second, "same albedo different PBR must use distinct images");
+    auto const lo = result.pbrTextures.find(first + "_n");
+    auto const hi = result.pbrTextures.find(second + "_n");
+    check(lo != result.pbrTextures.end() && hi != result.pbrTextures.end(), "both PBR normals baked");
+    if (lo != result.pbrTextures.end()) check((lo->second.pixels[0] >> 24) == 0x40u, "first PBR height preserved");
+    if (hi != result.pbrTextures.end()) check((hi->second.pixels[0] >> 24) == 0xC0u, "second PBR height preserved");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -162,6 +220,7 @@ int main(int argc, char** argv) {
     std::error_code ec;
     fs::remove_all(root, ec);
     checkPositive(root / "positive");
+    checkPbrIdentity(root / "pbr");
     checkProblems(root / "problems");
     if (failures) {
         std::cerr << "FAIL: " << failures << " check(s)\n";

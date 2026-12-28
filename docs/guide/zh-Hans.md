@@ -13,12 +13,12 @@ Tessera 是 Minecraft 基岩版的客户端模组（Windows、LeviLamina）。�
 1. **安装 Tessera。** 在 LeviLauncher 的模组浏览器或 [LeviMC 模组目录](https://levimc.org/mods/) 搜索 Tessera 安装（会一并装上它需要的 LeviLamina）。
    手动安装：从 [发布页面](https://github.com/AFAlimru/Tessera/releases/latest) 下载 `Tessera-client-windows-x64.zip`，解压到实例的 `mods/Tessera/`（里面会有 `Tessera.dll` 和 `manifest.json`），例如 `%LOCALAPPDATA%\LeviLauncher\Instances\<实例>\mods\Tessera\`。
 2. **启动一次游戏。** Tessera 会建立资源包文件夹 `mods/Tessera/resourcepacks/`。
-3. **放入资源包。** 从 [发布页面](https://github.com/AFAlimru/Tessera/releases/latest) 下载示例资源包 `TesseraRedstoneInfo.mcpack`，放进 `mods/Tessera/resourcepacks/`。新放进去的资源包会自动启用。
+3. **放入资源包。** 从 [发布页面](https://github.com/AFAlimru/Tessera/releases/latest) 下载示例资源包 `TesseraRedstoneInfo.mcpack`，放进 `mods/Tessera/resourcepacks/`。进世界按 **F3+P** 启用它（第一次启动时就在里面的会直接启用）。
    别人做的“附带 Java 格式文件的基岩版资源包”和 Java 版资源包（`.zip`）也一样放进这里；用 Java 版资源包前请先看[声明](#关于-java-版资源包声明)。Tessera 只从这个文件夹读取 Java 文件，不读“全局资源”。如果资源包还有一般的基岩版内容，两边都要放：Java 的部分放这里，其余的在“全局资源”启用。
 4. **进入世界确认。** 放一些红石粉、红石中继器或音符盒：示例资源包会在上面用像素数字显示红石信号、延迟、音高。在世界里按 **F3+P**（或暂停菜单的“材质包”按钮）打开 Tessera 的资源包窗口，可以开关资源包、调整顺序；改了资源包文件后按 **F3+R** 重新加载。
 
 **没有效果时：**
-- 资源包是不是只放在“全局资源”？按 **F3+P**，打开“全局资源”页签，按“复制到 Tessera 文件夹”。
+- 资源包是不是只放在“全局资源”？按 **F3+P**，打开“全局资源”页签，按“复制过去”（保留原来的）或“移动过去”（删掉原来的）。
 - 资源包要有 `manifest.json`（基岩版资源包）或 `assets/minecraft/`（Java 版资源包）。两者都没有的文件不会加载，会列在 **F3+P** 窗口下方。
 - 打开游戏的日志 `logs/latest.log`（在实例文件夹里），找带 `[Tessera]` 的行：载入了几个资源包、多少条规则，以及哪些方块“no mapping”（基岩版没有对应的方块）。
 - 不开游戏也能用 `tessera-tool check <资源包>` 检查，它会列出找不到的模型、贴图和方块。
@@ -34,7 +34,7 @@ Tessera 是 Minecraft 基岩版的客户端模组（Windows、LeviLamina）。�
   - 红石粉、绊线、玻璃板的连接；
   - 门上下半的 `open`／`hinge`、树叶的 `distance`（枯萎显示）；
   - 任何方块推算出的 `powered`／`power`，以及标靶、幽匿感测体的 `signal`；
-  - 被通电激活铁轨锁住的漏斗矿车，车上的漏斗显示为锁住（`enabled=false`）。
+  - 被通电激活铁轨锁住的漏斗矿车，车上的漏斗显示为锁住（`enabled=false`），退出重进后也一样。（在服务器上，已离开铁轨的车重新加入后会显示为没锁：服务器不会告知这个状态。）
 - **连接纹理**（OptiFine CTM 格式，`optifine/ctm/**.properties`）：`ctm`（47 格）、`ctm_compact`、`horizontal`、`vertical`、`horizontal+vertical`、`vertical+horizontal`、`fixed`、`random`、`repeat`、`top`、`overlay`、`overlay_ctm`、`overlay_fixed`、`overlay_random`、`overlay_repeat`，支持 `matchTiles`／`matchBlocks`、`connect`、`faces`、`heights`、`biomes`、`innerSeams`、`tintIndex`／`tintBlock`。3D 模型的面也会连接（无缝玻璃板）。
 - **流体。** Java 版的水、熔岩贴图取代基岩版的。流动贴图的 `.mcmeta` 写 `"tessera": {"flow_sides": "middle"}` 时，侧面和顶面显示同一块中间部分（箭头、标记在每一面都居中）。
 
@@ -43,6 +43,12 @@ Tessera 是 Minecraft 基岩版的客户端模组（Windows、LeviLamina）。�
 - **OptiFine CIT**（`optifine/cit/**.properties`，`type=item`）：`items`、`damage`、`stackSize`、`enchantmentIDs`／`enchantmentLevels`、`nbt.display.Name`（完全匹配、通配符、正则表达式）、药水。
 - 图标在所有地方都会换：快捷栏、物品栏、容器、鼠标拿着的物品。
 - **3D 手持物品。** 带 `elements` 的物品模型，拿在手上、丢在地上、放进物品展示框都是立体的。
+
+### 生物
+- **模型与动作**（OptiFine CEM，EMF 也读这种格式：`optifine/cem/*.jem`、`*.jpm`，含 `animations` 算式）。Tessera 把它们转成基岩版的模型和动画，并用资源包里的生物贴图。把 Java 版资源包放进 Tessera 文件夹就好，不用做别的。
+- 会转换的：牛、猪、绵羊、鸡、马、驴、骡、骷髅马、僵尸马、狼、猫、狐狸、山羊、蜜蜂、蝙蝠、鹦鹉、悦灵、美西螈、青蛙、海龟、海豚、鱿鱼、发光鱿鱼、村民、流浪商人、女巫、卫道士、掠夺者、唤魔者、劫掠兽、恼鬼、铁傀儡、苦力怕、蜘蛛、洞穴蜘蛛、僵尸、尸壳、溺尸、僵尸村民、骷髅、流浪者、凋灵骷髅、末影人、末影螨、幻翼、烈焰人、恶魂、猪灵、僵尸猪灵、疣猪兽、僵尸疣猪兽。有幼体的，幼体也会转换。
+- 资源包只改了某种生物的一部分，或文件读不出来时，那种生物保留游戏原本的样子；原因写在 `logs/latest.log`（`mob models:`）。
+- 结果存在你电脑的 `mods/Tessera/resource_packs/TesseraMobs`，资源包有变化时重做。**不要分享这个文件夹**：里面是资源包作者的作品，很多作者不允许转换后分发。
 
 ### 字体
 - **Java 字体**（`assets/minecraft/font/default.json` 的 `bitmap` 和 `reference`，或只换 `textures/font/ascii.png`、`accented.png`、`nonlatin_european.png`，沿用游戏自己的定义）：资源包的字符取代基岩版的像素字体，聊天、告示牌、菜单等所有用到它的地方都会换。
@@ -57,7 +63,7 @@ Tessera 是 Minecraft 基岩版的客户端模组（Windows、LeviLamina）。�
 - Java 模型用到的贴图，资源包只有基岩版版本时（`block/stone` → `textures/blocks/stone.png`），会用那张基岩版贴图，不必另外复制一份到 Java 文件夹。
 
 ### 给玩家和作者
-- **Tessera 资源包文件夹** `mods/Tessera/resourcepacks/`：放给 Tessera 用的 `.mcpack`（或解开的基岩版资源包文件夹），也可以放 Java 版资源包的 `.zip` 或解开的文件夹（见[声明](#关于-java-版资源包声明)）。Java 格式的文件只从这里读取；其他基岩版内容不会从这里加载。新放进去的会启用。在世界里按 **F3+P** 打开 Tessera 的资源包窗口（排法和 Java 版一样：左边是可用的、右边是已启用的，上面的优先，显示每个包的 `pack_icon.png`，以及 `manifest.json` 里的名称和说明）；按“完成”把选择保存到 `mods/Tessera/data/resourcepacks.json` 并重新加载。第二个页签“全局资源”用同样的方式列出游戏的全局资源，也能在世界里直接开关、排顺序。这些由游戏读取，里面的 Java 文件不会生效；含有 Java 文件的会标出来，按“复制到 Tessera 文件夹”就能把启用中的复制过去（原来的保留）。装了 [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) 的话，它的 Tessera“设置”按钮也会打开同一个窗口。
+- **Tessera 资源包文件夹** `mods/Tessera/resourcepacks/`：放给 Tessera 用的 `.mcpack`（或解开的基岩版资源包文件夹），也可以放 Java 版资源包的 `.zip` 或解开的文件夹（见[声明](#关于-java-版资源包声明)）。Java 格式的文件只从这里读取；其他基岩版内容不会从这里加载。新放进去的和 Java 版一样，先不启用。在世界里按 **F3+P** 打开 Tessera 的资源包窗口（排法和 Java 版一样：左边是可用的、右边是已启用的，上面的优先，显示每个包的 `pack_icon.png`，以及 `manifest.json` 里的名称和说明）；按“完成”把选择保存到 `mods/Tessera/data/resourcepacks.json` 并重新加载。第二个页签“全局资源”用同样的方式列出游戏的全局资源，也能在世界里直接开关、排顺序。这些由游戏读取，里面的 Java 文件不会生效；含有 Java 文件的会标出来，可以按“复制过去”（保留原来的）或“移动过去”（删掉原来的）放到 Tessera 文件夹。装了 [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) 的话，它的 Tessera“设置”按钮也会打开同一个窗口。
 - **F3+R**：不离开世界重新加载资源包（实验性）。
 - **窗口语言**：右上角可以选中文简体、中文繁體、English、日本語；本地开发版默认简体中文，已保存的选择优先。
 - **示例资源包：**[发布页面](https://github.com/AFAlimru/Tessera/releases/latest)的 `TesseraRedstoneInfo.mcpack`，用像素数字显示红石信号、音高、各种等级、附魔与药水等级，加上液体流向箭头、无缝玻璃、3D 工作台和灯笼。内容全部由 Tessera 自己的脚本（`tools/make_info_pack.py`）画出。
@@ -66,7 +72,7 @@ Tessera 是 Minecraft 基岩版的客户端模组（Windows、LeviLamina）。�
 ### 关于 Java 版资源包（声明）
 标着“Java 版”的资源包（没有 `manifest.json`）是作者为 Java 版做的，不是为 Tessera 或基岩版做的。Tessera 和这些资源包的作者没有关系，也不附带或分发他们的作品。
 
-- **显示可能不同。** Tessera 只读取方块、物品、液体和字体。界面、生物、音效、语言等不会加载，着色器和需要 Java 模组的效果也不支持；`pack.mcmeta` 的 overlays 按 Java 1.21.11 应用。
+- **显示可能不同。** Tessera 只读取方块、物品、液体、字体和生物模型（CEM）。界面、其他生物文件、音效、语言等不会加载，着色器和需要 Java 模组的效果也不支持；`pack.mcmeta` 的 overlays 按 Java 1.21.11 应用。
 - **不要向资源包作者反馈问题。** 在基岩版看到的问题请反馈到 [Tessera](https://github.com/AFAlimru/Tessera/issues)。
 - **遵守作者的授权。** 请从作者发布的地方下载。作者没有允许的话，不要转发，也不要改包成 `.mcpack` 发布。
 - **风险自负。** 使用 Java 版资源包后出了任何问题（例如画面异常、闪退），Tessera 作者概不负责。
@@ -196,7 +202,8 @@ int n = tessera.itemModel(&itemStack, quads.data(), int(quads.size()));
 ## 限制
 
 - 栅栏、墙、铁栏杆、紫颂植株保留基岩版的网格。它们的形状靠邻居决定，Tessera 还没算；连接纹理照常生效。
-- 动态贴图只显示第一帧（水和熔岩用基岩版的动画）。
-- 实体、界面、粒子、天空、音效、CEM 的 Java 文件 Tessera 不读；这些用资源包的基岩版部分做。
+- 会动的是方块贴图（按 `.png.mcmeta` 的帧、时间和补间），以及水、熔岩。物品、连接材质和火焰的动态贴图只显示第一帧。没有 Java 版游戏文件时，资源包没附的原版动态贴图也只有第一帧。
+- 生物：史莱姆、岩浆怪、羊驼、炽足兽、雪傀儡、蠹虫、哞菇、嗅探兽等不在上面名单里的，保留游戏的模型。Java 资源包的随机模型和贴图（`cow2.jem`、`optifine/random`）、发光眼睛、项圈不读。基岩版没有的数值（例如愤怒时间）当成 0。
+- 界面、粒子、天空、音效的 Java 文件 Tessera 不读；这些用资源包的基岩版部分做。
 - 扔出去的药水由游戏画成平面图。
 - 目前只有 Windows；Android 之后做。

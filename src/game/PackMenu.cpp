@@ -184,7 +184,7 @@ bool inWorld() {
 void openMenu(ui::menumetrics::Entry entry) {
     if (ui::packscreen::isOpen() || detail::formPending() || !inWorld()) return;
     if (detail::copying()) {
-        chat(detail::tr("Tessera：正在複製材質包…", "Tessera：正在复制材质包…", "Tessera: copying packs..."));
+        chat(detail::tr("Tessera：還在處理材質包，請稍等…", "Tessera：还在处理资源包，请稍等…", "Tessera: still busy with the packs, please wait..."));
         return;
     }
     ui::menumetrics::begin(entry);
@@ -218,7 +218,7 @@ void pollTestTrigger() {
     else if (action == "global") ui::packscreen::testShowTab(1);
     else if (action == "help") ui::packscreen::testShowTab(2);
     else if (action.starts_with("gapply")) ui::packscreen::testToggleGlobalAndApply(action.size() > 7 ? action.substr(7) : std::string{});
-    else if (action == "copy") ui::packscreen::testCopy();
+    else if (action == "copy" || action == "move") ui::packscreen::testCopy(action == "move");
     else if (action == "reload") requestHotReload();
     else if (action == "loading_on" || action == "loading_off") loading::setEnabled(action == "loading_on");
     else openMenu(ui::menumetrics::Entry::Test);

@@ -18,10 +18,20 @@
 
 namespace tessera::java {
 
+struct Image;
+// A texture's animation (its .png.mcmeta): the image itself holds the first frame shown.
+struct Animation {
+    std::vector<Image> frames;               // each picture of the strip
+    std::vector<std::pair<int, int>> order;  // (picture, ticks), as shown
+    bool               interpolate = false;
+    int                length = 0;           // ticks
+};
+
 struct Image {
     int                   width  = 0;
     int                   height = 0;
     std::vector<uint32_t> pixels; // RGBA, R in the low byte (little-endian bytes R,G,B,A)
+    std::shared_ptr<Animation const> anim; // Java block textures only
 
     bool     empty() const { return width <= 0 || height <= 0; }
     uint32_t at(int x, int y) const { return pixels[size_t(y) * size_t(width) + size_t(x)]; }
@@ -131,6 +141,8 @@ struct BakeResult {
     // like the image and kept in labPBR form: "<name>_n" and "<name>_s". Only for images some
     // source texture has maps for.
     std::map<std::string, Image> pbrTextures;
+    // (Also in it: "<name>_a<ticks><b|f>", the frames of an image drawn from animated textures, one
+    // under the other, each shown that many ticks, blended into the next (b) or not (f).)
     // With trackUnits: the units baked now (images in textures / pbrTextures), and the names of
     // those taken from reuse.
     std::map<std::string, BakeUnit> units;

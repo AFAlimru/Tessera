@@ -13,6 +13,7 @@ struct Apply {
     std::vector<std::string> order;
     bool changed{};
     std::vector<std::string> copy;
+    bool move{}; // copy is a move: the originals are to go
 };
 std::uint64_t start();
 void stop();

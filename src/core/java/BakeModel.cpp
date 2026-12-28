@@ -89,9 +89,10 @@ ModelPtr inherit(Json const& j, ModelPtr const& base) {
 }
 
 std::string parentOf(Json const& j) {
-    auto parent = j.value("parent", std::string{});
-    if (stripNs(parent).starts_with("builtin/")) return {};
-    return parent;
+    auto const p = j.find("parent");
+    if (p == j.end() || !p->is_string()) return {};
+    std::string const n = stripNs(p->get<std::string>());
+    return n.starts_with("builtin/") ? std::string{} : n;
 }
 
 } // namespace
@@ -115,22 +116,27 @@ std::optional<std::string> resolveRef(Model const& m, std::string ref) {
 
 ModelPtr readNamedModel(Assets const& pack, Assets const* vanilla, std::string const& name,
                         ParentLookup const& parent, std::vector<std::string>& problems) {
-    auto const path = "assets/minecraft/models/" + name + ".json";
-    auto j = parseJson(pack.read(path));
-    if (!j && vanilla) j = parseJson(vanilla->read(path));
-    if (!j || !j->is_object()) j = parseJson(builtinModel(name));
-    if (!j || !j->is_object()) throw MissingModel{name};
-    ModelPtr base;
-    if (auto ref = parentOf(*j); !ref.empty()) {
-        try {
-            base = parent(ref);
-        } catch (MissingModel const&) {
-            // 有自带几何的具名模型即使找不到父模型也能绘制。
-            if (!j->contains("elements")) throw;
-            problems.push_back(std::format("{}: parent {} not found (ignored)", name, stripNs(ref)));
+    try {
+        auto const path = "assets/minecraft/models/" + name + ".json";
+        auto j = parseJson(pack.read(path));
+        if (!j && vanilla) j = parseJson(vanilla->read(path));
+        if (!j || !j->is_object()) j = parseJson(builtinModel(name));
+        if (!j || !j->is_object()) throw MissingModel{name};
+        ModelPtr base;
+        if (auto ref = parentOf(*j); !ref.empty()) {
+            try {
+                base = parent(ref);
+            } catch (MissingModel const&) {
+                // 有自带几何的具名模型即使找不到父模型也能绘制。
+                if (!j->contains("elements")) throw;
+                problems.push_back(std::format("{}: parent {} not found (ignored)", name, stripNs(ref)));
+            }
         }
+        return inherit(*j, base);
+    } catch (Json::exception const& e) { // 类型不对的字段只让这个模型不可用
+        problems.push_back(std::format("{}: cannot be read ({})", name, e.what()));
+        throw MissingModel{name};
     }
-    return inherit(*j, base);
 }
 
 ModelPtr readIconFile(Assets const& pack, std::string const& path, ParentLookup const& parent) {

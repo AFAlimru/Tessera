@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -47,6 +48,8 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
 // P5 blocks: moves the block's type to the alpha-tested render layer when it draws blended
 // (sorted) or opaque with see-through texture pixels (once; undone when rules reload).
 void ensureGeometryLayer(Block const& block, bool cutout, bool translucent = false);
+// The render layer a block type had before it was moved; nothing when it was not moved.
+std::optional<int> originalLayer(Block const& block);
 
 // API 6: CTM tiles as images for external LOD renderers.
 std::vector<std::string> textureNames();

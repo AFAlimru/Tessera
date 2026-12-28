@@ -61,6 +61,11 @@ std::uint64_t probeFile(fs::path const& path, bool* regular) {
 
 std::uint64_t fileStamp(fs::path const& path) { return probeFile(path, nullptr); }
 
+bool isPackFile(fs::path const& path) {
+    auto const ext = lowerAscii(toUtf8(path.extension()));
+    return ext == ".mcpack" || ext == ".zip";
+}
+
 namespace {
 constexpr std::string_view kAssets = "assets/minecraft/";
 struct CachedZip {
@@ -102,11 +107,6 @@ std::optional<Source> zipSource(fs::path const& path) {
     return result;
 }
 
-bool supported(fs::path const& path) {
-    auto const ext = lowerAscii(toUtf8(path.extension()));
-    return ext == ".mcpack" || ext == ".zip";
-}
-
 bool order(Listing& listing, fs::path const& file) {
     using Entry = folderpacks::Entry;
     std::set<std::string> known;
@@ -125,9 +125,10 @@ bool order(Listing& listing, fs::path const& file) {
             (enabled ? on : off).push_back({name, enabled});
         }
     } else valid = !fs::exists(file);
-    for (auto const& [name, _] : listing.sources)
-        if (!known.contains(name)) listing.ordered.push_back({name, true});
+    // 已保存的开启包在前；新包默认关闭，排在关闭包之前（同 Java，由玩家打开）。
     listing.ordered.insert(listing.ordered.end(), on.begin(), on.end());
+    for (auto const& [name, _] : listing.sources)
+        if (!known.contains(name)) listing.ordered.push_back({name, false});
     listing.ordered.insert(listing.ordered.end(), off.begin(), off.end());
     return valid;
 }
@@ -144,7 +145,7 @@ static std::optional<Source> locateKnown(fs::path const& path, Mode mode, bool d
         if (src.javaEdition && !fs::is_directory(path / kAssets, ec)) return {};
         if (mode == Mode::Preview || mode == Mode::Game) src.assets = directory(path, mode);
     } else {
-        if (!supported(path) || !fs::is_regular_file(path, ec)) return {};
+        if (!isPackFile(path) || !fs::is_regular_file(path, ec)) return {};
         auto zip = zipSource(path);
         if (!zip) return {};
         src = std::move(*zip);
@@ -169,7 +170,7 @@ Listing list(fs::path const& folder, Mode mode, std::stop_token stop) {
         auto const& path = it->path();
         bool const dir = it->is_directory(ec);
         if (ec) return {};
-        if (!dir && !supported(path)) continue;
+        if (!dir && !isPackFile(path)) continue;
         if (!dir) archives.insert(path);
         auto const name = toUtf8(path.filename());
         auto entry = locateKnown(path, mode == Mode::Game ? Mode::Names : mode, dir);

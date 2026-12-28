@@ -36,32 +36,49 @@ bool header(ImDrawList* dl, ImVec2 min, ImVec2 max) {
     return closed;
 }
 
-bool body(ImDrawList* dl, ImVec2 min, ImVec2 max) {
+// 返回按下的按钮：0 无，1 复制过去，2 移动过去。
+int body(ImDrawList* dl, ImVec2 min, ImVec2 max) {
     int const gTab = view.tab;
     menumetrics::page(gTab);
     bool const gShowHelp = view.help;
     auto const& gSkippedText = view.skipped;
     float const headerH = s(60), footerH = s(64), pad = s(16);
-    bool         copy = false;
+    int          bring = 0;
     ImVec2 const bodyMin{min.x + pad, min.y + headerH + pad};
     bool const         offerCopy = gTab == 1 && !gShowHelp && canCopy();
     std::string        noteText  = gTab == 0 ? (gSkippedText.empty() ? "" : T().skipped + gSkippedText) : std::string(offerCopy ? T().copyNote : T().globalNote);
     if (gTab == 0 && !gShowHelp && view.local.hasJava)
         noteText = T().javaNote + (noteText.empty() ? "" : "\n" + noteText);
     float const        noteWrap  = max.x - pad - bodyMin.x;
+    float const        btnW      = s(132);
+    float const        copyWrap  = noteWrap - btnW * 2 - s(28); // the note beside the two buttons: two lines where it is long
     float const        noteH     = noteText.empty() ? 0.0f
                                  : offerCopy       ? s(50)
                                                    : ImGui::CalcTextSize(noteText.c_str(), nullptr, false, noteWrap).y + s(10);
     ImVec2 const       bodyMax{max.x - pad, max.y - footerH - noteH};
     if (noteH > 0) {
         dl->PushClipRect({bodyMin.x, bodyMax.y}, {bodyMax.x, bodyMax.y + noteH}, true);
-        float const textY = offerCopy ? bodyMax.y + s(8) + (s(38) - ImGui::GetFontSize()) * 0.5f : bodyMax.y + s(6);
+        ImVec2 const textSize = ImGui::CalcTextSize(noteText.c_str(), nullptr, false, offerCopy ? copyWrap : noteWrap);
+        float const  textY    = offerCopy ? bodyMax.y + s(8) + (s(38) - textSize.y) * 0.5f : bodyMax.y + s(6);
         dl->AddText(nullptr, 0, {bodyMin.x, textY}, gTab == 0 || offerCopy ? col::Yellow : col::TextDim, noteText.c_str(), nullptr,
-                    offerCopy ? 0.0f : noteWrap);
+                    offerCopy ? copyWrap : noteWrap);
         dl->PopClipRect();
         if (offerCopy) {
-            ImGui::SetCursorScreenPos({bodyMin.x + ImGui::CalcTextSize(noteText.c_str()).x + s(16), bodyMax.y + s(8)});
-            copy = ore::button("##copy", T().copy, ore::Variant::Primary, {0, s(38)});
+            ImGui::SetCursorScreenPos({bodyMin.x + textSize.x + s(16), bodyMax.y + s(8)});
+            bool const copy = ore::button("##copy", T().copy, ore::Variant::Primary, {btnW, s(38)});
+            if (ImGui::IsItemHovered()) ore::tooltip(T().copyTip);
+            ImGui::SameLine(0, s(12));
+            bool const move = ore::button("##move", T().move, ore::Variant::Secondary, {btnW, s(38)});
+            if (ImGui::IsItemHovered()) {
+                std::string mixed; // packs that would lose something the game shows
+                for (auto const& p : view.global.on)
+                    if (p.java && !p.inFolder && !p.onlyJava) mixed += (mixed.empty() ? "" : ", ") + p.title;
+                std::string tip = T().moveTip;
+                if (!mixed.empty()) tip += "\n\n" + std::string(T().moveWarn) + mixed;
+                ore::tooltip(tip.c_str());
+            }
+            if (copy) bring = 1;
+            else if (move) bring = 2;
         }
     }
     bool const checking = !view.tab && view.local.status == Status::Checking;
@@ -84,10 +101,10 @@ bool body(ImDrawList* dl, ImVec2 min, ImVec2 max) {
         ImGui::EndChild();
     }
 
-    return copy;
+    return bring;
 }
 
-void footer(ImDrawList* dl, ImVec2 min, ImVec2 max, bool closed, bool copy) {
+void footer(ImDrawList* dl, ImVec2 min, ImVec2 max, bool closed, int bring) {
     auto const gTab = view.tab;
     bool const gShowHelp = view.help;
     float const footerH = s(64), pad = s(16);
@@ -123,7 +140,8 @@ void footer(ImDrawList* dl, ImVec2 min, ImVec2 max, bool closed, bool copy) {
     }
 
     ImGui::End();
-    if (copy) finish(true, true);
+    if (bring == 1) finish(true, true);
+    else if (bring == 2) finish(true, false, true);
     else if (done) finish(true);
     else if (closed || cancel) finish(false);
 }
@@ -155,7 +173,7 @@ void render() {
     ImVec2 const max{min.x + width, display.y - margin};
     ore::panel(dl, min, max, col::Panel, true);
     bool const closed = header(dl, min, max);
-    bool const copy = body(dl, min, max);
-    footer(dl, min, max, closed, copy);
+    int const  bring = body(dl, min, max);
+    footer(dl, min, max, closed, bring);
 }
 } // namespace tessera::ui::menu

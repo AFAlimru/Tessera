@@ -13,12 +13,12 @@ You need Minecraft Bedrock 1.26.60 for Windows with LeviLamina, installed for ex
 1. **Install Tessera.** Search for Tessera in LeviLauncher's mod browser or on [LeviMC Mods](https://levimc.org/mods/) (LeviLamina is installed with it).
    To install by hand, download `Tessera-client-windows-x64.zip` from the [releases page](https://github.com/AFAlimru/Tessera/releases/latest) and extract it into the instance's `mods/Tessera/` folder (it holds `Tessera.dll` and `manifest.json`), e.g. `%LOCALAPPDATA%\LeviLauncher\Instances\<instance>\mods\Tessera\`.
 2. **Start the game once.** Tessera creates its pack folder, `mods/Tessera/resourcepacks/`.
-3. **Add a pack.** Download the example pack `TesseraRedstoneInfo.mcpack` from the [releases page](https://github.com/AFAlimru/Tessera/releases/latest) and put it in `mods/Tessera/resourcepacks/`. Packs put there are switched on.
+3. **Add a pack.** Download the example pack `TesseraRedstoneInfo.mcpack` from the [releases page](https://github.com/AFAlimru/Tessera/releases/latest) and put it in `mods/Tessera/resourcepacks/`. Switch it on in the world with **F3+P** (packs already there at the first start are on).
    Other Bedrock packs that carry Java-format files go there too, and so do Java Edition packs (`.zip`); read the [notice](#about-java-edition-packs-notice) before using those. Tessera reads Java files only from this folder, not from Global Resources. A pack that also has ordinary Bedrock content goes in both places: the folder for the Java part, Global Resources for the rest.
 4. **Check it in a world.** Place some redstone dust, a repeater or a note block: the example pack shows the redstone signal, the delay and the pitch on them in pixel digits. In a world, **F3+P** (or the 材質包 button in the pause menu) opens Tessera's pack window, where you switch packs on and off and order them; **F3+R** reloads after you change a pack's files.
 
 **If nothing changes:**
-- Is the pack only in Global Resources? Press **F3+P**, open the **Global Resources** tab and press **Copy to Tessera Folder**.
+- Is the pack only in Global Resources? Press **F3+P**, open the **Global Resources** tab and press **Copy There** (keeps the original) or **Move There** (deletes it).
 - The pack needs a `manifest.json` (a Bedrock pack) or `assets/minecraft/` (a Java Edition pack). Files with neither are not loaded; they are listed at the bottom of the **F3+P** window.
 - Open the game's log, `logs/latest.log` in the instance folder, and look for lines with `[Tessera]`: how many packs and rules were loaded, and which blocks have "no mapping" (no Bedrock counterpart).
 - `tessera-tool check <pack>` checks a pack without the game and lists the models, textures and blocks it cannot find.
@@ -34,7 +34,7 @@ You need Minecraft Bedrock 1.26.60 for Windows with LeviLamina, installed for ex
   - redstone dust and tripwire connections, glass pane connections;
   - door halves (`open` / `hinge` on both halves), leaves `distance` (decay display);
   - an estimated `powered` / `power` for any block, and `signal` for targets and sculk sensors;
-  - a hopper minecart locked by a powered activator rail shows its hopper as locked (`enabled=false`).
+  - a hopper minecart locked by a powered activator rail shows its hopper as locked (`enabled=false`), also after coming back to the world. (On a server, a cart that has left the rail shows as unlocked after rejoining: servers do not tell.)
 - **Connected textures** (OptiFine CTM format, `optifine/ctm/**.properties`): `ctm` (47 tiles), `ctm_compact`, `horizontal`, `vertical`, `horizontal+vertical`, `vertical+horizontal`, `fixed`, `random`, `repeat`, `top`, `overlay`, `overlay_ctm`, `overlay_fixed`, `overlay_random`, `overlay_repeat`, with `matchTiles` / `matchBlocks`, `connect`, `faces`, `heights`, `biomes`, `innerSeams`, `tintIndex` / `tintBlock`. They also apply to the faces of 3D models (seamless glass panes).
 - **Fluids.** Java water and lava textures replace Bedrock's. A flow texture whose `.mcmeta` has `"tessera": {"flow_sides": "middle"}` shows the same middle part on the sides as on the top (for arrows and marks centred on every face).
 
@@ -43,6 +43,12 @@ You need Minecraft Bedrock 1.26.60 for Windows with LeviLamina, installed for ex
 - **OptiFine CIT** (`optifine/cit/**.properties`, `type=item`): `items`, `damage`, `stackSize`, `enchantmentIDs` / `enchantmentLevels`, `nbt.display.Name` (exact, pattern, regex), potions.
 - Icons work everywhere: hotbar, inventory, containers, the stack on the mouse cursor.
 - **3D held items.** An item model with `elements` is held, dropped and framed as a real 3D model.
+
+### Mobs
+- **Models and motion** (OptiFine CEM, also read by EMF: `optifine/cem/*.jem`, `*.jpm`, with their `animations` maths). Tessera turns them into Bedrock models and animations, and uses the pack's mob textures with them. Put the Java pack in Tessera's folder; nothing else is needed.
+- Converted: cow, pig, sheep, chicken, horse, donkey, mule, skeleton horse, zombie horse, wolf, cat, fox, goat, bee, bat, parrot, allay, axolotl, frog, turtle, dolphin, squid, glow squid, villager, wandering trader, witch, vindicator, pillager, evoker, ravager, vex, iron golem, creeper, spider, cave spider, zombie, husk, drowned, zombie villager, skeleton, stray, wither skeleton, enderman, endermite, phantom, blaze, ghast, piglin, zombified piglin, hoglin, zoglin. Babies too, where they have one.
+- A mob stays the game's when the pack only changes some of its parts, or when its file cannot be read; `logs/latest.log` says why (`mob models:`).
+- The result is kept in `mods/Tessera/resource_packs/TesseraMobs` on your computer and made again when the packs change. **Don't share that folder**: it is the pack author's work, and many authors do not allow converting or passing it on.
 
 ### Fonts
 - **Java fonts** (`assets/minecraft/font/default.json` with `bitmap` providers and `reference`s, or just `textures/font/ascii.png`, `accented.png`, `nonlatin_european.png` with the game's own definition): the pack's glyphs replace Bedrock's pixel font in chat, signs, menus and everywhere else it is used.
@@ -57,7 +63,7 @@ You need Minecraft Bedrock 1.26.60 for Windows with LeviLamina, installed for ex
 - A Java model that names a texture the pack only has as a Bedrock texture (`block/stone` → `textures/blocks/stone.png`) uses that picture. You don't have to copy your textures into the Java folders.
 
 ### For players and authors
-- **Tessera's pack folder** `mods/Tessera/resourcepacks/`: drop in `.mcpack` files (or unpacked Bedrock pack folders) made for Tessera, or Java Edition packs as a `.zip` or an unpacked folder (see the [notice](#about-java-edition-packs-notice)). This is the only place Java-format files are read from; the packs' other Bedrock content is not loaded from here. New packs are on. **F3+P** in a world opens Tessera's pack screen (laid out like Java's: available packs on the left, switched-on packs on the right, top first, with each pack's `pack_icon.png`, name and description from `manifest.json`); **Done** saves the choice to `mods/Tessera/data/resourcepacks.json` and reloads. A second tab, **Global Resources**, lists the game's global resource packs the same way and switches them in the world too. The game reads those; Java files in them are not used. Packs with Java files are tagged, and **Copy to Tessera Folder** copies the switched-on ones over (the originals stay). With [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) installed, Tessera's **Config** button there opens the same screen.
+- **Tessera's pack folder** `mods/Tessera/resourcepacks/`: drop in `.mcpack` files (or unpacked Bedrock pack folders) made for Tessera, or Java Edition packs as a `.zip` or an unpacked folder (see the [notice](#about-java-edition-packs-notice)). This is the only place Java-format files are read from; the packs' other Bedrock content is not loaded from here. New packs start switched off, as in Java. **F3+P** in a world opens Tessera's pack screen (laid out like Java's: available packs on the left, switched-on packs on the right, top first, with each pack's `pack_icon.png`, name and description from `manifest.json`); **Done** saves the choice to `mods/Tessera/data/resourcepacks.json` and reloads. A second tab, **Global Resources**, lists the game's global resource packs the same way and switches them in the world too. The game reads those; Java files in them are not used. Packs with Java files are tagged, and **Copy There** (keeps the original) or **Move There** (deletes it) brings them to the Tessera folder. With [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) installed, Tessera's **Config** button there opens the same screen.
 - **F3+R** reloads resource packs without leaving the world (experimental).
 - **Window language:** choose 中文简体, 中文繁體, English or 日本語 at the top right. The local build defaults to Simplified Chinese until you save a choice.
 - **Example pack:** `TesseraRedstoneInfo.mcpack` on the [releases page](https://github.com/AFAlimru/Tessera/releases/latest) shows redstone power, note pitch, levels and enchantment / potion levels as pixel digits, fluid flow arrows, plus seamless glass and a 3D crafting table and lantern. Everything in it is drawn by Tessera's own script (`tools/make_info_pack.py`).
@@ -66,7 +72,7 @@ You need Minecraft Bedrock 1.26.60 for Windows with LeviLamina, installed for ex
 ### About Java Edition packs (notice)
 Packs tagged "Java Edition" (no `manifest.json`) were made by their authors for Java Edition, not for Tessera or Bedrock. Tessera is not affiliated with those authors, and does not include or distribute their work.
 
-- **They may look different.** Tessera reads blocks, items, fluids and fonts. Menus, mobs, sounds and languages are not loaded, and shaders and effects that need Java mods are not supported. Overlays in `pack.mcmeta` apply as in Java 1.21.11.
+- **They may look different.** Tessera reads blocks, items, fluids, fonts and mob models (CEM). Menus, other mob files, sounds and languages are not loaded, and shaders and effects that need Java mods are not supported. Overlays in `pack.mcmeta` apply as in Java 1.21.11.
 - **Don't report problems to the pack's author.** Report what you see in Bedrock to [Tessera](https://github.com/AFAlimru/Tessera/issues).
 - **Follow the author's license.** Download packs from where their authors publish them. Unless the author allows it, don't re-upload a pack or publish it repacked as an `.mcpack`.
 - **Use them at your own risk.** Tessera's author is not responsible for any problems that come from using Java Edition packs, such as wrong visuals or crashes.
@@ -193,7 +199,8 @@ Keys must have a namespace; `tessera:` and `minecraft:` are reserved. All calls 
 ## Limits
 
 - Fences, walls, iron bars and chorus plants keep Bedrock's mesh. Their shape depends on neighbours in ways Tessera does not compute yet; connected textures still apply.
-- Animated textures show their first frame (water and lava use Bedrock's animation).
-- Entities, GUI, particles, sky, sounds and CEM are Java files Tessera does not read; use the Bedrock side of the pack for those.
+- Block textures move (frames, times and blending from their `.png.mcmeta`), as do water and lava. Animated item, connected and fire textures show their first frame, and so do vanilla animated textures the pack does not ship when there are no Java Edition files.
+- Mobs: slimes, magma cubes, llamas, striders, snow golems, silverfish, mooshrooms, sniffers and other mobs not listed above keep the game's models. Randomly chosen models and textures (`cow2.jem`, `optifine/random`), glowing eyes and collars from Java packs are not read. Values Bedrock does not have (anger time, for example) count as 0.
+- GUI, particles, sky and sounds are Java files Tessera does not read; use the Bedrock side of the pack for those.
 - Thrown potions are drawn by the game as flat sprites.
 - Windows only for now; Android later.

@@ -2,7 +2,7 @@
 
 ## 构建边界
 
-这是在本地 1.3.0 工作上合入上游 1.3.1 的开发版本（上游基线 `faa3d8e`），不是新的上游发布。客户端目标是 Windows x64、LeviLamina Client 26.60.9，API 仍为 6。`include/Tessera/Api.h` 不依赖 SG。**不把 SG 的 `.cpp` 或 `.lib` 搬进 Tessera 源码树，不调用 `includes(sgRoot)`，不在 Tessera 下定义 SG 构建目标。**
+这是在本地 1.3.0/1.3.1 工作上合入上游 1.3.2（上游基线 `857f4ce`）的开发版本，不是新的上游发布。客户端目标是 Windows x64、LeviLamina Client 26.60.9，API 仍为 6。`include/Tessera/Api.h` 不依赖 SG。**不把 SG 的 `.cpp` 或 `.lib` 搬进 Tessera 源码树，不调用 `includes(sgRoot)`，不在 Tessera 下定义 SG 构建目标。**
 
 在 Tessera 之外准备与编译器、架构、运行库一致的 Release `/MD` SDK，默认目录为 `../mods/StructGen`。可只提供以下文件：
 
@@ -38,6 +38,7 @@ xmake build -v -y Tessera tessera_tool bake_test bake_assert sg_test pack_menu_t
 - Java 档由栈中优先级最高的可读 `pack.mcmeta` 选择，见 `versions/java/profiles.json`。缺失或比最高档更新时使用最新枚举；旧格式按最近不高于输入的档位选择。仍不是每包独立选档。Java 覆盖层遵循本版原版替代模型对应的格式 75。
 - SG 目标取 `data/blockmap/profiles.json` 声明的 `default` 和对应的 `root`，不会自动跳向名字最大的版本。SG 更新时，替换外部 SDK 和匹配的数据，重新配置并构建三个目标，执行测试并核对日志中的目标与映射数。**1.26.70 尚未验证**；即使 SG 新档生效，客户端的 LL 版本、游戏接口和实际渲染也需另外验证。
 - 烘焙缓存指纹包括库内容、烘焙源码及内置模型、有效版本和数据文件。有效版本/映射数据的指纹按文件大小和修改时间缓存，数据变化时才重新读取；烘焙单元和文件戳只在对应部分变化时写回，热命中的保存不改写缓存文件。旧缓存不匹配时重烘焙，不需要删除用户存档。测试 `sg_test` 验证当前 1.26.60 基线的别名、楼梯方向/转角、过滤、版本切换与读者快照存活；`bake_assert` 对规则数、楼梯状态、图片像素和模型依赖错误清单做离线断言；`bake_store_test` 覆盖写入、重开、版本隔离、损坏文件、文件戳、热保存与淘汰。
+- PBR 贴图名现在把 albedo、法线图和 specular 图的像素摘要一起纳入，同底色不同 `_n/_s` 不再共名；缓存验证对 `_n.png`、`_s.png` 每次读取内容哈希，不信任可能不变的文件戳。`bake_assert` 额外验证同底色两套法线/高度保留为两个不同图片。
 
 ## 材质包菜单
 

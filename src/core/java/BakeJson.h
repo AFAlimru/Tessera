@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/JsonDepth.h"
+
 #include <nlohmann/json.hpp>
 
 #include <optional>
@@ -16,6 +18,7 @@ inline std::optional<Json> parseJson(std::optional<std::string> const& bytes) {
     std::string_view text{*bytes};
     constexpr std::string_view kBom = "\xEF\xBB\xBF";
     if (text.starts_with(kBom)) text.remove_prefix(kBom.size());
+    if (nestsTooDeep(text)) return std::nullopt;
     auto j = Json::parse(text, nullptr, false, true);
     if (j.is_discarded()) return std::nullopt;
     return j;

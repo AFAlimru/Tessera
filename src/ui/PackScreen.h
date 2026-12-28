@@ -15,12 +15,13 @@ struct GlobalPack {
     bool        on   = false;   // in the global stack
     bool        java = false;   // has Java-format files (assets/minecraft), which Tessera reads only from its own folder
     bool        inFolder = false; // Tessera's folder has the pack too
+    bool        onlyJava = false; // nothing else in it: the game itself has no use for it
 };
 // Loads the language picked in the window ("packScreenLanguage" in settings.json), if one was.
 void init(std::filesystem::path const& settingsFile);
 int  language(); // 0 Traditional Chinese, 1 Simplified Chinese, 2 English, 3 Japanese
-// Testing aid: press that button.
-void testCopy();
+// Testing aid: press the copy (or, with move, the move) button.
+void testCopy(bool move = false);
 // Testing aid: switch the first global pack on (or the first on one off) and press Done.
 void testToggleGlobalAndApply(std::string const& nameContains = {});
 

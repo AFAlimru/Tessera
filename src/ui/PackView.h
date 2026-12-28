@@ -9,7 +9,7 @@ namespace tessera::ui::menu {
 struct Pack {
     std::string id, name, title, description;
     std::uint64_t stamp{};
-    bool java{}, inFolder{}, javaEdition{};
+    bool java{}, inFolder{}, javaEdition{}, onlyJava{};
 };
 enum class Status { Pending, Checking, Ready, Failed };
 struct Page {
@@ -32,7 +32,7 @@ void render();
 void drawLists(ImVec2 min, ImVec2 max, bool readOnly = false);
 void releaseTextures();
 void prepareTextures();
-void finish(bool apply, bool copy = false);
+void finish(bool apply, bool copy = false, bool move = false);
 void openFolder();
 bool canCopy();
 } // namespace tessera::ui::menu

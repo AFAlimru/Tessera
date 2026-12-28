@@ -500,6 +500,22 @@ void devices(Models& m) {
                                        "7,8.5,7>9,13.5,9 NESW#spyglass/0,2,2,7 U#spyglass/0,0,2,2; "
                                        "6.9,2.4,6.9>9.1,8.6,9.1 NESW#spyglass/0,7,2,13 U#spyglass/0,5,2,7 D#spyglass/0,13,2,15");
     // Flat items others are made on (they differ in how they are held).
+    // How items the game draws by code are shown: a pack's own model of one takes its view from these.
+    auto view = [&](char const* name, char const* gui, char const* light = "side") {
+        m[format("item/{}", name)] = format(R"({{"gui_light":"{}","display":{{"gui":{{{}}}}}}})", light, gui);
+    };
+    char const* const chest = R"("rotation":[30,45,0],"translation":[0,0,0],"scale":[0.625,0.625,0.625])";
+    char const* const held  = R"("rotation":[15,-25,-5],"translation":[2,3,0],"scale":[0.65,0.65,0.65])";
+    view("template_chest", chest);
+    view("template_shulker_box", chest);
+    view("template_bed", R"("rotation":[30,160,0],"translation":[2,3,0],"scale":[0.5325,0.5325,0.5325])");
+    view("template_skull", R"("rotation":[30,45,0],"translation":[0,3,0],"scale":[1,1,1])");
+    view("dragon_head", R"("rotation":[30,45,0],"translation":[-2,2,0],"scale":[0.6,0.6,0.6])");
+    view("template_banner", R"("rotation":[30,20,0],"translation":[0,-3.25,0],"scale":[0.5325,0.5325,0.5325])", "front");
+    view("decorated_pot", R"("rotation":[30,45,0],"translation":[0,0,0],"scale":[0.6,0.6,0.6])", "front");
+    view("conduit", R"("rotation":[30,45,0],"translation":[0,0,0],"scale":[1,1,1])");
+    view("template_copper_golem_statue", R"("rotation":[30,45,180],"translation":[0,2,0],"scale":[0.55,0.55,0.55])");
+    for (char const* name : {"shield", "shield_blocking", "trident_in_hand", "trident_throwing"}) view(name, held, "front");
     for (auto const* name : {"template_music_disc", "spear_in_hand", "template_bundle_open_front", "template_bundle_open_back", "amethyst_bud"})
         m[format("item/{}", name)] = R"({"parent":"item/generated"})";
     // Shown their own way altogether, not as a block is.

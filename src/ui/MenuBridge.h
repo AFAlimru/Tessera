@@ -19,7 +19,7 @@ void publishIcon(std::uint64_t session, std::string uuid, std::string png);
 void requestFolderIds();
 std::shared_ptr<std::set<std::string> const> folderIds();
 bool takeGraphicsFailure();
-bool takeApply(std::vector<std::string>& order, bool& changed, std::vector<std::string>& copy);
+bool takeApply(std::vector<std::string>& order, bool& changed, std::vector<std::string>& copy, bool& move);
 void shutdown();
 
 } // namespace tessera::ui::menubridge

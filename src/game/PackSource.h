@@ -37,6 +37,7 @@ struct Listing {
 Listing               list(fs::path const& folder, Mode mode, std::stop_token stop = {});
 std::optional<Source> locate(fs::path const& path, Mode mode);
 std::uint64_t         fileStamp(fs::path const& path);
+bool                  isPackFile(fs::path const& path);
 
 // 预览和游戏共用 Java 版包裹目录、覆盖目录和生效顺序。
 std::shared_ptr<java::Assets> directory(fs::path const& root, Mode mode);

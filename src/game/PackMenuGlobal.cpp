@@ -11,6 +11,7 @@
 #include "mc/deps/core/file/Path.h"
 #include "mc/deps/core/file/PathView.h"
 #include "mc/resources/IResourcePackRepository.h"
+#include "mc/resources/PackAccessStrategy.h"
 #include "mc/resources/Pack.h"
 #include "mc/resources/PackInstance.h"
 #include "mc/resources/ResourcePack.h"
@@ -93,17 +94,39 @@ std::string displayName(PackManifest const& m) {
     return path.empty() ? *m.mName : path;
 }
 
+// 资源包在磁盘上的位置；拿不到时为空。
+std::filesystem::path placeOf(ResourcePack const& pack) {
+    try {
+        auto const& impl = pack.mImpl.get();
+        if (!impl) return {};
+        auto const& p = impl->mPack.get();
+        if (!p || !p->mAccessStrategy) return {};
+        std::string at = p->mAccessStrategy->getPackLocation().mPath->value;
+        while (!at.empty() && (at.back() == '/' || at.back() == '\\')) at.pop_back();
+        return std::filesystem::path(std::u8string(at.begin(), at.end()));
+    } catch (std::exception const&) {
+        return {};
+    }
+}
+
 // 仓库可能在同一目录代际内替换对象，不能只靠裸地址识别包。弱引用不延长游戏资源寿命。
 struct JavaProbe {
     std::weak_ptr<ResourcePack> owner;
     std::array<int, 3> version;
     bool found{};
+    bool onlyJava{};
+    bool onlyJavaKnown{};
 };
 std::unordered_map<std::string, JavaProbe> gJavaFiles;
 std::uint64_t gJavaFilesGeneration{};
 
-bool hasJavaFilesCached(std::shared_ptr<ResourcePack> const& pack, PackManifest const& manifest,
-                        std::string const& id, std::uint64_t generation) {
+struct JavaInfo {
+    bool found{};
+    bool onlyJava{};
+};
+
+JavaInfo javaInfoCached(std::shared_ptr<ResourcePack> const& pack, PackManifest const& manifest,
+                        std::string const& id, std::uint64_t generation, bool withOnlyJava) {
     if (generation != gJavaFilesGeneration) {
         gJavaFiles.clear();
         gJavaFilesGeneration = generation;
@@ -111,17 +134,34 @@ bool hasJavaFilesCached(std::shared_ptr<ResourcePack> const& pack, PackManifest 
     auto const& v = *manifest.mIdentity->mVersion;
     std::array<int, 3> const version{v.mMajor, v.mMinor, v.mPatch};
     auto const it = gJavaFiles.find(id);
-    if (it != gJavaFiles.end() && it->second.version == version && it->second.owner.lock() == pack)
-        return it->second.found;
+    if (it != gJavaFiles.end() && it->second.version == version && it->second.owner.lock() == pack) {
+        auto& probe = it->second;
+        if (withOnlyJava && probe.found && !probe.onlyJavaKnown) {
+            try {
+                probe.onlyJava = folderpacks::onlyJavaFiles(placeOf(*pack));
+                probe.onlyJavaKnown = true;
+            } catch (std::exception const& e) {
+                if (debugLogging()) ui::log::warn("读取资源包内容失败：{}", e.what());
+            }
+        }
+        return {probe.found, probe.onlyJava};
+    }
     bool found = false;
+    bool onlyJava = false;
+    bool onlyJavaKnown = false;
     try {
         pack->forEachIn(Core::Path{std::string("assets/minecraft")}, [&](Core::Path const&) { found = true; }, 0, false);
-        gJavaFiles.insert_or_assign(id, JavaProbe{pack, version, found});
+        if (found && withOnlyJava) {
+            onlyJava = folderpacks::onlyJavaFiles(placeOf(*pack));
+            onlyJavaKnown = true;
+        }
+        if (!found) onlyJavaKnown = true;
+        gJavaFiles.insert_or_assign(id, JavaProbe{pack, version, found, onlyJava, onlyJavaKnown});
     } catch (std::exception const& e) {
         // 临时错误不记成永久的“没有 Java 文件”。
         if (debugLogging()) ui::log::warn("读取资源包 Java 标记失败：{}", e.what());
     }
-    return found;
+    return {found, onlyJava};
 }
 
 // 保留原有顺序、版本、子包，以及已启用但暂时无法从仓库解析的 UUID。
@@ -169,6 +209,14 @@ void collect(Scan& scan, std::shared_ptr<ResourcePack> const& pack) {
     auto id = lower(m->mIdentity->mId->asString());
     auto const on = scan.active.find(id);
     bool const active = on != scan.active.end();
+    if (!active) {
+        // 已移到 Tessera 文件夹的包在游戏下次启动前仍在仓库里：磁盘上已经没有了，不显示。
+        auto const at = placeOf(*pack);
+        if (!at.empty()) {
+            std::error_code ec;
+            if (!std::filesystem::exists(at, ec) && !ec) return;
+        }
+    }
     auto [it, inserted] = scan.data.byId.try_emplace(id);
     if (!active && !inserted) return;
     auto& entry = it->second;
@@ -183,7 +231,9 @@ void collect(Scan& scan, std::shared_ptr<ResourcePack> const& pack) {
     row.name = entry.name;
     if (!scan.form) {
         row.description = m->mDescription->starts_with("pack.") ? std::string{} : *m->mDescription;
-        row.java = hasJavaFilesCached(pack, *m, row.id, scan.generation);
+        auto const info = javaInfoCached(pack, *m, row.id, scan.generation, true);
+        row.java = info.found;
+        row.onlyJava = info.onlyJava;
     }
 }
 
@@ -258,9 +308,9 @@ void announce() {
                         "§eTessera 现在只从自己的文件夹读取 Java 文件，这些全局资源的 Java 效果没有生效：§r",
                         "§eTessera now reads Java files only from its own folder, so the Java look of these global packs is off: §r"))
          + gNotice.names);
-    chat(tr("§e按 F3+P →「全域資源」→「複製到 Tessera 資料夾」就能恢復。",
-            "§e按 F3+P →“全局资源”→“复制到 Tessera 文件夹”就能恢复。",
-            "§ePress F3+P > Global Resources > Copy to Tessera Folder to bring it back."));
+    chat(tr("§e按 F3+P →「全域資源」，把它們複製或移動到 Tessera 資料夾就能恢復。",
+            "§e按 F3+P →“全局资源”，把它们复制或移动到 Tessera 文件夹就能恢复。",
+            "§ePress F3+P > Global Resources and copy or move them to the Tessera folder to bring it back."));
 }
 
 } // namespace
@@ -296,7 +346,7 @@ void noticeJavaFiles() {
         auto const* m = visibleManifest(*pack);
         if (!m) continue;
         auto const id = lower(m->mIdentity->mId->asString());
-        if (ids->contains(id) || !hasJavaFilesCached(pack, *m, id, gNotice.generation)) continue;
+        if (ids->contains(id) || !javaInfoCached(pack, *m, id, gNotice.generation, false).found) continue;
         if (++gNotice.count <= kNoticeNames) gNotice.names += (gNotice.names.empty() ? "" : ", ") + displayName(*m);
     }
     if (gNotice.next >= stack->mStack->size()) announce();
@@ -305,9 +355,9 @@ void noticeJavaFiles() {
 void pollGlobal() {
     if (copying()) return;
     Ids order, copy;
-    bool changed = false;
-    if (bridge::takeApply(order, changed, copy)) {
-        apply(gPublished, order, changed, copy);
+    bool changed = false, move = false;
+    if (bridge::takeApply(order, changed, copy, move)) {
+        apply(gPublished, order, changed, copy, move);
         gPublished = {};
         gPublishedSession = 0;
         return;

@@ -153,7 +153,10 @@ void checkCatalog() {
     game::catalog::Index index;
     auto const s = index.refresh({});
     check(s.ok && s.rows.size() == 301 && s.skipped.size() == 1 && s.ids.contains("aabb"), "catalog");
-    check(!s.rows.back().on && s.rows.back().name == "base-0" && s.rows[299].name == "base-1", "priority");
+    // 已保存的启用包在前，未列出的新包默认关闭，已保存的关闭包在后。
+    check(s.rows.front().on && s.rows.front().name == "base-1" && !s.rows.back().on && s.rows.back().name == "base-0"
+              && std::ranges::count_if(s.rows, [](auto const& row) { return row.on; }) == 1,
+          "priority");
     auto const it = std::ranges::find(s.rows, "java", &game::catalog::Row::name);
     check(it != s.rows.end() && it->description == "OneTwo" && it->javaEdition, "java description");
     check(game::catalog::icon(it->name, it->stamp).has_value(), "format 75 overlay");
@@ -182,7 +185,8 @@ void checkVisible(int count, bool simulateFailure) {
         until([&] { return view.editable() && live == 10; });
         for (unsigned i = 0; i < 30; ++i) tick();
         check(live < 32 && !bridge::takeGlobalRequest(), "visible only; no global scan");
-        check(view.local.on.size() == 300 && view.local.off.size() == 1, "order in UI");
+        check(view.local.on.size() == 1 && view.local.on.front().name == "base-1" && view.local.off.size() == 300,
+              "order in UI");
         cancel();
         check(measurement.find("editable_ms=-1") == std::string::npos, "editable marker");
         check(measurement.find("icons_ms=-1") == std::string::npos, "icons marker");
@@ -225,7 +229,9 @@ void checkGlobalBeforeFolder() {
     ui::menu::finish(true, true);
     check(ui::blocksGameInput() && !bridge::pending(), "duplicate copy was submitted");
     screen::testShowTab(0); tick();
-    std::swap(view.local.on.at(0), view.local.on.at(1));
+    // 关掉唯一启用的包：产生未保存的草稿，下一轮打开时不能被当作可预览的已核验页。
+    view.local.off.push_back(std::move(view.local.on.back()));
+    view.local.on.pop_back();
     cancel();
     std::clog << "PASS: global before folder, verified UUID, no duplicate copy\n";
 }
@@ -241,7 +247,7 @@ void checkDiscardedDraft() {
             check(view.local.status == Status::Pending && view.local.on.empty(), "draft or old generation leaked");
         }
         until([&] { return view.editable(); });
-        check(view.local.on.front().name == "base-10", "cancelled order leaked");
+        check(view.local.on.size() == 1 && view.local.on.front().name == "base-1", "cancelled order leaked");
         cancel();
     }
     check(!saves && !reloads, "preview or cancellation wrote changes");
@@ -261,8 +267,11 @@ void checkChangedFolder() {
         check(view.local.status == Status::Checking && !view.editable(), "changed preview not guarded");
     }
     until([&] { return view.editable(); });
-    check(view.local.off.size() == 1 && view.local.off.front().name == "base-10", "changed order not refreshed");
-    check(view.local.off.front().title == "Changed title" && bridge::folderIds()->contains("new-id"), "metadata stale");
+    auto const changed = std::ranges::find(view.local.off, "base-10", &ui::menu::Pack::name);
+    check(view.local.off.size() == 301 && changed != view.local.off.end(), "changed order not refreshed");
+    check(changed != view.local.off.end() && changed->title == "Changed title"
+              && bridge::folderIds()->contains("new-id"),
+          "metadata stale");
     cancel();
     write(order, "invalid");
     begin(); tick();
@@ -292,12 +301,13 @@ void checkGlobal() {
     check(ui::menu::canCopy(), "copy badge");
     view.global.on.push_back({"yy", "p2", "second", ""});
     ui::menu::finish(true, true);
-    bool changed{};
+    bool changed{}, move{};
     std::vector<std::string> order, copy;
-    check(!bridge::takeApply(order, changed, copy), "applied before graphics release");
+    check(!bridge::takeApply(order, changed, copy, move), "applied before graphics release");
     tick();
-    check(bridge::takeApply(order, changed, copy) && changed && order.size() == 2 && copy == std::vector<std::string>{"xx"}, "transaction");
-    check(!bridge::takeApply(order, changed, copy) && !reloads, "duplicate reload");
+    check(bridge::takeApply(order, changed, copy, move) && changed && order.size() == 2 && copy == std::vector<std::string>{"xx"} && !move,
+          "transaction");
+    check(!bridge::takeApply(order, changed, copy, move) && !reloads, "duplicate reload");
     begin(); tick();
     bridge::publishGlobal(session, {{"old", "late", "", true}}, true);
     tick();
@@ -314,7 +324,7 @@ void checkScrolling() {
     until([&] { return view.editable() && live == 10; });
     ImGuiWindow* list = nullptr;
     for (auto* w : ImGui::GetCurrentContext()->Windows) {
-        if (std::string_view(w->Name).find("##selected") != std::string_view::npos) list = w;
+        if (std::string_view(w->Name).find("##available") != std::string_view::npos) list = w;
     }
     check(list && list->ScrollMax.y > 0, "scrollable column");
     auto const before = allocations;

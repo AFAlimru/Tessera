@@ -1,6 +1,9 @@
 #include "core/java/BakeModelCache.h"
 
+#include "core/java/BakeJson.h"
+
 #include <algorithm>
+#include <format>
 #include <utility>
 
 namespace tessera::java::baking {
@@ -79,6 +82,9 @@ ModelPtr ModelCache::icon(std::string const& ref) {
         if (m && !mShared) mLocal["@icon"].model = m;
         return m;
     } catch (MissingModel const&) {
+        return nullptr;
+    } catch (Json::exception const& e) { // 类型不对的字段只让这个图标不可用
+        mProblems.push_back(std::format("{}: cannot be read ({})", ref, e.what()));
         return nullptr;
     }
 }

@@ -75,8 +75,13 @@ struct Import {
     std::string           name;    // shown in the log
     std::string           subpack; // the chosen subpack's folder: its Java files go over the pack's own
 };
-// How many were copied.
-int importPacks(std::vector<Import> const& packs);
+// For each pack, in the order given: was it copied, whole?
+std::vector<bool> importPacks(std::vector<Import> const& packs);
+// After a copy: takes the original away. False when some of it could not be deleted.
+bool removeOriginal(std::filesystem::path const& source);
+// Is there nothing in the pack but Java files (and its manifest, icon and texts about it)? Then
+// the game itself has no use for it. A zip counts as having more.
+bool onlyJavaFiles(std::filesystem::path const& source);
 
 // Files and folders in the folder that are neither Bedrock packs (manifest.json) nor Java packs
 // (assets/minecraft/): left out.
