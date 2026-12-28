@@ -4,10 +4,27 @@ Tessera is licensed under the GNU Lesser General Public License v3.0 (`LICENSE`,
 supplements the GNU General Public License v3.0 in `COPYING`). It includes or links the
 following third-party software.
 
+## StructGen — externally linked static library
+
+The client and baking tools link `StructGen.lib` and use its `ReleaseBlockMap` API. StructGen's
+own code is MIT, Copyright (c) 2026 StructGen contributors. Preserve the complete license
+and notices from the SDK (installed in `licenses/StructGen/`). See
+[StructGen](https://github.com/Cascatelle/StructGen). No SG implementation is vendored here.
+
+The accompanying mapping data is **not** covered by StructGen's code license or relicensed
+under Tessera's LGPL. Retain provenance and check the original sources' terms before redistribution.
+The SDK's third-party notices remain in force for their respective components.
+
+Java block source states and Bedrock target names/states now come only from the external
+StructGen release index; Tessera no longer carries a Chunker block mapping table or a
+project-local state catalogue. `versions/java/profiles.json` only maps resource-pack formats to
+SG Java release IDs for source-version selection. StructGen's bundled data provenance applies.
+
 ## Chunker block mappings
 
-`third_party/chunker/GeneratedChunkerMappings.inc` — Java Edition → Bedrock Edition block table
-generated from [Chunker](https://github.com/HiveGamesOSS/Chunker). See `third_party/chunker/NOTICE.md`.
+StructGen's mapping data for Bedrock 1.26.60 (`data/blockmap/`) derives from the Java Edition → Bedrock
+Edition block table of [Chunker](https://github.com/HiveGamesOSS/Chunker), source commit
+`2014cb74f8bcf8376df0141b9d88a2552d21ad3a`, first generated for Tessera 1.3.1.
 
 ```text
 MIT License

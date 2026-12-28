@@ -21,9 +21,10 @@ struct V3 {
 
 struct UvRect {
     float u0{0}, v0{0}, u1{0}, v1{0};
+    static constexpr float kTolerance = 1e-5f; // 图集 UV 的边界容差，粗筛和精确命中必须一致。
     [[nodiscard]] bool valid() const { return u1 > u0 && v1 > v0; }
     [[nodiscard]] bool contains(float u, float v) const {
-        constexpr float e = 1e-5f;
+        constexpr float e = kTolerance;
         return u >= u0 - e && u <= u1 + e && v >= v0 - e && v <= v1 + e;
     }
     [[nodiscard]] bool operator==(UvRect const&) const = default;

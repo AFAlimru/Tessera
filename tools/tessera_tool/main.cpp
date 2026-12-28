@@ -20,6 +20,7 @@
 #include "core/item/Cit.h"
 #include "core/item/ItemDef.h"
 #include "core/java/JavaPack.h"
+#include "core/java/Profiles.h"
 #include "core/java/ZipAssets.h"
 
 #include <nlohmann/json.hpp>
@@ -340,6 +341,7 @@ struct Baked {
 };
 
 Baked bakePack(java::Assets const& pack, java::Assets const* vanilla) {
+    java::profiles::loadTool(pack.read("pack.mcmeta"));
     Recorder                packRec(pack);
     std::optional<Recorder> vanillaRec;
     if (vanilla) vanillaRec.emplace(*vanilla);
@@ -827,7 +829,7 @@ int cmdCheck(Args const& args) {
                                 "形状靠邻居决定、基岩版没有对应状态（栅栏、墙、铁栏杆、紫颂植株）：保留基岩版的网格，连接纹理照常生效",
                                 "shape comes from neighbours Bedrock keeps no state for (fences, walls, bars, chorus plants): Bedrock's mesh "
                                 "is kept, connected textures still apply")});
-            else if (auto it = R.rulesPerBlock.find(b); (it == R.rulesPerBlock.end() || it->second == 0) && java::mappings().contains(b))
+            else if (auto it = R.rulesPerBlock.find(b); (it == R.rulesPerBlock.end() || it->second == 0) && java::mappings()->contains(b))
                 empty.items.push_back({b, ""});
         }
         Section tex{T("缺少貼圖", "缺少贴图", "Missing textures"),

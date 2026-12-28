@@ -1,5 +1,7 @@
 # Tessera 路線圖
 
+> 以下為上游歷史紀錄。本地 1.3.0 開發版的映射與選單實作請看[整合說明](structgen-menu.md)。
+
 目標：讓基岩版材質包能做到 Java 版材質包做得到的事。材質包作者照 Java 的寫法寫（blockstates、models、OptiFine CTM／CIT、1.21.4 物品定義、LabPBR），Tessera 在基岩版原生讀取、渲染。另外提供一個幫作者打包、檢查的工具。
 
 - **不做**的事：轉換別人的 Java 材質包並散布。除了授權問題，轉換也會帶來大量差異；基岩版 UI 也跟 Java 版不同。
@@ -91,7 +93,7 @@
 | P0 | 紅石線方向（改用俯視烘焙＋位置貼圖）、投擲器／發射器六面獨立 | 已完成，待遊戲內測試 |
 | P1 | 方塊實體狀態框架＋區塊重建（音符盒、唱片機、比較器輸出）＋對外 C++ API（見 `docs/api.md`）；尚缺標靶、幽匿感測體、樹葉 distance | 前半完成，待遊戲內測試 |
 | P1.5 | 遊戲內熱切換材質包（見 3.5） | `F3+R` 世界內重載完成；世界內換順序擱置（見 3.5） |
-| P2 原型 | `tools/convert_java_pack.py`：通用 Java 材質包轉換（Chunker 的 Java→基岩版狀態表＋模型烘焙＋旋轉規則），等於原生載入器的離線版 | 已完成，待遊戲內測試 |
+| P2 原型 | 通用 Java 材質包轉換已由 C++ 原生載入器及外部 StructGen `ReleaseBlockMap` 取代；專案內舊 Chunker/`states.tsv.z` 原型表已移除 | 已由 SG 正式版索引取代 |
 | P2 | 原生讀 Java 方塊格式（圖集注入＋C++ 烘焙），之後就不需要轉換 | 2026-11-14 第一版完成，待遊戲內測試（見下方 P2 說明） |
 | P3 | OptiFine CTM 連接材質 | 2026-11-14 第一版：ctm_compact／fixed／random／repeat／top，待遊戲內測試（見下方 P3 說明） |
 | P4 | 物品（1.21.4 物品定義、CIT） | OptiFine CIT（type=item）：手持、物品欄、容器、游標、方塊物品、未公開類別都已完成並測試；1.21.4 物品定義第一版完成並測試（見下方 P4 說明） |
@@ -104,14 +106,14 @@
 ## P2 原生讀 Java 格式（2026-11-14）
 
 - 材質包作者把 Java 版的 `assets/minecraft/blockstates|models|textures` 原樣放進一個基岩版材質包（有 manifest.json 即可），不用寫 terrain_texture.json 或 state_textures.json。
-- `src/core/java/`：`tools/convert_java_pack.py` 的 C++ 版（不依賴遊戲標頭）。`tools/bake_test`（`xmake build bake_test`）在遊戲外跑，`tools/compare_bake.py` 跟 Python 版逐張比對：RedstoneTuning 38226 張相同、44 張（轉彎鐵軌邊緣）差幾個像素。烘焙本身約 2 秒。
+- `src/core/java/`：不依賴遊戲標頭的 C++ Java 方塊模型烘焙器，源態和 Bedrock 目標完全由外部 StructGen `ReleaseBlockMap` 提供。`tools/bake_test`（`xmake build bake_test`）可在遊戲外輸出規則與圖片供檢查；舊 Python 對照原型已不再隨專案提供。烘焙本身約 2 秒。
 - `src/game/JavaPacks.cpp`：建地形圖集時（`TextureAtlas::_createAtlas`）從整個材質包堆疊讀 Java 檔案、烘焙，把圖加進 `texture_data`；圖由 `ResourcePackLoader::$getPackStackIndexOfResource` 和 `$load`（ResourceLocationPair 版本）兩個掛鉤直接提供。產生的規則接在材質包自己的 `state_textures.json` 規則後面。
 - 遊戲裡沒有 Java 原版檔案，所以：
   - 材質包常繼承卻不附的原版模型，由 Tessera 內建替代品（`src/core/java/Builtin.cpp`）：立方體類模板（block、cube、cube_all、cube_column、orientable…）、各種按鈕（依材質名產生）、蜂箱與蜂巢。依原版的形狀和用法自己寫，不是複製；遊戲外比對過，烘出來的圖跟用原版檔時相同。
   - 材質包沒附的原版材質，改用同名（或對照表裡）的基岩版材質；直排多格的動畫材質取第一格。找不到的記在 log：`textures found nowhere`。
   - 已知限制：材質包只換貼圖或模型、沒附方塊狀態檔的方塊不會生效（例：混凝土、黑曜石、銅燈、竹書架），因為要原版狀態檔才知道狀態怎麼對應模型。
 - 載入速度：方塊狀態檔直接從各材質包列出（`ResourcePack::forEachIn`）。烘焙結果按方塊（另加方塊物品一組）存到模組資料夾的 `bake/`，每組連同它讀過的每個檔案的指紋（共用的模型、貼圖快取也記下自己讀過什麼，被別的方塊沿用時一併算進去）；下次只重算指紋變了的方塊，圖片內容定址存在一個 `images.bin`。多組組合並存，超過上限（預設 256 MB）丟最久沒用的。檢查指紋用多條執行緒讀檔；沒有任何包列出的檔案不再一包一包去找。F3+P／F3+R 重新載入時，烘焙先在背景執行緒跑完（載入畫面的進度條照實際進度走），遊戲建圖集時直接拿它來用。方塊和方塊物品（每個物品定義一組）分給多條執行緒烘焙，共用唯讀的貼圖／模型／PBR 快取（每份連同讀過的檔案，別的執行緒沿用時一併記進它的方塊），結果依原順序合併，跟單執行緒逐位元組相同；檢查存檔的檔案指紋也在這些執行緒裡邊做邊查，PNG 編碼也分執行緒。執行緒數照機器：每核一條、最多 6，記憶體不到 8 GB 最多 4、不到 4.5 GB 最多 2（為安卓），`settings.json` 的 `"bakeThreads"` 可改。之後：遊戲自己建圖集那段（約 10 秒）仍卡主執行緒；方塊物品每組只看自己那個方塊有沒有自己的形狀，「包裡有沒有這個模型／貼圖」也只記那個檔案在不在（不再記整個資料夾清單），關一個包從重算 862 組降到 38 組。檢查存檔時，Tessera 包資料夾裡大小和修改時間（zip 則加上項目的 CRC）沒變的檔案沿用上次的指紋（`data/bake/stamps.bin`），不再讀檔，用過的組合 2 秒→0.7 秒；`"bakeFullCheck"` 可改回每檔都讀。剩下的：遊戲包裡的方塊狀態檔（readAll）仍每次讀，約 0.15 秒。
-- Java→基岩版方塊狀態表：Chunker（MIT），見 `third_party/chunker/NOTICE.md`。
+- Java→基岩版方塊狀態表：由外部 StructGen `ReleaseBlockMap` 提供，Tessera 專案內不再保存 Chunker 或專案自己的方塊映射表；見 `docs/structgen-menu.md`。
 
 ## P3 連接材質（OptiFine CTM 格式，2026-11-14 第一版）
 
@@ -119,7 +121,7 @@
 - `src/core/ctm/`：解析設定檔（method、tiles、matchTiles、matchBlocks、connect、faces、weight、innerSeams、width/height、weights、symmetry、randomLoops、heights、ctm.N、connectBlocks/connectTiles…），以及 ctm_compact 四分之一面的選圖、random、repeat。
 - `src/game/Ctm.cpp`：
   - 建地形圖集時列出所有材質包的設定檔，圖塊原樣放進圖集（不重新烘焙）。
-  - 方塊材質載入後，找出圖塊和 matchTiles 在圖集的位置（Java 材質名換成基岩版名，例：`black_stained_glass` → `glass_black`），matchBlocks 透過 Chunker 表換成基岩版方塊名。
+  - 方塊材質載入後，找出圖塊和 matchTiles 在圖集的位置（Java 材質名換成基岩版名，例：`black_stained_glass` → `glass_black`），matchBlocks 透過外部 StructGen 映射表換成基岩版方塊名。
   - 繪製每個方塊時（所有方塊都會經過），對每個平放的面：依材質（matchTiles）或方塊名（matchBlocks）找規則，看面上 8 個方向的鄰居是否「相同」（connect=block 比方塊名、tile 比該面材質、state 比完整狀態；innerSeams=false 時鄰居前面被擋住就不算），選圖塊、依位置換 UV。
   - ctm_compact 的四個角不同時，把一個面切成四塊：原本的四邊形改成第一塊，其餘用 `Tessellator::vertex` 補上（位置、光照 uv、顏色依四角內插）。
 - 方向：面上的「右」「上」跟 Java 預設 UV 一致（上面：右=東、上=北；下面：右=東、上=南；北面：右=西；南面：右=東；西面：右=南；東面：右=北；側面上=上）。

@@ -1,76 +1,124 @@
-// The Chunker Java->Bedrock block table (third_party/chunker, MIT), zlib-compressed TSV:
-// min_data_version \t java_name \t java_properties \t bedrock_name \t bedrock_states
-#include "core/java/JavaPack.h"
+// Java 源态枚举与目标转换全部来自外部 StructGen::ReleaseBlockMap；不在 Tessera 内保存方块映射表。
+#include "core/java/Profiles.h"
+#include "structures/ReleaseBlockMap.h"
 
-#include <zlib.h>
-
+#include <algorithm>
+#include <set>
 #include <cstddef>
-#include <mutex>
+#include <format>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 
+namespace tessera::java::profiles {
 namespace {
-#include "../../../third_party/chunker/GeneratedChunkerMappings.inc"
-} // namespace
+namespace sg = rupina::structures;
 
-namespace tessera::java {
-
-namespace {
-
-std::string_view stripNamespace(std::string_view name) {
-    auto const colon = name.find(':');
-    return colon == std::string_view::npos ? name : name.substr(colon + 1);
+bool sourceKey(std::string_view key, std::string& name, std::string& props) {
+    constexpr std::string_view ns = "minecraft:";
+    auto const                    open = key.find('[');
+    auto const                    base = key.substr(0, open);
+    if (!base.starts_with(ns)) return false;
+    name = std::string(base.substr(ns.size()));
+    if (name.empty() || name.find(':') != std::string::npos) return false;
+    if (open == std::string_view::npos) {
+        props.clear();
+        return true;
+    }
+    if (key.back() != ']' || open + 1 >= key.size()) return false;
+    props = std::string(key.substr(open + 1, key.size() - open - 2));
+    return props.find('[') == std::string::npos && props.find(']') == std::string::npos;
 }
 
-MappingTable load() {
-    std::string table(kChunkerMappingRawSize, '\0');
-    uLongf      size   = static_cast<uLongf>(table.size());
-    auto const  result = uncompress(
-        reinterpret_cast<Bytef*>(table.data()), &size, kChunkerMappingCompressed,
-        static_cast<uLong>(sizeof(kChunkerMappingCompressed))
-    );
-    if (result != Z_OK) throw std::runtime_error("cannot decompress the Chunker block table");
-    table.resize(size);
+bool targetState(std::string_view primary, BedrockState& out) {
+    constexpr std::string_view ns = "minecraft:";
+    if (!primary.starts_with(ns)) return false;
+    primary.remove_prefix(ns.size());
+    auto const open = primary.find('[');
+    if (open == std::string_view::npos) {
+        out.name = std::string(primary);
+        out.states.clear();
+        return !out.name.empty();
+    }
+    if (open == 0 || primary.back() != ']') return false;
+    out.name   = std::string(primary.substr(0, open));
+    out.states = std::string(primary.substr(open + 1, primary.size() - open - 2));
+    return true;
+}
 
-    MappingTable     out;
-    std::string_view rest{table};
-    while (!rest.empty()) {
-        auto const       end  = rest.find('\n');
-        std::string_view line = rest.substr(0, end);
-        rest                  = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
-        if (line.empty() || line.front() == '#') continue;
-        std::string_view cols[5];
-        int              n = 0;
-        for (; n < 5; ++n) {
-            auto const tab = line.find('\t');
-            cols[n]        = line.substr(0, tab);
-            if (tab == std::string_view::npos) {
-                ++n;
-                break;
-            }
-            line = line.substr(tab + 1);
-        }
-        if (n < 5) continue;
-        int version = 0;
-        for (char c : cols[0])
-            if (c >= '0' && c <= '9') version = version * 10 + (c - '0');
-        std::string_view bedrock = cols[3];
-        if (bedrock.starts_with("minecraft:")) bedrock = bedrock.substr(10);
-        auto& slot = out[std::string(stripNamespace(cols[1]))];
-        auto  it   = slot.find(std::string(cols[2]));
-        if (it == slot.end() || version >= it->second.dataVersion)
-            slot[std::string(cols[2])] = BedrockState{version, std::string(bedrock), std::string(cols[4])};
+// Bedrock's on/off states. The index writes them 0/1; rules and the baker say true/false.
+bool onOff(std::string_view key) {
+    static std::set<std::string_view> const named = {
+        "active", "big_dripleaf_head", "bloom", "can_summon", "crafting", "drag_down", "extinguished", "hanging", "lit",
+        "minecraft:connection_down", "minecraft:connection_east", "minecraft:connection_north", "minecraft:connection_south",
+        "minecraft:connection_up", "minecraft:connection_west", "natural", "ominous", "stability_check", "tip", "waterlogged"};
+    return key.ends_with("_bit") || named.contains(key);
+}
+
+std::string spelled(std::string_view states) {
+    std::string out;
+    while (!states.empty()) {
+        auto const comma = states.find(',');
+        auto const one   = states.substr(0, comma);
+        states           = comma == std::string_view::npos ? std::string_view{} : states.substr(comma + 1);
+        auto const eq    = one.find('=');
+        if (!out.empty()) out += ',';
+        if (eq != std::string_view::npos && onOff(one.substr(0, eq)) && (one.substr(eq + 1) == "0" || one.substr(eq + 1) == "1"))
+            out.append(one.substr(0, eq + 1)).append(one.back() == '1' ? "true" : "false");
+        else out += one;
     }
     return out;
 }
 
-} // namespace
-
-MappingTable const& mappings() {
-    static MappingTable    table;
-    static std::once_flag once;
-    std::call_once(once, [] { table = load(); });
-    return table;
+// Blocks StructGen leaves out because structures must not place them; packs draw these.
+void addTechnical(MappingTable& table, int dataVersion) {
+    auto const row = [&](std::string const& block, std::string const& props, std::string states) {
+        table[block].try_emplace(props, BedrockState{dataVersion, block, std::move(states)});
+    };
+    // Java's orientation is the front and then the top; Bedrock turns the top away from north.
+    constexpr char const* fronts[] = {"down", "up", "north", "south", "west", "east"}; // as facing_direction
+    for (int f = 0; f < 6; ++f) {
+        if (f >= 2) {
+            row("jigsaw", std::string("orientation=") + fronts[f] + "_up", std::format("facing_direction={},rotation=0", f));
+            continue;
+        }
+        constexpr char const* downTops[] = {"north", "west", "south", "east"}; // by rotation
+        constexpr char const* upTops[]   = {"north", "east", "south", "west"};
+        for (int r = 0; r < 4; ++r)
+            row("jigsaw", std::format("orientation={}_{}", fronts[f], (f ? upTops : downTops)[r]), std::format("facing_direction={},rotation={}", f, r));
+    }
+    for (std::string const mode : {"save", "load", "corner", "data"}) row("structure_block", "mode=" + mode, "structure_block_type=" + mode);
+    row("structure_void", "", "");
 }
 
-} // namespace tessera::java
+// Adds a version's rows; what the table has already stays.
+void add(MappingTable& table, sg::ReleaseBlockMap const& map, int dataVersion) {
+    for (std::size_t i = 0; i < map.size(); ++i) {
+        auto const key = map.keyAt(i);
+        auto const row = map.lookup(key);
+        if (row.status != sg::ReleaseStatus::Candidate && row.status != sg::ReleaseStatus::Rail) continue;
+        std::string name, props;
+        if (!sourceKey(key, name, props)) continue;
+        BedrockState out;
+        out.dataVersion = dataVersion;
+        if (!targetState(row.primary, out)) continue;
+        out.states = spelled(out.states);
+        table[std::move(name)].try_emplace(std::move(props), std::move(out));
+    }
+}
+} // namespace
+
+std::shared_ptr<MappingTable const> build(Input const& input) {
+    std::string error;
+    auto const  map = sg::ReleaseBlockMap::open(input.directory, input.java, input.target, error);
+    if (!map) throw std::runtime_error(error);
+    auto table = std::make_shared<MappingTable>();
+    add(*table, *map, input.dataVersion);
+    if (table->empty()) throw std::runtime_error("SG ReleaseBlockMap 未生成任何有效方块映射");
+    addTechnical(*table, input.dataVersion);
+    for (auto const& other : input.others)
+        if (auto const more = sg::ReleaseBlockMap::open(input.directory, other.java, input.target, error))
+            add(*table, *more, other.dataVersion < input.dataVersion ? other.dataVersion : 0); // the version asked for stays the newest
+    return table;
+}
+} // namespace tessera::java::profiles

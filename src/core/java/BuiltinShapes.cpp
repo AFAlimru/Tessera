@@ -6,7 +6,6 @@
 
 namespace tessera::java::detail {
 void        addDecorStandIns(Models& m); // BuiltinDecor.cpp
-std::string decorStamp();
 namespace {
 
 // A candle with its wick; mirrored: the wick's back shows its picture the other way round.
@@ -336,7 +335,5 @@ void addShapeStandIns(Models& m) {
     doors(m), trapdoors(m), fences(m), pistons(m), plants(m), lights(m);
     addDecorStandIns(m);
 }
-
-std::string shapesStamp() { return __DATE__ " " __TIME__ " " + decorStamp(); }
 
 } // namespace tessera::java::detail

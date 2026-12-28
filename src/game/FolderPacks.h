@@ -33,6 +33,8 @@ public:
     std::optional<std::string> read(std::string const& path) const;
     // Every pack's copy, highest first (same text once).
     std::vector<std::string> readAll(std::string const& path) const;
+    // What each pack has there, highest first.
+    std::vector<std::optional<std::string>> readEach(std::string const& path) const;
     // Every file whose path starts with prefix, in any pack (sorted, no duplicates).
     std::vector<std::string> list(std::string const& prefix) const;
     // What read(path) would give, as a stamp (java::Assets::stamp): 0 when no pack has it.

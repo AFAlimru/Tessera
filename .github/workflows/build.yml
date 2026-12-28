@@ -24,6 +24,9 @@ jobs:
           restore-keys: |
             xmake-
 
+      # The prebuilt library and mapping data Tessera links (fixed version, checked by hash).
+      - run: powershell -ExecutionPolicy Bypass -File tools/fetch_structgen.ps1
+
       - run: |
           xmake f -a x64 -m release -p windows -v -y
 

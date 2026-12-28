@@ -1,10 +1,10 @@
-// Offline check of the C++ Java-pack baker against tools/convert_java_pack.py.
+// Offline check of the C++ Java-pack baker.
 //
 //   bake_test <pack dir> <vanilla dir> <out dir>
 //
 // Both inputs are extracted folders (the pack zip and the Java client jar). Writes
 // <out>/state_textures.json and <out>/textures/blocks/jt/<name>.png, the same layout
-// the Python converter writes, so tools/compare_bake.py can compare them.
+// the former Python prototype wrote; kept for offline inspection.
 //
 //   bake_test --mobs <the game's data/resource_packs> <out dir> <pack dir, topmost overlay first>...
 //
@@ -12,6 +12,7 @@
 #include "core/entity/Cem.h"
 #include "core/entity/VanillaFiles.h"
 #include "core/java/JavaPack.h"
+#include "core/java/Profiles.h"
 #include "core/java/ZipAssets.h"
 
 #include <chrono>
@@ -98,6 +99,12 @@ int main(int argc, char** argv) {
     }
     auto const start = std::chrono::steady_clock::now();
     DirAssets                  pack(argv[1]);
+    try {
+        profiles::loadTool(pack.read("pack.mcmeta"));
+    } catch (std::exception const& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
     std::optional<DirAssets>   vanilla;
     std::optional<ZipAssets> jar;
     if (std::string(argv[2]).ends_with(".jar")) jar.emplace(argv[2]);

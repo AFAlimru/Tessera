@@ -7,13 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Java blocks are matched to Bedrock blocks with [StructGen](https://github.com/Cascatelle/StructGen)'s index of the Java releases (1.13 to 26.4.1) instead of one fixed table. Where versions disagree, the newest among the switched-on packs counts (`pack.mcmeta`); names and states only other versions have still work. (By Ieckseyr, like the pack screen, lookup and PBR work below.)
+
 ### Changed
 
+- The pack screen opens at once with the list it last read, and reads packs, pictures and the global packs in the background. Long lists only draw the rows in view.
+- Connected textures and CIT rules are looked up through an index, so packs with many rules cost less per block and item.
+- The bake store writes only what changed, and is rebuilt once after this update.
 - The loading screen while packs reload uses the game's own text, so it is in every language the game has, not only Chinese and English.
 
 ### Fixed
 
+- Two textures with the same picture but different labPBR normal or specular maps shared one image, so one of them lost its maps. A changed `_n` / `_s` file is also noticed when its time and size are the same.
 - An overlay rule (`method=overlay`) whose `connectBlocks` / `connectTiles` are all missing in Bedrock drew its edges against every different block. It now draws none; rules that name no neighbours still join any different block, as in OptiFine.
+
+### For building
+
+- Tessera links StructGen's prebuilt library: run `tools/fetch_structgen.ps1` first. New offline tests: `sg_test`, `bake_assert`, `bake_store_test`, `pack_menu_test`, `render_lookup_test`. The Python prototype converter and the Chunker table are gone.
 
 ## [1.3.3] - 2026-12-28
 
@@ -68,7 +80,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 3D item models without a view of their own (smithing templates, maces, some spawn eggs) fill the slot as in Java, instead of being small and turned. 3D icons are lit as in Java.
   - Peonies and other plants with soft edges no longer show a strip of another texture.
   - Enchanted compasses, carved pumpkins and other items drawn by a stand-in have their glint.
-  - Splash potions have their colour without a copy of Java Edition's files.
+- Splash potions have their colour without a copy of Java Edition's files.
 
 ## [1.3.1] - 2026-12-24
 

@@ -35,10 +35,12 @@ ZipAssets::ZipAssets(std::filesystem::path const& file, std::string prefix) {
     if (eocd < 0) return;
     uint32_t const cdSize = u32(&buf[size_t(eocd) + 12]);
     uint32_t const cdOff  = u32(&buf[size_t(eocd) + 16]);
-    if (uint64_t(cdOff) + cdSize > total) return;
+    constexpr uint64_t kCentralDirectoryBudget = 64ull << 20; // 索引预算 64 MiB
+    if (uint64_t(cdOff) + cdSize > total || cdSize > kCentralDirectoryBudget) return;
     std::vector<unsigned char> cd(cdSize);
     mIn.seekg(std::streamoff(cdOff));
     mIn.read(reinterpret_cast<char*>(cd.data()), std::streamsize(cdSize));
+    if (!mIn) return;
     for (size_t at = 0; at + 46 <= cd.size();) {
         if (u32(&cd[at]) != 0x02014b50) break;
         uint16_t const method = u16(&cd[at + 10]);
@@ -49,7 +51,7 @@ ZipAssets::ZipAssets(std::filesystem::path const& file, std::string prefix) {
         uint16_t const xlen   = u16(&cd[at + 30]);
         uint16_t const clen   = u16(&cd[at + 32]);
         uint32_t const local  = u32(&cd[at + 42]);
-        if (at + 46 + nlen > cd.size()) break;
+        if (at + 46 + nlen + xlen + clen > cd.size()) return;
         std::string name(reinterpret_cast<char const*>(&cd[at + 46]), nlen);
         at += 46 + size_t(nlen) + xlen + clen;
         if (!name.starts_with(prefix) || name.ends_with("/")) continue;
@@ -78,6 +80,11 @@ std::optional<std::string> ZipAssets::read(std::string const& path) const {
     auto it = mEntries.find(path);
     if (it == mEntries.end()) return std::nullopt;
     Entry const& e = it->second;
+    constexpr uint64_t kEntryBudget = 128ull << 20; // 每个资源文件压缩前后均不得超过 128 MiB
+    if (e.compressed > kEntryBudget || e.size > kEntryBudget) return std::nullopt;
+    auto const valid = [&](std::string const& bytes) {
+        return bytes.size() == e.size && crc32(0, reinterpret_cast<Bytef const*>(bytes.data()), uInt(bytes.size())) == e.crc;
+    };
     std::string  packed(e.compressed, '\0');
     {
         std::lock_guard lock(mMutex);
@@ -90,8 +97,11 @@ std::optional<std::string> ZipAssets::read(std::string const& path) const {
         mIn.read(packed.data(), std::streamsize(packed.size()));
         if (!mIn) return std::nullopt;
     }
-    if (e.method == 0) return packed;
-    std::string out(e.size, '\0');
+    if (e.method == 0) {
+        if (!valid(packed)) return std::nullopt;
+        return packed;
+    }
+    std::string out(e.size ? e.size : 1, '\0');
     z_stream    zs{};
     if (inflateInit2(&zs, -MAX_WBITS) != Z_OK) return std::nullopt;
     zs.next_in   = reinterpret_cast<Bytef*>(packed.data());
@@ -100,7 +110,9 @@ std::optional<std::string> ZipAssets::read(std::string const& path) const {
     zs.avail_out = uInt(out.size());
     int const rc = inflate(&zs, Z_FINISH);
     inflateEnd(&zs);
-    if (rc != Z_STREAM_END) return std::nullopt;
+    if (rc != Z_STREAM_END || zs.total_out != e.size || zs.total_in != e.compressed) return std::nullopt;
+    out.resize(e.size);
+    if (!valid(out)) return std::nullopt;
     return out;
 }
 

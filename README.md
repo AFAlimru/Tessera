@@ -38,11 +38,18 @@ Needs Windows, Minecraft Bedrock 1.26.60 and [LeviLamina](https://github.com/Lit
 
 ## Build
 
+Tessera links [StructGen](https://github.com/Cascatelle/StructGen) (prebuilt) for the Java → Bedrock block
+index. `tools/fetch_structgen.ps1` gets the version it needs into `third_party/StructGen`; set `TESSERA_SG_ROOT`
+to use another copy. The mod and the tools need the `data/blockmap/` and `versions/java/` folders the build puts
+beside them. More: [docs/structgen-menu.md](docs/structgen-menu.md).
+
 ```bash
 export PATH="/path/to/LLVM-22/bin:$PATH"   # clang-cl from LLVM 22
+powershell -ExecutionPolicy Bypass -File tools/fetch_structgen.ps1
 xmake f -a x64 -m release -p windows -y
 xmake build Tessera          # the mod -> bin/Tessera/
 xmake build tessera_tool     # the pack tool -> build/windows/x64/release/tessera-tool.exe
+xmake build -y bake_test sg_test pack_menu_test
 ```
 
 With `levimc-repo` already registered globally (offline builds), set `TESSERA_USE_GLOBAL_REPO=1` before configuring.

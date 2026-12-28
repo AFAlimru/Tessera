@@ -3,6 +3,8 @@ build/
 bin/
 vsxmake*/
 *.user
+# The StructGen SDK (tools/fetch_structgen.ps1)
+third_party/StructGen/
 # Local test material: third-party packs (never published), tool output
 local/
 tessera-check/

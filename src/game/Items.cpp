@@ -1,9 +1,11 @@
 #include "game/StudioLink.h"
 #include "game/Items.h"
+#include "game/CitIndex.h"
 #include "game/Engine.h"
 #include "game/FolderPacks.h"
 #include "game/ItemFacts.h"
 #include "game/JavaPacks.h"
+#include "game/RenderSnapshot.h"
 
 #include "core/item/Cit.h"
 #include "core/item/ItemDef.h"
@@ -93,12 +95,8 @@ thread_local std::string    tRampName; // the white sprite for the mesh being bu
 std::atomic<bool>           gRampSprite{false}; // the sprite is in the atlas
 
 
-struct Live {
-    cit::Rule   rule;
-    std::string sprite; // item atlas texture name
-};
 struct Snapshot {
-    std::vector<Live>     rules; // weight first, then file order
+    CitIndex              rules;
     std::set<std::string> items; // Java ids, as in the packs
     // Java 1.21.4+ item model definitions (items/<id>.json) and the sprite of each model set.
     std::unordered_map<std::string, itemdef::Definition> defs;
@@ -116,12 +114,11 @@ struct Snapshot {
     // definition is a flat item model.
     std::set<std::string> flatInJava;
 };
-std::mutex                      gMutex;
-std::shared_ptr<Snapshot const> gSnap;
+RenderSnapshot<Snapshot> gSnap;
 
 std::shared_ptr<Snapshot const> snapshot() {
-    std::lock_guard lock(gMutex);
-    return gSnap;
+    thread_local RenderSnapshot<Snapshot>::Reader reader;
+    return gSnap.read(reader);
 }
 
 uint64_t fnv(std::string_view s) {
@@ -146,8 +143,9 @@ std::set<std::string> gDiagSeen;
 
 void diag(std::string const& line) {
     std::lock_guard lock(gDiagMutex);
+    if (gDiagBudget.load(std::memory_order_relaxed) <= 0) return;
     if (!gDiagSeen.insert(line).second) return; // each distinct line once
-    if (gDiagBudget.fetch_sub(1) <= 0) return;
+    gDiagBudget.fetch_sub(1, std::memory_order_relaxed);
     if (!gDiagFile.is_open()) {
         if (gDiagPath.empty()) return;
         gDiagFile.open(gDiagPath, std::ios::out | std::ios::trunc);
@@ -175,9 +173,8 @@ std::optional<float> liveValue(std::string_view bedrock, int frame) {
 // The CIT sprite (item atlas texture name) for a stack, or empty when no rule matches.
 // nativeBlock: the game draws this item as a block; pictures of 3D models are then left out
 // (the block's own shape, with its item-form rules, is the real thing).
-std::string matchSprite(ItemStackBase const& stack, std::string* facts = nullptr, bool gui = true, bool nativeBlock = false,
-                        int frame = -1) {
-    auto const snap = snapshot();
+std::string matchSprite(ItemStackBase const& stack, std::shared_ptr<Snapshot const> const& snap,
+                        std::string* facts = nullptr, bool gui = true, bool nativeBlock = false, int frame = -1) {
     if (!snap || !stack.mItem) return {};
     std::string const id = javaId(stack);
     if (!snap->items.contains(id)) return {};
@@ -199,8 +196,7 @@ std::string matchSprite(ItemStackBase const& stack, std::string* facts = nullptr
     else if (id == "tipped_arrow") f.potion = [aux] { return itemfacts::javaTippedArrowPotion(aux); };
     else if (id == "suspicious_stew") f.stewEffect = itemfacts::javaStewEffect(aux);
     f.component = [&](std::string const& path) { return itemfacts::component(stack, path); };
-    for (auto const& live : snap->rules)
-        if (cit::matches(live.rule, f)) return live.sprite;
+    if (auto const* sprite = snap->rules.match(f)) return *sprite;
     // No CIT rule: the item's 1.21.4 definition, if the pack has one.
     if (auto d = snap->defs.find(id); d != snap->defs.end()) {
         itemdef::Context ctx;
@@ -258,14 +254,16 @@ void apply(Item const&, ItemStackBase const& stack, ResolvedItemIconInfo& icon, 
         gAtlasIconItems.insert(stack.getId());
     }
     std::string facts;
-    auto const  sprite = matchSprite(stack, &facts, pane, false, pane ? -1 : frame);
-    if (facts.empty()) return;
+    bool const trace = gDiagBudget.load(std::memory_order_relaxed) > 0;
+    auto const snap   = snapshot();
+    auto const sprite = matchSprite(stack, snap, trace ? &facts : nullptr, pane, false, pane ? -1 : frame);
+    if (trace && facts.empty()) return;
     // In a slot a block item's icon is drawn from the block atlas (see blockItemSprite): one left
     // without a stand-in keeps its own.
-    if (pane && stack.mBlock && !sprite.empty())
-        if (auto const snap = snapshot(); snap && snap->seeThroughSprites.contains(sprite)) return;
-    diag(std::format("{} via {} frame {} pane {} icon {} -> {}", facts, via, frame, pane, std::string(icon.mIconName),
-                     sprite.empty() ? "-" : sprite));
+    if (pane && stack.mBlock && !sprite.empty() && snap && snap->seeThroughSprites.contains(sprite)) return;
+    if (trace)
+        diag(std::format("{} via {} frame {} pane {} icon {} -> {}", facts, via, frame, pane, std::string(icon.mIconName),
+                         sprite.empty() ? "-" : sprite));
     if (sprite.empty()) return;
     icon.mIconName  = sprite;
     icon.mIconFrame = 0;
@@ -375,17 +373,18 @@ std::string standInSprite(ItemStackBase const& s) {
 }
 
 // enchants: the real stack's data when it glints, for the stand-in to glint too.
-std::string blockItemSprite(InventoryItemRenderer::UpdateData const& data, std::unique_ptr<CompoundTag>& enchants) {
-    if (!data.mOwnerPropertyBag || !snapshot()) return {};
+std::string blockItemSprite(InventoryItemRenderer::UpdateData const& data, std::shared_ptr<Snapshot const> const& snap,
+                            std::unique_ptr<CompoundTag>& enchants) {
+    if (!data.mOwnerPropertyBag || !snap) return {};
     std::optional<ItemStack> holder;
     ItemStack const*         real = slotStack(*data.mOwnerPropertyBag, holder);
     if (!real || real->isNull()) return {};
     // Render type 0: a real block mesh. 1: a block shown as a flat icon. 2: an item icon.
     bool const drawnAsBlock = real->mBlock && int(InventoryItemRenderer::getRenderTypeFromItem(*real)) == 0;
-    auto       sprite       = matchSprite(*real, nullptr, true, drawnAsBlock);
+    auto       sprite       = matchSprite(*real, snap, nullptr, true, drawnAsBlock);
     if (sprite.empty()) return {};
     // Item icons are cut out, not blended: a stained pane would be solid. The game's own icon stays.
-    if (real->mBlock && snapshot()->seeThroughSprites.contains(sprite)) return {};
+    if (real->mBlock && snap->seeThroughSprites.contains(sprite)) return {};
     // Plain flat items draw the sprite themselves; blocks and items with their own icon atlas
     // (compass, clock...) need the stand-in.
     if (real->mBlock || atlasIconItem(real->getId()) || int(InventoryItemRenderer::getRenderTypeFromItem(*real)) != 2) {
@@ -525,10 +524,9 @@ LL_TYPE_INSTANCE_HOOK(
            xscale, yscale, glint, multiColor);
 }
 
-void realStack(InventoryItemRenderer& renderer, InventoryItemRenderer::UpdateData const& data) {
-    if (!data.mOwnerPropertyBag) return;
-    auto const snap = snapshot();
-    if (!snap) return;
+void realStack(InventoryItemRenderer& renderer, InventoryItemRenderer::UpdateData const& data,
+               std::shared_ptr<Snapshot const> const& snap) {
+    if (!data.mOwnerPropertyBag || !snap) return;
     ItemStack& shown = renderer.mItemInstance.get();
     if (shown.isNull() || !shown.mItem) return;
     if (!snap->items.contains(javaId(shown))) return;
@@ -551,9 +549,10 @@ LL_TYPE_INSTANCE_HOOK(
     std::string sprite;
     PropertyBag* bag = nullptr;
     std::optional<Json::Value> savedIdAux;
+    auto const snap = snapshot(); // 同一槽位更新内，匹配、透明判定和栈修正必须使用同一代。
     std::unique_ptr<CompoundTag> enchants;
     try {
-        sprite = blockItemSprite(data, enchants);
+        sprite = blockItemSprite(data, snap, enchants);
         bool const was = isStandIn(this->mItemInstance.get());
         if (!sprite.empty() && standInIdAux() != 0) {
             bag = const_cast<PropertyBag*>(data.mOwnerPropertyBag);
@@ -575,7 +574,7 @@ LL_TYPE_INSTANCE_HOOK(
             ItemStack& shown = this->mItemInstance.get();
             markStandIn(shown, sprite);
             if (enchants ? !shown.isEnchanted() : bool(shown.mUserData)) shown.mUserData = std::move(enchants);
-        } else realStack(*this, data);
+        } else realStack(*this, data, snap);
     } catch (...) {}
     return r;
 }
@@ -735,7 +734,7 @@ struct ColorThunk {
         void* o = gColorOrigins[N];
         std::memcpy(&fn, &o, sizeof(o));
         try {
-            if (tHandStack && !matchSprite(*tHandStack).empty()) return mce::Color(1.f, 1.f, 1.f, 1.f);
+            if (tHandStack && !matchSprite(*tHandStack, snapshot()).empty()) return mce::Color(1.f, 1.f, 1.f, 1.f);
         } catch (...) {}
         return (this->*fn)(userData, descriptor);
     }
@@ -845,7 +844,7 @@ std::shared_ptr<java::HandMesh const> handMeshFor(ItemStack const& item, std::sh
                                                   uint32_t* iconSize = nullptr) {
     if (!snap || snap->handMeshes.empty()) return nullptr;
     try {
-        if (auto sprite = matchSprite(item, nullptr, false); !sprite.empty())
+        if (auto sprite = matchSprite(item, snap, nullptr, false); !sprite.empty())
             if (auto it = snap->handMeshes.find(sprite); it != snap->handMeshes.end()) {
                 if (iconSize) {
                     auto const size = snap->handIconSize.find(sprite);
@@ -1242,6 +1241,10 @@ void collectDefinitions(javapacks::ItemSession& session, Snapshot& snap, std::ve
             }
         std::string const id = canonical(def->item);
         snap.flatInJava.insert(id);
+        // Its Bedrock name, where the block was renamed (Java chain -> Bedrock iron_chain).
+        auto const snapshot = java::mappings();
+        auto const& table = *snapshot;
+        if (auto t = table.find(id); t != table.end() && !t->second.empty()) snap.flatInJava.insert(t->second.begin()->second.name);
     };
     for (auto const& path : files)
         if (auto text = session.read(path)) noteFlat(path, *text);
@@ -1312,7 +1315,7 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
         for (auto const& w : rule->warnings)
             if (gLog) gLog->warn("CIT: {}: {}", path, w);
         for (auto& item : rule->items) snap->items.insert(item = canonical(item));
-        snap->rules.push_back({std::move(*rule), found->second});
+        snap->rules.add(std::move(*rule), found->second);
     }
     collectDefinitions(session, *snap, sprites);
 
@@ -1330,8 +1333,7 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
             }
         } catch (...) {}
     }
-    std::stable_sort(snap->rules.begin(), snap->rules.end(),
-                     [](Live const& a, Live const& b) { return a.rule.weight > b.rule.weight; });
+    snap->rules.sortByWeight();
     studiolink::count("cit_rules", snap->rules.size());
     studiolink::count("cit_icons", sprites.size());
     if (gLog && (!files.empty()))
@@ -1350,10 +1352,7 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
             sprites.push_back({name, std::string(kSpriteDir) + name, java::encodePng(ramp)});
         }
     gRampSprite.store(!snap->handMeshes.empty());
-    {
-        std::lock_guard lock(gMutex);
-        gSnap = snap->rules.empty() && snap->defs.empty() ? nullptr : std::shared_ptr<Snapshot const>(snap);
-    }
+    gSnap.publish(snap->rules.empty() && snap->defs.empty() ? nullptr : std::move(snap));
     return sprites;
 }
 
