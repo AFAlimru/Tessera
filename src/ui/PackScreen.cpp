@@ -20,6 +20,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -67,6 +68,7 @@ struct Texts {
     char const* help;
     char const* loading;
     char const* loadingTip;
+    char const* zoomTip;
 };
 constexpr Texts kTexts[] = {
     {
@@ -107,6 +109,7 @@ constexpr Texts kTexts[] = {
         "Tab 鍵切換分頁。在世界裡按 F3+P 打開這個視窗，F3+R 重新載入材質包。",
         "載入畫面",
         "重新載入材質包時用載入畫面蓋住遊戲（關掉就直接看著它載入）",
+        "介面大小（Ctrl +／Ctrl −，或 Ctrl＋滾輪；Ctrl 0 還原）",
     },
     {
         "资源包",
@@ -146,6 +149,7 @@ constexpr Texts kTexts[] = {
         "Tab 键切换页签。在世界里按 F3+P 打开这个窗口，F3+R 重新加载资源包。",
         "加载画面",
         "重新加载资源包时用加载画面盖住游戏（关掉就直接看着它加载）",
+        "界面大小（Ctrl +／Ctrl −，或 Ctrl＋滚轮；Ctrl 0 还原）",
     },
     {
         "Resource Packs",
@@ -185,6 +189,7 @@ constexpr Texts kTexts[] = {
         "Tab switches tabs. In a world, F3+P opens this window and F3+R reloads the resource packs.",
         "Loading Screen",
         "Cover the game with a loading screen while resource packs reload (off: watch it reload)",
+        "Interface size (Ctrl + / Ctrl -, or Ctrl + mouse wheel; Ctrl 0 resets it)",
     },
     {
         "リソースパック",
@@ -224,6 +229,7 @@ constexpr Texts kTexts[] = {
         "Tab でタブを切り替えます。ワールド内で F3+P を押すとこの画面が開き、F3+R でリソースパックを再読み込みします。",
         "ロード画面",
         "リソースパックの再読み込み中、ゲームをロード画面で覆う（オフ：そのまま読み込みを見る）",
+        "画面の大きさ（Ctrl +／Ctrl −、または Ctrl＋ホイール。Ctrl 0 で元に戻す）",
     },
 };
 std::atomic<int> gLang{0};
@@ -265,24 +271,44 @@ void applyLanguage(int lang) {
     if (gLang.exchange(lang) != lang) fonts::setSimplified(lang == 1 || lang == 3); // that font also has Japanese punctuation where it belongs
 }
 
-void chooseLanguage(int lang) {
-    applyLanguage(lang);
-    gLangChosen = true;
+// One value in data/settings.json; the others there stay as they are.
+void saveSetting(char const* key, nlohmann::ordered_json value) {
     if (gSettingsFile.empty()) return;
     try {
         nlohmann::ordered_json j = nlohmann::ordered_json::object();
         if (std::ifstream in(gSettingsFile, std::ios::binary); in) {
             j = nlohmann::ordered_json::parse(in, nullptr, false, true);
             if (!j.is_object()) { // hand-edited and broken: not ours to throw away
-                log::warn("pack screen: data/settings.json is not valid; the language is not saved");
+                log::warn("pack screen: data/settings.json is not valid; {} is not saved", key);
                 return;
             }
         }
-        j["packScreenLanguage"] = kLanguageCode[lang];
+        j[key] = std::move(value);
         std::ofstream(gSettingsFile, std::ios::binary | std::ios::trunc) << j.dump(2) << '\n';
     } catch (...) {
-        log::warn("pack screen: could not save the language");
+        log::warn("pack screen: could not save {}", key);
     }
+}
+
+void chooseLanguage(int lang) {
+    applyLanguage(lang);
+    gLangChosen = true;
+    saveSetting("packScreenLanguage", kLanguageCode[lang]);
+}
+
+// How large the window's contents are, on top of the size that follows the game window's height.
+constexpr int         kZooms[]    = {70, 85, 100, 115, 130, 150};
+constexpr char const* kZoomName[] = {"70%", "85%", "100%", "115%", "130%", "150%"};
+constexpr int         kZoomCount  = int(std::size(kZooms));
+constexpr int         kZoomNormal = 2;    // 100%
+constexpr float       kNormalSize = 1.5f; // what 100% is, against a window 960 pixels high at scale 1
+std::atomic<int>      gZoom{kZoomNormal};   // the player's choice (index)
+int                   gZoomMax = kZoomCount - 1; // render thread: the largest that fits the game window
+
+void chooseZoom(int zoom) {
+    zoom = std::clamp(zoom, 0, kZoomCount - 1);
+    if (zoom > gZoomMax && zoom != kZoomNormal) return; // does not fit; 100% can be chosen again even where it is shown smaller
+    if (gZoom.exchange(zoom) != zoom) saveSetting("packScreenScale", kZooms[zoom]);
 }
 
 bool gShowHelp = false; // render thread
@@ -733,13 +759,17 @@ bool prepareFrame(float width, float height) {
         ClipCursor(nullptr); // in a world the game keeps the cursor confined; let it move
     }
     float scale = std::clamp(height / 960.0f, 0.6f, 3.0f);
-    scale       = std::round(scale * 20.0f) / 20.0f;
+    // The player's size, as far as the header and a few rows still fit in the game window.
+    float const most = std::max(scale, std::min(width * 0.94f / 940.0f, height * 0.9f / 420.0f));
+    gZoomMax         = 0;
+    while (gZoomMax + 1 < kZoomCount && scale * kNormalSize * float(kZooms[gZoomMax + 1]) / 100.0f <= most) ++gZoomMax;
+    scale *= kNormalSize * float(kZooms[std::min(gZoom.load(), gZoomMax)]) / 100.0f;
+    scale  = std::round(scale * 20.0f) / 20.0f;
     bool const rebuilt = fonts::update(scale);
     if (rebuilt || std::abs(gAppliedScale - scale) > 0.001f) {
         ore::applyStyle(scale);
         gAppliedScale = scale;
     }
-    (void)width;
     return rebuilt;
 }
 
@@ -757,6 +787,13 @@ void drawFrame() {
         }
     }
     if (ImGui::IsKeyPressed(ImGuiKey_Tab, false) && ImGui::GetActiveID() == 0) gTab ^= 1; // switch tabs
+    if (io.KeyCtrl) {
+        int const now = std::min(gZoom.load(), gZoomMax);
+        if (io.MouseWheel != 0) chooseZoom(now + (io.MouseWheel > 0 ? 1 : -1));
+        else if (ImGui::IsKeyPressed(ImGuiKey_Equal, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadAdd, false)) chooseZoom(now + 1);
+        else if (ImGui::IsKeyPressed(ImGuiKey_Minus, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract, false)) chooseZoom(now - 1);
+        else if (ImGui::IsKeyPressed(ImGuiKey_0, false) || ImGui::IsKeyPressed(ImGuiKey_Keypad0, false)) chooseZoom(kZoomNormal);
+    }
 
     ImVec2 const display = io.DisplaySize;
     ImGui::SetNextWindowPos({0, 0});
@@ -785,12 +822,19 @@ void drawFrame() {
     // Tabs: Tessera's folder (editable) and the game's global packs (shown only).
     ImGui::SetCursorScreenPos({min.x + s(34) + tw, min.y + (headerH - s(40)) * 0.5f});
     if (ore::button("##tab0", kTabFolder, gTab == 0 ? ore::Variant::Primary : ore::Variant::Dark, {0, s(40)})) gTab = 0;
+    ore::tooltip(kNote); // what a tab is for shows only while pointing at it (the help sheet says it too)
     ImGui::SameLine(0, s(8));
     if (ore::button("##tab1", kTabGlobal, gTab == 1 ? ore::Variant::Primary : ore::Variant::Dark, {0, s(40)})) gTab = 1;
+    ore::tooltip(kGlobalNote);
     ImGui::SetCursorScreenPos({max.x - s(94) - s(150), min.y + (headerH - ImGui::GetFrameHeight()) * 0.5f});
     ImGui::SetNextItemWidth(s(138));
     int lang = std::clamp(gLang.load(), 0, kLanguages - 1);
     if (ImGui::Combo("##language", &lang, kLanguageName, kLanguages)) chooseLanguage(lang);
+    ImGui::SetCursorScreenPos({max.x - s(94) - s(150) - s(98), min.y + (headerH - ImGui::GetFrameHeight()) * 0.5f});
+    ImGui::SetNextItemWidth(s(90));
+    int zoom = std::min(gZoom.load(), gZoomMax);
+    if (ImGui::Combo("##zoom", &zoom, kZoomName, gZoomMax + 1)) chooseZoom(zoom);
+    if (ImGui::IsItemHovered()) ore::tooltip(T().zoomTip);
     ImGui::SetCursorScreenPos({max.x - s(48), min.y + (headerH - s(38)) * 0.5f});
     bool closed = ore::iconButton("##close", "X", ore::Variant::Dark, s(38));
     ImGui::SetCursorScreenPos({max.x - s(94), min.y + (headerH - s(38)) * 0.5f});
@@ -800,7 +844,7 @@ void drawFrame() {
     bool         copy = false, move = false;
     ImVec2 const bodyMin{min.x + pad, min.y + headerH + pad};
     bool const         offerCopy = gTab == 1 && !gShowHelp && !toCopy().empty();
-    std::string        noteText  = gTab == 0 ? (gSkippedText.empty() ? "" : kSkipped + gSkippedText) : std::string(offerCopy ? T().copyNote : kGlobalNote);
+    std::string        noteText  = gTab == 0 ? (gSkippedText.empty() ? "" : kSkipped + gSkippedText) : std::string(offerCopy ? T().copyNote : "");
     auto const         isJava    = [](Pack const& p) { return p.javaEdition; };
     if (gTab == 0 && !gShowHelp && (std::ranges::any_of(gSelected, isJava) || std::ranges::any_of(gAvailable, isJava)))
         noteText = T().javaNote + (noteText.empty() ? "" : "\n" + noteText);
@@ -815,7 +859,7 @@ void drawFrame() {
         dl->PushClipRect({bodyMin.x, bodyMax.y}, {bodyMax.x, bodyMax.y + noteH}, true);
         ImVec2 const textSize = ImGui::CalcTextSize(noteText.c_str(), nullptr, false, offerCopy ? copyWrap : noteWrap);
         float const  textY    = offerCopy ? bodyMax.y + s(8) + (s(38) - textSize.y) * 0.5f : bodyMax.y + s(6);
-        dl->AddText(nullptr, 0, {bodyMin.x, textY}, gTab == 0 || offerCopy ? col::Yellow : col::TextDim, noteText.c_str(), nullptr,
+        dl->AddText(nullptr, 0, {bodyMin.x, textY}, col::Yellow, noteText.c_str(), nullptr,
                     offerCopy ? copyWrap : noteWrap);
         dl->PopClipRect();
         if (offerCopy) {
@@ -878,22 +922,11 @@ void drawFrame() {
         ImVec2 const textMax{at.x + ImGui::CalcTextSize(T().loading).x, at.y + ImGui::GetFontSize()};
         hovered = hovered || ImGui::IsMouseHoveringRect(at, textMax);
         if (hovered) ore::tooltip(T().loadingTip);
-        ImGui::SetCursorScreenPos({textMax.x, by});
-        ImGui::Dummy({0, s(42)});
     }
-    float const noteX = ImGui::GetItemRectMax().x + s(14);
     ImGui::SetCursorScreenPos({max.x - pad - s(260), by});
     bool const cancel = ore::button("##cancel", kCancel, ore::Variant::Secondary, {s(120), s(42)});
     ImGui::SameLine(0, s(20));
     bool const done = ore::button("##done", kDone, ore::Variant::Primary, {s(120), s(42)});
-    float const noteMax = max.x - pad - s(270);
-    if (gTab == 0 && !gShowHelp && noteMax - noteX > s(120)) { // the global tab has its own note above
-        dl->PushClipRect({noteX, max.y - footerH}, {noteMax, max.y}, true);
-        float const footNoteH = ImGui::CalcTextSize(kNote, nullptr, false, noteMax - noteX).y; // one or two lines
-        dl->AddText(nullptr, 0, {noteX, max.y - footerH + (footerH - footNoteH) * 0.5f}, col::TextDim, kNote, nullptr,
-                    noteMax - noteX);
-        dl->PopClipRect();
-    }
 
     ImGui::End();
     if (copy || move) finishAndCopy(move);
@@ -946,7 +979,7 @@ std::vector<std::string> allStrings() {
     for (auto const& t : kTexts)
         for (char const* s : {t.title, t.available, t.selected, t.emptyFolder, t.skipped, t.noneOn, t.allOn, t.openFolder, t.cancel,
                               t.done, t.note, t.noDesc, t.tabFolder, t.tabGlobal, t.globalOff, t.globalOn, t.globalNone,
-                              t.globalRest, t.globalNote, t.badge, t.badgeIn, t.badgeJava, t.javaNote, t.copyNote, t.copy, t.move, t.copyTip, t.moveTip, t.moveWarn, t.helpTitle, t.help, t.loading, t.loadingTip})
+                              t.globalRest, t.globalNote, t.badge, t.badgeIn, t.badgeJava, t.javaNote, t.copyNote, t.copy, t.move, t.copyTip, t.moveTip, t.moveWarn, t.helpTitle, t.help, t.loading, t.loadingTip, t.zoomTip})
             out.emplace_back(s);
     return out;
 }
@@ -996,7 +1029,11 @@ void init(std::filesystem::path const& settingsFile) {
         std::ifstream in(gSettingsFile, std::ios::binary);
         if (!in) return;
         auto const j = nlohmann::json::parse(in, nullptr, false, true);
-        if (!j.is_object() || !j.contains("packScreenLanguage") || !j["packScreenLanguage"].is_string()) return;
+        if (!j.is_object()) return;
+        if (j.contains("packScreenScale") && j["packScreenScale"].is_number())
+            for (int i = 0; i < kZoomCount; ++i)
+                if (j["packScreenScale"].get<double>() >= kZooms[i]) gZoom = i;
+        if (!j.contains("packScreenLanguage") || !j["packScreenLanguage"].is_string()) return;
         applyLanguage(languageFromCode(j["packScreenLanguage"].get<std::string>()));
         gLangChosen = true;
     } catch (...) {}

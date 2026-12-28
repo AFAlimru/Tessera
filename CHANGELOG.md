@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The size of the pack screen can be chosen: 70% to 150% at the top right, Ctrl + / Ctrl -, or Ctrl + mouse wheel. The size is remembered as `packScreenScale` in `data/settings.json`.
+
+### Changed
+
+- The pack screen is half as large again by default. A game window too small for that shows it smaller; 70% is about the old size.
+- The grey notes at the bottom of the pack screen are gone; pointing at a tab shows them instead, so the lists have more room. The Java Edition notice and the notes about skipped packs and Java files stay.
+
+### Fixed
+
+- Switching a Java pack with its own font off (or to another pack) with F3+P or F3+R kept that pack's letters until the game was restarted.
+- Stairs whose Java model is not the plain vanilla shape (treads that stick out, steps set back, rails) had black areas. They are now drawn as the model has them, corners and upside-down stairs included.
+- The pack screen opened from the pause menu sometimes closed again at once: the click that opened it was also taken as a click where the pointer was the last time (on Done, for example).
+- After the pack screen was closed, the next click on a pause menu button could do nothing.
+- The pause menu's Resource Packs button was always in Chinese. It now has the game's own text, in the game's language.
+
 ## [1.3.2] - 2026-12-27
 
 ### Added

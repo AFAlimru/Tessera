@@ -15,7 +15,7 @@ Tessera 是 Minecraft 基岩版的用戶端模組（Windows、LeviLamina）。�
 2. **啟動一次遊戲。** Tessera 會建立材質包資料夾 `mods/Tessera/resourcepacks/`。
 3. **放入材質包。** 從 [發布頁面](https://github.com/AFAlimru/Tessera/releases/latest) 下載範例材質包 `TesseraRedstoneInfo.mcpack`，放進 `mods/Tessera/resourcepacks/`。進世界按 **F3+P** 啟用它（第一次啟動時就在裡面的會直接啟用）。
    別人做的「附帶 Java 格式檔案的基岩版材質包」和 Java 版材質包（`.zip`）也一樣放進這裡；用 Java 版材質包前請先看[聲明](#關於-java-版材質包聲明)。Tessera 只從這個資料夾讀 Java 檔案，不讀「全域資源」。如果材質包還有一般的基岩版內容，兩邊都要放：Java 的部分放這裡，其餘的在「全域資源」啟用。
-4. **進入世界確認。** 放一些紅石粉、紅石中繼器或音符盒：範例材質包會在上面用像素數字顯示紅石訊號、延遲、音高。在世界裡按 **F3+P**（或暫停選單的「材質包」按鈕）打開 Tessera 的材質包視窗，可以開關材質包、調整順序；改了材質包檔案後按 **F3+R** 重新載入。
+4. **進入世界確認。** 放一些紅石粉、紅石中繼器或音符盒：範例材質包會在上面用像素數字顯示紅石訊號、延遲、音高。在世界裡按 **F3+P**（或暫停選單的「資源包」按鈕）打開 Tessera 的材質包視窗，可以開關材質包、調整順序；改了材質包檔案後按 **F3+R** 重新載入。
 
 **沒有效果時：**
 - 材質包是不是只放在「全域資源」？按 **F3+P**，打開「全域資源」分頁，按「複製過去」（保留原本的）或「移動過去」（刪掉原本的）。
@@ -66,6 +66,7 @@ Tessera 是 Minecraft 基岩版的用戶端模組（Windows、LeviLamina）。�
 - **Tessera 材質包資料夾** `mods/Tessera/resourcepacks/`：放給 Tessera 用的 `.mcpack`（或解開的基岩版材質包資料夾），也可以放 Java 版材質包的 `.zip` 或解開的資料夾（見[聲明](#關於-java-版材質包聲明)）。Java 格式的檔案只從這裡讀；其他基岩版內容不會從這裡載入。新放進去的跟 Java 版一樣，先不啟用。在世界裡按 **F3+P** 打開 Tessera 的材質包視窗（排法跟 Java 版一樣：左邊是可用的、右邊是已啟用的，上面的優先，顯示每個包的 `pack_icon.png`，以及 `manifest.json` 裡的名稱和說明）；按「完成」把選擇存到 `mods/Tessera/data/resourcepacks.json` 並重新載入。第二個分頁「全域資源」用同樣的方式列出遊戲的全域資源，也能在世界裡直接開關、排順序。這些由遊戲讀取，裡面的 Java 檔案不會生效；含有 Java 檔案的會標出來，可以按「複製過去」（保留原本的）或「移動過去」（刪掉原本的）放到 Tessera 資料夾。有裝 [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) 的話，在它的 Tessera「設定」按鈕也會打開同一個視窗。
 - **F3+R**：不離開世界重新載入材質包（實驗性）。
 - **視窗語言**：右上角可以選繁體中文、简体中文、English、日本語；沒選過就跟遊戲的語言。
+- **介面大小**：語言旁邊可以選 70%～150%，也可以按 Ctrl +／Ctrl −，或 Ctrl＋滾輪；Ctrl 0 還原。遊戲視窗較小時，可選的大小會比較少。
 - **範例材質包：**[發布頁面](https://github.com/AFAlimru/Tessera/releases/latest)的 `TesseraRedstoneInfo.mcpack`，用像素數字顯示紅石訊號、音高、各種等級、附魔與藥水等級，加上液體流向箭頭、無縫玻璃、3D 工作台和燈籠。內容全部由 Tessera 自己的腳本（`tools/make_info_pack.py`）畫出。
 - **tessera-tool**：不用開遊戲就能檢查、預覽、打包材質包（[見下方](#tessera-tool)）。
 

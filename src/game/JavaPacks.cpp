@@ -1431,10 +1431,11 @@ bool serveOwn(ResourceLocationPair const& pair, std::string& stream, gsl::span<s
 // ---- Java fonts ---------------------------------------------------------------------------------------------------
 // Bedrock loads its pixel font from font/default8*.png and the rest of Unicode from font/glyph_XX.png.
 // After the game has read a page, it is redrawn with the glyphs of the pack folder's Java font
-// (assets/minecraft/font, textures/font). The font is read again when it is older than a few
-// seconds: pages come in bursts (start, pack change, F3+R).
+// (assets/minecraft/font, textures/font). The font is kept until the pack folder is looked at
+// again: the loading screen's own text loads pages just before a reload, with the packs still
+// as they were.
 std::mutex                        gFontMutex;
-std::chrono::steady_clock::time_point gFontAt{};
+std::optional<uint64_t>           gFontGeneration; // folderpacks::generation() gFont was read at
 std::shared_ptr<java::Font const> gFont;
 uint64_t                          gFontLogged = 0;
 struct FontPage {
@@ -1444,10 +1445,10 @@ struct FontPage {
 std::unordered_map<std::string, FontPage> gFontPages;
 
 std::shared_ptr<java::Font const> packFont() {
-    auto const now = std::chrono::steady_clock::now();
+    uint64_t const generation = folderpacks::generation(); // before current(): a refresh meanwhile reads it again
     {
         std::lock_guard lock(gFontMutex);
-        if (gFontAt != std::chrono::steady_clock::time_point{} && now - gFontAt < std::chrono::seconds(3)) return gFont;
+        if (gFontGeneration == generation) return gFont;
     }
     std::shared_ptr<java::Font const> font;
     try {
@@ -1456,8 +1457,8 @@ std::shared_ptr<java::Font const> packFont() {
         if (auto f = java::Font::load(read)) font = std::make_shared<java::Font const>(std::move(*f));
     } catch (...) {}
     std::lock_guard lock(gFontMutex);
-    gFontAt = now;
-    gFont   = font;
+    gFontGeneration = generation;
+    gFont           = font;
     if (gLog && font && font->hash() != gFontLogged) {
         gFontLogged = font->hash();
         std::string from;

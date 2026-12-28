@@ -18,7 +18,8 @@ struct GlobalPack {
     bool        inFolder = false; // Tessera's folder has the pack too
     bool        onlyJava = false; // nothing else in it: the game itself has no use for it
 };
-// Loads the language picked in the window ("packScreenLanguage" in settings.json), if one was.
+// Loads the language and size picked in the window ("packScreenLanguage", "packScreenScale" in
+// settings.json), if they were.
 void init(std::filesystem::path const& settingsFile);
 // The game's language code ("zh_TW", "zh_CN", "en_US"...), followed until one is picked in the window.
 void setLanguage(std::string const& code);

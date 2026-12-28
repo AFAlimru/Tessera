@@ -15,7 +15,7 @@ Tessera 是 Minecraft 基岩版的客户端模组（Windows、LeviLamina）。�
 2. **启动一次游戏。** Tessera 会建立资源包文件夹 `mods/Tessera/resourcepacks/`。
 3. **放入资源包。** 从 [发布页面](https://github.com/AFAlimru/Tessera/releases/latest) 下载示例资源包 `TesseraRedstoneInfo.mcpack`，放进 `mods/Tessera/resourcepacks/`。进世界按 **F3+P** 启用它（第一次启动时就在里面的会直接启用）。
    别人做的“附带 Java 格式文件的基岩版资源包”和 Java 版资源包（`.zip`）也一样放进这里；用 Java 版资源包前请先看[声明](#关于-java-版资源包声明)。Tessera 只从这个文件夹读取 Java 文件，不读“全局资源”。如果资源包还有一般的基岩版内容，两边都要放：Java 的部分放这里，其余的在“全局资源”启用。
-4. **进入世界确认。** 放一些红石粉、红石中继器或音符盒：示例资源包会在上面用像素数字显示红石信号、延迟、音高。在世界里按 **F3+P**（或暂停菜单的“材质包”按钮）打开 Tessera 的资源包窗口，可以开关资源包、调整顺序；改了资源包文件后按 **F3+R** 重新加载。
+4. **进入世界确认。** 放一些红石粉、红石中继器或音符盒：示例资源包会在上面用像素数字显示红石信号、延迟、音高。在世界里按 **F3+P**（或暂停菜单的“资源包”按钮）打开 Tessera 的资源包窗口，可以开关资源包、调整顺序；改了资源包文件后按 **F3+R** 重新加载。
 
 **没有效果时：**
 - 资源包是不是只放在“全局资源”？按 **F3+P**，打开“全局资源”页签，按“复制过去”（保留原来的）或“移动过去”（删掉原来的）。
@@ -66,6 +66,7 @@ Tessera 是 Minecraft 基岩版的客户端模组（Windows、LeviLamina）。�
 - **Tessera 资源包文件夹** `mods/Tessera/resourcepacks/`：放给 Tessera 用的 `.mcpack`（或解开的基岩版资源包文件夹），也可以放 Java 版资源包的 `.zip` 或解开的文件夹（见[声明](#关于-java-版资源包声明)）。Java 格式的文件只从这里读取；其他基岩版内容不会从这里加载。新放进去的和 Java 版一样，先不启用。在世界里按 **F3+P** 打开 Tessera 的资源包窗口（排法和 Java 版一样：左边是可用的、右边是已启用的，上面的优先，显示每个包的 `pack_icon.png`，以及 `manifest.json` 里的名称和说明）；按“完成”把选择保存到 `mods/Tessera/data/resourcepacks.json` 并重新加载。第二个页签“全局资源”用同样的方式列出游戏的全局资源，也能在世界里直接开关、排顺序。这些由游戏读取，里面的 Java 文件不会生效；含有 Java 文件的会标出来，可以按“复制过去”（保留原来的）或“移动过去”（删掉原来的）放到 Tessera 文件夹。装了 [ModMenuBE](https://github.com/AFAlimru/ModMenuBE) 的话，它的 Tessera“设置”按钮也会打开同一个窗口。
 - **F3+R**：不离开世界重新加载资源包（实验性）。
 - **窗口语言**：右上角可以选繁體中文、简体中文、English、日本語；没选过就跟游戏的语言。
+- **界面大小**：语言旁边可以选 70%～150%，也可以按 Ctrl +／Ctrl −，或 Ctrl＋滚轮；Ctrl 0 还原。游戏窗口较小时，可选的大小会比较少。
 - **示例资源包：**[发布页面](https://github.com/AFAlimru/Tessera/releases/latest)的 `TesseraRedstoneInfo.mcpack`，用像素数字显示红石信号、音高、各种等级、附魔与药水等级，加上液体流向箭头、无缝玻璃、3D 工作台和灯笼。内容全部由 Tessera 自己的脚本（`tools/make_info_pack.py`）画出。
 - **tessera-tool**：不用开游戏就能检查、预览、打包资源包（[见下方](#tessera-tool)）。
 

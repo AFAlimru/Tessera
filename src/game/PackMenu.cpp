@@ -804,7 +804,7 @@ bool consume(Packet& packet) {
 }
 
 // ---------------------------------------------------------------------------
-// The pause menu's "材質包" button
+// The pause menu's "Resource Packs" button
 // ---------------------------------------------------------------------------
 // Added to the game's own ui/pause_screen.json as it is read, under Settings, as the game draws
 // its other buttons. ModMenuBE (0.3.0 on) adds its own "Mods" button to that file only while it
@@ -870,7 +870,7 @@ std::optional<std::string> withPackButton(std::string const& source) {
         add.push_back(J{{"tessera_mods@pause.tessera_mods_button", J::object()}});
         add.push_back(J{{"tessera_mods_spacing@pause.vertical_padding", spacing}});
     }
-    j["tessera_packs_button@pause.pause_button_template"] = pauseButton("材質包", kOpenEvent, "tessera_pause_packs_button");
+    j["tessera_packs_button@pause.pause_button_template"] = pauseButton("menu.resourcepacks", kOpenEvent, "tessera_pause_packs_button"); // the game's own text, in every language it has
     add.push_back(J{{"tessera_packs@pause.tessera_packs_button", J::object()}});
     add.push_back(J{{"tessera_packs_spacing@pause.vertical_padding", spacing}});
     for (size_t k = 0; k < add.size(); ++k) rows->insert(rows->begin() + std::ptrdiff_t(settings + 2 + k), add[k]);
@@ -890,7 +890,7 @@ LL_TYPE_INSTANCE_HOOK(
             if (auto patched = withPackButton(stream)) {
                 stream = std::move(*patched);
                 static std::atomic<bool> said{false};
-                if (!said.exchange(true) && gLog) gLog->info("pause menu: added the 材質包 button");
+                if (!said.exchange(true) && gLog) gLog->info("pause menu: added the resource packs button");
             }
     } catch (...) {}
     return ok;
