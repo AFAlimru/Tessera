@@ -1,5 +1,4 @@
 #include "core/java/Profiles.h"
-#include "structures/BlockMap.h"
 
 #include <iostream>
 #include <stdexcept>
@@ -29,8 +28,10 @@ int main() {
         check(!profiles::select(R"({"pack":{"pack_format":75}})"), "same pack must reuse snapshot");
         check(profiles::select(R"({"pack":{"pack_format":46}})"), "switch to 1.21.4");
         check(profiles::fingerprint() != fingerprint && original->contains("stone"), "snapshot lifetime");
+        check(profiles::select(R"({"pack":{"pack_format":4}})"), "switch to 1.14.4");
+        check(profiles::fingerprint().find("1.14.4") != std::string::npos, "format 4");
         check(profiles::select(std::nullopt) && profiles::fingerprint() == fingerprint, "reset missing metadata");
-        std::clog << "PASS: external SG mapping, state families, source states, version isolation\n";
+        std::clog << "PASS: external SG ReleaseBlockMap, full Java source states, version isolation\n";
         return 0;
     } catch (std::exception const& e) {
         std::cerr << "FAIL: " << e.what() << '\n';

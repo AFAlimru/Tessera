@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased] — local 1.3.2 development build
+- 方块源态枚举和 Bedrock 目标翻译现在全部从外部 StructGen v1.1.0-pre.1 的 `ReleaseBlockMap` 读取（105 个 Java 正式版索引）；移除项目内的 Chunker 表、`states.tsv.z` 与旧原型脚本。`versions/java/profiles.json` 仅保留资源包格式到 53 个命名方块版 SG Java 档位的版本选择元数据。
 
 - Merge upstream 1.3.2 while keeping the local pack-menu,
   StructGen and preferences work. The public API header is unchanged.

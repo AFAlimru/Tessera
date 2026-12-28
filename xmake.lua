@@ -25,21 +25,18 @@ local sgData = path.join(sgRoot, "data", "blockmap")
 
 local function stageMappings(dir, os)
     local dst = path.join(dir, "data", "blockmap")
+    if os.isdir(dst) then os.rm(dst) end
     os.mkdir(dst)
-    for _, name in ipairs({"blockmap.json", "state_families.json", "java_space.json", "profiles.json"}) do
-        os.cp(path.join(sgData, name), dst)
+    local targets = path.join(sgData, "release_targets.json")
+    os.cp(targets, dst)
+    local releases = path.join(sgData, "releases")
+    for _, file in ipairs(os.files(path.join(releases, "**"))) do
+        local out = path.join(dst, path.relative(file, sgData))
+        os.mkdir(path.directory(out))
+        os.cp(file, out)
     end
-    local profiles = path.join(sgData, "profiles")
-    if os.isdir(profiles) then
-        for _, file in ipairs(os.files(path.join(profiles, "**.json"))) do
-            local name = path.filename(file)
-            if name == "blockmap.json" or name == "state_families.json" or name == "java_space.json" then
-                local out = path.join(dst, path.relative(file, sgData))
-                os.mkdir(path.directory(out))
-                os.cp(file, out)
-            end
-        end
-    end
+    local versions = path.join(dir, "versions")
+    if os.isdir(versions) then os.rm(versions) end
     os.cp(path.join(os.projectdir(), "versions"), dir)
 end
 
@@ -48,7 +45,7 @@ local function linkStructGen()
     add_links(sgLib)
     on_load(function (target)
         assert(os.isfile(sgLib), "Missing prebuilt StructGen.lib: " .. sgLib .. " (set TESSERA_SG_LIB)")
-        assert(os.isfile(path.join(sgRoot, "src", "structures", "BlockMap.h")), "Missing StructGen SDK: " .. sgRoot)
+        assert(os.isfile(path.join(sgRoot, "src", "structures", "ReleaseBlockMap.h")), "Missing StructGen SDK: " .. sgRoot)
         target:add("includedirs", target:autogendir())
     end)
     before_build(function (target)
@@ -127,7 +124,7 @@ target("Tessera")
         os.cp(path.join(os.projectdir(), "COPYING"), dir)
     end)
 
--- Offline check of the Java-pack baker (src/core/java) against tools/convert_java_pack.py.
+-- Offline check of the native Java-pack baker (src/core/java).
 -- Build: xmake build bake_test
 target("bake_test")
     linkStructGen()

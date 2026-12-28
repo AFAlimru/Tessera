@@ -80,7 +80,7 @@ Tessera 是 Minecraft 基岩版的用戶端模組（Windows、LeviLamina）。�
 ## 怎麼運作
 
 1. **讀取。** Tessera 只從自己的資料夾 `mods/Tessera/resourcepacks/` 裡啟用的材質包讀 Java 檔案，上面的優先。「全域資源」、世界或伺服器的材質包歸遊戲管，Tessera 只用到其中的基岩版貼圖（Java 模型要的貼圖自己的包裡沒有時）和 [`state_textures.json`](../api.md) 規則。不需要安裝 Java 版。材質包用到的原版方塊狀態、物品定義和模型，Tessera 都有自己寫的替代品（對應 Java 1.21.11），用遊戲本身的基岩版貼圖畫。玩家有裝 Java 版（`%APPDATA%\.minecraft\versions`）時，改用它的原版檔案和貼圖（只讀取、不複製）。
-2. **烘焙。** 本地開發版列舉 Java 來源狀態，再由外部靜態連結的 StructGen `BlockMap` 回傳基岩版方塊與狀態。未對應的方塊不替換。每個狀態的模型會被「烘焙」：
+2. **烘焙。** 本地開發版列舉 Java 來源狀態，再由外部靜態連結的 StructGen `ReleaseBlockMap` 回傳基岩版方塊與狀態。未對應的方塊不替換。每個狀態的模型會被「烘焙」：
    - 普通的方塊變成六面的圖；
    - 其他形狀變成一組帶自己圖片的四邊形。
    圖片加進遊戲的地形圖集。結果按方塊存在 `mods/Tessera/data/bake/`，每個方塊連同它讀過的檔案：重新載入時只重算檔案有變的方塊，用過的材質包組合換回來不必重算。最多存 256 MB（`data/settings.json` 的 `"bakeCacheMB"` 可改），超過時先丟最久沒用的組合。烘焙最多分給 6 條執行緒，記憶體少的機器會自動少用幾條（`"bakeThreads"` 可改；設 1 最省記憶體）。檢查存檔時，大小和修改時間都沒變的檔案不會重讀；`"bakeFullCheck": true` 改成全部重讀。

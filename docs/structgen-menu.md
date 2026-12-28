@@ -7,10 +7,10 @@
 在 Tessera 之外准备与编译器、架构、运行库一致的 Release `/MD` SDK，默认目录为 `../mods/StructGen`。可只提供以下文件：
 
 ```text
-<SG 根>/src/structures/BlockMap.h
+<SG 根>/src/structures/ReleaseBlockMap.h
 <SG 根>/build/windows/x64/release/StructGen.lib
-<SG 根>/data/blockmap/{profiles.json,blockmap.json,state_families.json,java_space.json}
-<SG 根>/data/blockmap/profiles/<档名>/...   # 多档时才有
+<SG 根>/data/blockmap/release_targets.json
+<SG 根>/data/blockmap/releases/<Bedrock目标>/{index.json,tables/*.sgmap}
 <SG 根>/{LICENSE,NOTICE}
 ```
 
@@ -33,11 +33,10 @@ xmake build -v -y Tessera tessera_tool bake_test bake_assert sg_test pack_menu_t
 
 ## 映射的来源与升级
 
-- `versions/java/states.tsv.z` 仅三列：最小 Java DataVersion、Java 名称、属性串。它由 `python tools/chunker_mappings/source_states.py` 从上游已有数据抽取；普通构建使用已生成的目录，不运行此脚本。这样保留音符、红石等渲染所需的源态。SG 的 `java_space.json` 补充目录尚未收录的方块。Java 源态不决定 Bedrock 目标。
-- 所有目标都由预编译库的 `BlockMap::load/map` 提供；没有另一张 Bedrock 映射兜底。`Filtered`、`Dropped`、`Unmapped` 不生成替换；缺表时禁用映射并记错。渲染依然保留 Tessera 的计算状态和模型处理。工具可用 `TESSERA_STRUCTGEN_BLOCKMAP` 指向匹配的 SG 数据目录或其 `blockmap.json`，仅对测试进程设置即可。
-- Java 档由栈中优先级最高的可读 `pack.mcmeta` 选择，见 `versions/java/profiles.json`。缺失或比最高档更新时使用最新枚举；旧格式按最近不高于输入的档位选择。仍不是每包独立选档。Java 覆盖层遵循本版原版替代模型对应的格式 75。
-- SG 目标取 `data/blockmap/profiles.json` 声明的 `default` 和对应的 `root`，不会自动跳向名字最大的版本。SG 更新时，替换外部 SDK 和匹配的数据，重新配置并构建三个目标，执行测试并核对日志中的目标与映射数。**1.26.70 尚未验证**；即使 SG 新档生效，客户端的 LL 版本、游戏接口和实际渲染也需另外验证。
-- 烘焙缓存指纹包括库内容、烘焙源码及内置模型、有效版本和数据文件。有效版本/映射数据的指纹按文件大小和修改时间缓存，数据变化时才重新读取；烘焙单元和文件戳只在对应部分变化时写回，热命中的保存不改写缓存文件。旧缓存不匹配时重烘焙，不需要删除用户存档。测试 `sg_test` 验证当前 1.26.60 基线的别名、楼梯方向/转角、过滤、版本切换与读者快照存活；`bake_assert` 对规则数、楼梯状态、图片像素和模型依赖错误清单做离线断言；`bake_store_test` 覆盖写入、重开、版本隔离、损坏文件、文件戳、热保存与淘汰。
+- 项目内不再保存方块映射表或 Java 源态清单（已删除 Chunker 表、`states.tsv.z` 与生成脚本）。所有 Java 源态枚举、Java 名/属性、Bedrock 目标名/状态只由预编译库的 `ReleaseBlockMap::open/keyAt/lookup` 提供；没有第二张本地映射兜底。`Filtered`、`Dropped`、`Unmapped`、`ContextRequired` 不生成替换；缺表时禁用映射并记错。渲染依然保留 Tessera 的计算状态和模型处理。工具可用 `TESSERA_STRUCTGEN_BLOCKMAP` 指向匹配的 SG 数据目录或其文件，仅对测试进程设置即可。
+- Java 档由栈中优先级最高的可读 `pack.mcmeta` 选择，见 `versions/java/profiles.json`。这个文件只保存资源包格式 → Java 正式版 ID/DataVersion 的版本元数据（当前覆盖 SG 的 53 个命名方块版正式版 1.13–26.4.1），不保存方块映射；缺失或比最高档更新时使用最新 SG Java 档位，旧格式按最近不高于输入的档位选择。仍不是每包独立选档。Java 覆盖层遵循本版原版替代模型对应的格式 75。
+- SG 目标取 `data/blockmap/release_targets.json` 声明的 `default` 目标，并打开 `releases/<target>/index.json`；不会自动跳向其他目标。SG 更新时，替换外部 SDK 和匹配的 `release_targets.json`/`releases/`，重新配置并构建目标，执行测试并核对日志中的目标与映射数。**1.26.70 尚未验证**；即使 SG 新档生效，客户端的 LL 版本、游戏接口和实际渲染也需另外验证。
+- 烘焙缓存指纹包括库内容、烘焙源码及内置模型、有效版本和 SG release 索引。有效版本/映射数据的指纹按文件大小和修改时间缓存，数据变化时才重新读取；烘焙单元和文件戳只在对应部分变化时写回，热命中的保存不改写缓存文件。旧缓存不匹配时重烘焙，不需要删除用户存档。测试 `sg_test` 验证当前 1.26.60 基线的别名、楼梯方向/转角、版本切换（75/46/4）与读者快照存活；`bake_assert` 对规则数、楼梯状态、图片像素和模型依赖错误清单做离线断言；`bake_store_test` 覆盖写入、重开、版本隔离、损坏文件、文件戳、热保存与淘汰。
 - PBR 贴图名现在把 albedo、法线图和 specular 图的像素摘要一起纳入，同底色不同 `_n/_s` 不再共名；缓存验证对 `_n.png`、`_s.png` 每次读取内容哈希，不信任可能不变的文件戳。`bake_assert` 额外验证同底色两套法线/高度保留为两个不同图片。
 
 ## 材质包菜单

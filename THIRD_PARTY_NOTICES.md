@@ -6,7 +6,7 @@ following third-party software.
 
 ## StructGen — externally linked static library
 
-The client and baking tools link `StructGen.lib` and use its `BlockMap` API. StructGen's
+The client and baking tools link `StructGen.lib` and use its `ReleaseBlockMap` API. StructGen's
 own code is MIT, Copyright (c) 2026 StructGen contributors. Preserve the complete license
 and notices from the SDK (installed in `licenses/StructGen/`). See
 [StructGen](https://github.com/Cascatelle/StructGen). No SG implementation is vendored here.
@@ -15,36 +15,10 @@ The accompanying mapping data is **not** covered by StructGen's code license or 
 under Tessera's LGPL. Retain provenance and check the original sources' terms before redistribution.
 The SDK's third-party notices remain in force for their respective components.
 
-## Chunker block mappings
-
-`third_party/chunker/GeneratedChunkerMappings.inc` — Java Edition → Bedrock Edition block table
-generated from [Chunker](https://github.com/HiveGamesOSS/Chunker). See `third_party/chunker/NOTICE.md`.
-`versions/java/states.tsv.z` is the derived Java input catalogue (version, name, properties only).
-This build never uses the Chunker target columns as a fallback for StructGen.
-
-```text
-MIT License
-
-Copyright (c) 2024 Hive Games
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
+Java block source states and Bedrock target names/states now come only from the external
+StructGen release index; Tessera no longer carries a Chunker block mapping table or a
+project-local state catalogue. `versions/java/profiles.json` only maps resource-pack formats to
+SG Java release IDs for source-version selection. StructGen's bundled data provenance applies.
 
 ## Item names
 

@@ -4,7 +4,7 @@
 // Java input states and maps them through the external StructGen library, renders each of the
 // six faces of the state's models flat ("bakes" them) and produces Tessera rules in
 // the state_textures.json format plus the images those rules point at.
-// This is the C++ form of tools/convert_java_pack.py.
+// C++ native Java resource-pack baker.
 #pragma once
 
 #include <array>

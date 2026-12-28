@@ -1,4 +1,4 @@
-// C++ form of tools/convert_java_pack.py; see JavaPack.h. Image operations follow
+// C++ native Java resource-pack baker; see JavaPack.h. Image operations follow
 // Pillow's (QUAD/AFFINE transforms with nearest sampling, alpha_composite) so the
 // output matches the Python prototype.
 #include "core/java/JavaPack.h"

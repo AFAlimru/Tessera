@@ -1,10 +1,10 @@
-// Offline check of the C++ Java-pack baker against tools/convert_java_pack.py.
+// Offline check of the C++ Java-pack baker.
 //
 //   bake_test <pack dir> <vanilla dir> <out dir>
 //
 // Both inputs are extracted folders (the pack zip and the Java client jar). Writes
 // <out>/state_textures.json and <out>/textures/blocks/jt/<name>.png, the same layout
-// the Python converter writes, so tools/compare_bake.py can compare them.
+// the former Python prototype wrote; kept for offline inspection.
 //
 //   bake_test --mobs <the game's data/resource_packs> <out dir> <pack dir, topmost overlay first>...
 //

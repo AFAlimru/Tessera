@@ -13,9 +13,8 @@ void loadTool(std::optional<std::string> const& metadata);
 
 struct Input {
     std::filesystem::path directory;
-    std::filesystem::path catalogue;
-    std::string           target;
-    std::string           java;
+    std::string           target;      // Bedrock 目标版本（例如 1.26.60）
+    std::string           java;        // Java 正式版（SG release 索引的 profile key）
     std::string           key;
     int                   dataVersion{};
 };

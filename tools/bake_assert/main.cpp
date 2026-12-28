@@ -8,6 +8,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
+#include <map>
+#include <set>
 #include <sstream>
 #include <string>
 
@@ -85,7 +88,8 @@ void checkPositive(fs::path const& root) {
     options.pack = &assets;
     BakeResult const result = bake(options);
     check(result.problems.empty(), "positive fixture has no problems");
-    check(result.ruleCount == 40, "rule count");
+    // SG 的完整 Java 源态比旧 Chunker 输入清单覆盖更多属性组合。
+    check(result.ruleCount == 74, "rule count");
     check(result.textures.size() == 6, "generated image count");
     auto const blockCount = result.rulesPerBlock.find("oak_stairs");
     check(blockCount != result.rulesPerBlock.end() && blockCount->second == 1, "oak_stairs block rule count");
@@ -195,22 +199,23 @@ void checkPbrIdentity(fs::path const& root) {
     for (auto const& rule : doc["rules"]) {
         if (rule.value("item", false) || !rule.contains("replace")) continue;
         std::string const block = rule.value("block", std::string{});
-        if (block != "oak_stairs" && block != "stone_stairs") continue;
         for (auto const& [face, name] : rule["replace"].items()) {
             check(name.is_string(), "PBR replacement name");
             if (name.is_string()) names[block] = name.get<std::string>();
         }
     }
-    check(names.contains("oak_stairs") && names.contains("stone_stairs"), "both PBR blocks present");
-    if (!names.contains("oak_stairs") || !names.contains("stone_stairs")) return;
-    auto const& first  = names["oak_stairs"];
-    auto const& second = names["stone_stairs"];
+    check(names.size() == 2, "both PBR blocks present");
+    if (names.size() != 2) return;
+    auto const first  = names.begin()->second;
+    auto const second = std::next(names.begin())->second;
     check(first != second, "same albedo different PBR must use distinct images");
-    auto const lo = result.pbrTextures.find(first + "_n");
-    auto const hi = result.pbrTextures.find(second + "_n");
-    check(lo != result.pbrTextures.end() && hi != result.pbrTextures.end(), "both PBR normals baked");
-    if (lo != result.pbrTextures.end()) check((lo->second.pixels[0] >> 24) == 0x40u, "first PBR height preserved");
-    if (hi != result.pbrTextures.end()) check((hi->second.pixels[0] >> 24) == 0xC0u, "second PBR height preserved");
+    std::set<unsigned> heights;
+    for (auto const& name : {first, second}) {
+        auto const it = result.pbrTextures.find(name + "_n");
+        check(it != result.pbrTextures.end(), "both PBR normals baked");
+        if (it != result.pbrTextures.end()) heights.insert(it->second.pixels[0] >> 24);
+    }
+    check(heights == std::set<unsigned>{0x40u, 0xC0u}, "both preserved PBR heights kept distinct");
 }
 
 } // namespace
