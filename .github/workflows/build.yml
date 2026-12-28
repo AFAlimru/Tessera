@@ -30,9 +30,9 @@ jobs:
       - run: |
           xmake f -a x64 -m release -p windows -v -y
 
-      - run: |
-          xmake build -v -y Tessera
-          xmake build -v -y tessera_tool
+      # Separate steps: PowerShell only reports the last command, which hid a failed build of the mod.
+      - run: xmake build -v -y Tessera
+      - run: xmake build -v -y tessera_tool
 
       - uses: actions/upload-artifact@v4
         with:

@@ -6,7 +6,9 @@ if os.getenv("TESSERA_USE_GLOBAL_REPO") ~= "1" then
 end
 
 add_requires("levilamina 26.60.9", {configs = {target_type = "client"}})
-add_requires("levibuildscript")
+-- Fixed versions: with prelink v0.8.9 (2026-12-26) the build on GitHub no longer finds prelink.exe.
+add_requires("levibuildscript 0.6.2")
+add_requireconfs("**.prelink", {version = "v0.8.8", override = true})
 add_requires("nlohmann_json v3.12.0", "stb 2025.03.14", "zlib v1.3.2")
 -- The pack screen (Tessera's own window over the game).
 add_requires("imgui v1.91.9", {configs = {shared = false, win32 = true, dx11 = true, dx12 = true, freetype = false}})
