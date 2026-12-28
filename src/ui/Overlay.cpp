@@ -69,6 +69,35 @@ struct QueuedMessage {
 std::mutex                 gMessageMutex;
 std::vector<QueuedMessage> gMessages;
 
+// Render thread. ImGui sees nothing while the window is closed, so when it opens again the pointer
+// would still be where it last was (on Done, say) and the click that opened the window, its button
+// still down, would press what is there: the window closed at once. Each opening starts afresh, and
+// the mouse buttons count only once they have all been let go.
+bool gFreshInput   = true;
+bool gAwaitRelease = false;
+
+bool anyMouseButtonDown() {
+    for (int const vk : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON})
+        if (GetAsyncKeyState(vk) & 0x8000) return true;
+    return false;
+}
+
+bool isMousePress(UINT msg) {
+    return msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK || msg == WM_RBUTTONDOWN || msg == WM_RBUTTONDBLCLK
+        || msg == WM_MBUTTONDOWN || msg == WM_MBUTTONDBLCLK || msg == WM_XBUTTONDOWN || msg == WM_XBUTTONDBLCLK;
+}
+
+void startInput() {
+    if (!gFreshInput) return;
+    gFreshInput   = false;
+    gAwaitRelease = true;
+    ImGuiIO& io   = ImGui::GetIO();
+    io.ClearEventsQueue();
+    io.ClearInputKeys(); // a key let go while the window was closed (Esc) would stay down
+    io.ClearInputMouse();
+    if (POINT p{}; GetCursorPos(&p) && ScreenToClient(gWindow, &p)) io.AddMousePosEvent(float(p.x), float(p.y));
+}
+
 // 游戏默认不关联输入法上下文，文本框获得焦点时临时关联。
 constexpr UINT kImeMessage = WM_APP + 0x4D4D;
 bool           gImeRequested = false;
@@ -106,6 +135,7 @@ void drainMessages() {
         pending.swap(gMessages);
     }
     for (auto const& m : pending) {
+        if (gAwaitRelease && isMousePress(m.msg)) continue;
         if (m.msg == WM_CHAR && m.wParam >= 0x80 && (m.wParam < 0xD800 || m.wParam > 0xDFFF)) {
             wchar_t w = wchar_t(m.wParam);
             char    utf8[8]{};
@@ -118,6 +148,10 @@ void drainMessages() {
 
 // 其他窗口过程可能截走按键消息，前台时直接轮询，ImGui 会去重。
 void pollMouseButtons() {
+    if (gAwaitRelease) {
+        if (anyMouseButtonDown()) return;
+        gAwaitRelease = false;
+    }
     HWND const fg = GetForegroundWindow();
     if (!gWindow || (fg != gWindow && !IsChild(fg, gWindow) && !IsChild(gWindow, fg))) return;
     bool const swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
@@ -224,6 +258,7 @@ bool draw(IDXGISwapChain* swapChain) {
     float const height = float(rc.bottom - rc.top);
     if (width <= 0 || height <= 0) return true;
     if (!graphics::begin(ui::prepareFrame(width, height))) return false;
+    startInput();
     drainMessages();
     pollMouseButtons();
     reportWindowChain();
@@ -240,7 +275,10 @@ bool draw(IDXGISwapChain* swapChain) {
 void renderFrame(IDXGISwapChain* swapChain) {
     std::lock_guard lock(gRenderMutex);
     bool const attached = attachWindow(swapChain);
-    if (!ui::wantsFrame()) return closeGraphics();
+    if (!ui::wantsFrame()) {
+        gFreshInput = true;
+        return closeGraphics();
+    }
     if (attached && !gReleasePending && draw(swapChain)) return;
     log::error("菜单：图形后端初始化或绘制失败，停止捕获输入并请求回退");
     ui::graphicsFailed();

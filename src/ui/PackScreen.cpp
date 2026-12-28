@@ -6,6 +6,7 @@
 #include "ui/MenuWork.h"
 #include "ui/OreTheme.h"
 #include "ui/Overlay.h"
+#include "ui/PackTexts.h"
 #include "ui/PackView.h"
 #include "ui/UiCommon.h"
 
@@ -230,7 +231,7 @@ bool wantsFrame() {
     return value == Phase::Opening || value == Phase::Open || value == Phase::Closing;
 }
 
-bool prepareFrame(float, float height) {
+bool prepareFrame(float width, float height) {
     auto expected = Phase::Opening;
     if (phase.compare_exchange_strong(expected, Phase::Open)) openView();
     if (phase == Phase::Closing || openedGeneration != game::folderpacks::generation()) finish(false);
@@ -239,7 +240,7 @@ bool prepareFrame(float, float height) {
         pollTests();
         prepareTextures();
     }
-    float const scale = std::round(std::clamp(height / 960.f, 0.6f, 3.f) * 20.f) / 20.f;
+    float const scale = screenScale(width, height);
     bool const rebuilt = fonts::update(scale);
     if (rebuilt || std::abs(appliedScale - scale) > 0.001f) {
         ore::applyStyle(scale);

@@ -121,7 +121,7 @@ std::optional<std::string> withPackButton(std::string const& source, bool modMen
         add.push_back(J{{"tessera_mods@pause.tessera_mods_button", J::object()}});
         add.push_back(J{{"tessera_mods_spacing@pause.vertical_padding", spacing}});
     }
-    j["tessera_packs_button@pause.pause_button_template"] = pauseButton("材质包", kOpenEvent, "tessera_pause_packs_button");
+    j["tessera_packs_button@pause.pause_button_template"] = pauseButton("menu.resourcepacks", kOpenEvent, "tessera_pause_packs_button");
     add.push_back(J{{"tessera_packs@pause.tessera_packs_button", J::object()}});
     add.push_back(J{{"tessera_packs_spacing@pause.vertical_padding", spacing}});
     for (size_t k = 0; k < add.size(); ++k) rows->insert(rows->begin() + std::ptrdiff_t(settings + 2 + k), add[k]);

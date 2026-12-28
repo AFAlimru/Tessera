@@ -29,6 +29,8 @@ namespace screen = ui::packscreen;
 namespace {
 fs::path root;
 unsigned saves{}, reloads{}, live{}, allocations{}, lastFrame{}, generation{};
+// feat/pack-window 的 70% 最小缩放比旧尺寸大 5%，1280x720 下可见图标由 10 变为 9。
+constexpr unsigned kVisibleIcons = 9;
 bool failUpload{};
 bool failSlotFullOnce{};
 unsigned slotFullSeen{};
@@ -182,7 +184,7 @@ void checkVisible(int count, bool simulateFailure) {
         begin();
         failUpload = simulateFailure && run == 0;
         tick();
-        until([&] { return view.editable() && live == 10; });
+        until([&] { return view.editable() && live == kVisibleIcons; });
         for (unsigned i = 0; i < 30; ++i) tick();
         check(live < 32 && !bridge::takeGlobalRequest(), "visible only; no global scan");
         check(view.local.on.size() == 1 && view.local.on.front().name == "base-1" && view.local.off.size() == 300,
@@ -199,7 +201,7 @@ void checkSlotFullRetry() {
     begin();
     failSlotFullOnce = true;
     tick();
-    until([&] { return view.editable() && live == 10; });
+    until([&] { return view.editable() && live == kVisibleIcons; });
     check(slotFullSeen == 1, "slot-full path reported");
     for (unsigned i = 0; i < 30; ++i) tick();
     cancel();
@@ -321,7 +323,7 @@ void checkGlobal() {
 void checkScrolling() {
     using ui::menu::view;
     begin(); tick();
-    until([&] { return view.editable() && live == 10; });
+    until([&] { return view.editable() && live == kVisibleIcons; });
     ImGuiWindow* list = nullptr;
     for (auto* w : ImGui::GetCurrentContext()->Windows) {
         if (std::string_view(w->Name).find("##available") != std::string_view::npos) list = w;
@@ -334,7 +336,7 @@ void checkScrolling() {
         ImGui::SetScrollY(list, list->ScrollMax.y * float(page) / 38.f);
         tick(); tick(); tick();
         // 末页含无图标的 Java 包；不在仅完成部分上传时滚到下一屏。
-        until([&] { return live >= (page == 38 ? 9u : 10u); });
+        until([&] { return live >= (page == 38 ? kVisibleIcons - 1 : kVisibleIcons); });
         check(live < 40, "offscreen handles retired");
     }
     std::clog << "scroll uploads=" << allocations - before << " live=" << live << '\n';
@@ -342,7 +344,7 @@ void checkScrolling() {
     check(slotFullSeen == fullBefore + 1, "slot-full retry during scrolling");
     ImGui::SetScrollY(list, 0.f);
     tick(); tick(); tick();
-    until([] { return live == 10; });
+    until([] { return live == kVisibleIcons; });
     cancel();
 }
 void checkClose() {
@@ -366,6 +368,9 @@ int main(int argc, char** argv) {
         if (!benchmark) {
             check(fs::create_directory(root), "fixture must not exist");
             fs::create_directory(game::folderpacks::folder());
+            // feat/pack-window 默认把窗口放大到 1.5 倍；这组布局断言按 70% 固定，
+            // 保留原有可见行数（缩放本身由窗口与设置逻辑覆盖）。
+            write(root / "data/settings.json", R"({"packScreenScale":70})");
         }
         ImGui::CreateContext();
         ImGui::GetIO().IniFilename = nullptr;

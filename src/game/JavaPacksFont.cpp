@@ -7,9 +7,9 @@
 
 #include "ll/api/io/Logger.h"
 
-#include <chrono>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 
 namespace tessera::game::javapacks::font {
@@ -17,9 +17,9 @@ namespace {
 
 ll::io::Logger* gLog = nullptr;
 
-// 游戏刚读过一页后，用包目录里的 Java 字体重绘。字体几秒内可复用；页面按输入与结果缓存。
+// 游戏刚读过一页后，用包目录里的 Java 字体重绘。字体随包目录代际更新；页面按输入与结果缓存。
 std::mutex                                gFontMutex;
-std::chrono::steady_clock::time_point     gFontAt{};
+std::optional<uint64_t>                   gFontGeneration; // folderpacks::generation() gFont was read at
 std::shared_ptr<java::Font const>         gFont;
 uint64_t                                  gFontLogged = 0;
 struct FontPage {
@@ -38,10 +38,10 @@ uint64_t fnv(void const* data, size_t size, uint64_t h = 1469598103934665603ull)
 }
 
 std::shared_ptr<java::Font const> packFont() {
-    auto const now = std::chrono::steady_clock::now();
+    uint64_t const generation = folderpacks::generation(); // before current(): a refresh meanwhile reads it again
     {
         std::lock_guard lock(gFontMutex);
-        if (gFontAt != std::chrono::steady_clock::time_point{} && now - gFontAt < std::chrono::seconds(3)) return gFont;
+        if (gFontGeneration == generation) return gFont;
     }
     std::shared_ptr<java::Font const> next;
     try {
@@ -50,8 +50,8 @@ std::shared_ptr<java::Font const> packFont() {
         if (auto loaded = java::Font::load(read)) next = std::make_shared<java::Font const>(std::move(*loaded));
     } catch (...) {}
     std::lock_guard lock(gFontMutex);
-    gFontAt = now;
-    gFont   = next;
+    gFontGeneration = generation;
+    gFont           = next;
     if (gLog && next && next->hash() != gFontLogged) {
         gFontLogged = next->hash();
         std::string from;

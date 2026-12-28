@@ -1598,6 +1598,23 @@ private:
         return false;
     }
 
+    // Stairs: Bedrock's own mesh has the vanilla shape in every corner form, so face images do
+    // while all boxes keep to its planes (0, 8 and 16). Anything else (a tread sticking out, a
+    // rail, a step set back) left holes in those images; it is drawn as its own shape.
+    bool stairNeedsGeometry(std::vector<Part> const& parts) {
+        auto const plane = [](double v) { return v == 0 || v == 8 || v == 16; };
+        for (auto const& part : parts) {
+            auto m = mModels.load(part.model);
+            if (!m->elements) continue;
+            for (auto const& el : *m->elements) {
+                if (el.turn && el.turn->angle != 0) return true;
+                for (auto const& p : {el.from, el.to})
+                    if (!plane(p.x) || !plane(p.y) || !plane(p.z)) return true;
+            }
+        }
+        return false;
+    }
+
     // P5: the model set as quads in block space (0..1), turned into place, each with its own
     // texture (emitted as a sprite) and UVs within that sprite (0..1).
     // facesFor: grass block sides carry Bedrock's tint mask in alpha (as its own grass_side:
@@ -1984,7 +2001,7 @@ private:
     static bool geometryExcluded(std::string const& block) {
         // Shapes made from neighbour connections Bedrock does not keep as states.
         // (Glass panes have theirs worked out by Tessera: tessera:pane_<side>.)
-        for (char const* end : {"_stairs", "_fence", "_wall", "_bars"})
+        for (char const* end : {"_fence", "_wall", "_bars"})
             if (block.ends_with(end)) return true;
         static std::set<std::string> const names = {"iron_bars", "chorus_plant", "vine", "glow_lichen", "sculk_vein", "scaffolding", "resin_clump"};
         return names.contains(block);
@@ -2484,7 +2501,8 @@ Baker::UnitRules Baker::blockUnit(std::string const& block) {
                     auto p   = state.find("power");
                     tints[0] = dustRgb(p == state.end() ? 0 : std::stoi(p->second));
                 }
-                if (!geometryExcluded(block) && needsGeometry(parts)) {
+                bool const own = block.ends_with("_stairs") ? stairNeedsGeometry(parts) : !geometryExcluded(block) && needsGeometry(parts);
+                if (own) {
                     geometry = geometryFor(parts, tints);
                     cutout   = mGeometryCutout;
                     translucent = mGeometryTranslucent;

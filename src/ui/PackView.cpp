@@ -23,11 +23,16 @@ bool header(ImDrawList* dl, ImVec2 min, ImVec2 max) {
     // Tabs: Tessera's folder (editable) and the game's global packs (shown only).
     ImGui::SetCursorScreenPos({min.x + s(34) + tw, min.y + (headerH - s(40)) * 0.5f});
     if (ore::button("##tab0", T().tabFolder, gTab == 0 ? ore::Variant::Primary : ore::Variant::Dark, {0, s(40)})) gTab = 0;
+    ore::tooltip(T().note); // what a tab is for shows only while pointing at it (the help sheet says it too)
     ImGui::SameLine(0, s(8));
     if (ore::button("##tab1", T().tabGlobal, gTab == 1 ? ore::Variant::Primary : ore::Variant::Dark, {0, s(40)})) gTab = 1;
+    ore::tooltip(T().globalNote);
     ImGui::SetCursorScreenPos({max.x - s(94) - s(150), min.y + (headerH - ImGui::GetFrameHeight()) * 0.5f});
     ImGui::SetNextItemWidth(s(138));
     languagePicker();
+    ImGui::SetCursorScreenPos({max.x - s(94) - s(150) - s(98), min.y + (headerH - ImGui::GetFrameHeight()) * 0.5f});
+    ImGui::SetNextItemWidth(s(90));
+    zoomPicker();
     ImGui::SetCursorScreenPos({max.x - s(48), min.y + (headerH - s(38)) * 0.5f});
     bool closed = ore::iconButton("##close", "X", ore::Variant::Dark, s(38));
     ImGui::SetCursorScreenPos({max.x - s(94), min.y + (headerH - s(38)) * 0.5f});
@@ -46,7 +51,7 @@ int body(ImDrawList* dl, ImVec2 min, ImVec2 max) {
     int          bring = 0;
     ImVec2 const bodyMin{min.x + pad, min.y + headerH + pad};
     bool const         offerCopy = gTab == 1 && !gShowHelp && canCopy();
-    std::string        noteText  = gTab == 0 ? (gSkippedText.empty() ? "" : T().skipped + gSkippedText) : std::string(offerCopy ? T().copyNote : T().globalNote);
+    std::string        noteText  = gTab == 0 ? (gSkippedText.empty() ? "" : T().skipped + gSkippedText) : std::string(offerCopy ? T().copyNote : "");
     if (gTab == 0 && !gShowHelp && view.local.hasJava)
         noteText = T().javaNote + (noteText.empty() ? "" : "\n" + noteText);
     float const        noteWrap  = max.x - pad - bodyMin.x;
@@ -60,7 +65,7 @@ int body(ImDrawList* dl, ImVec2 min, ImVec2 max) {
         dl->PushClipRect({bodyMin.x, bodyMax.y}, {bodyMax.x, bodyMax.y + noteH}, true);
         ImVec2 const textSize = ImGui::CalcTextSize(noteText.c_str(), nullptr, false, offerCopy ? copyWrap : noteWrap);
         float const  textY    = offerCopy ? bodyMax.y + s(8) + (s(38) - textSize.y) * 0.5f : bodyMax.y + s(6);
-        dl->AddText(nullptr, 0, {bodyMin.x, textY}, gTab == 0 || offerCopy ? col::Yellow : col::TextDim, noteText.c_str(), nullptr,
+        dl->AddText(nullptr, 0, {bodyMin.x, textY}, col::Yellow, noteText.c_str(), nullptr,
                     offerCopy ? copyWrap : noteWrap);
         dl->PopClipRect();
         if (offerCopy) {
@@ -105,8 +110,6 @@ int body(ImDrawList* dl, ImVec2 min, ImVec2 max) {
 }
 
 void footer(ImDrawList* dl, ImVec2 min, ImVec2 max, bool closed, int bring) {
-    auto const gTab = view.tab;
-    bool const gShowHelp = view.help;
     float const footerH = s(64), pad = s(16);
     float const by = max.y - footerH + (footerH - s(42)) * 0.5f;
     ImGui::SetCursorScreenPos({min.x + pad, by});
@@ -122,22 +125,11 @@ void footer(ImDrawList* dl, ImVec2 min, ImVec2 max, bool closed, int bring) {
         ImVec2 const textMax{at.x + ImGui::CalcTextSize(T().loading).x, at.y + ImGui::GetFontSize()};
         hovered = hovered || ImGui::IsMouseHoveringRect(at, textMax);
         if (hovered) ore::tooltip(T().loadingTip);
-        ImGui::SetCursorScreenPos({textMax.x, by});
-        ImGui::Dummy({0, s(42)});
     }
-    float const noteX = ImGui::GetItemRectMax().x + s(14);
     ImGui::SetCursorScreenPos({max.x - pad - s(260), by});
     bool const cancel = ore::button("##cancel", T().cancel, ore::Variant::Secondary, {s(120), s(42)});
     ImGui::SameLine(0, s(20));
     bool const done = ore::button("##done", T().done, ore::Variant::Primary, {s(120), s(42)}, !view.editable());
-    float const noteMax = max.x - pad - s(270);
-    if (gTab == 0 && !gShowHelp && noteMax - noteX > s(120)) { // the global tab has its own note above
-        dl->PushClipRect({noteX, max.y - footerH}, {noteMax, max.y}, true);
-        float const footNoteH = ImGui::CalcTextSize(T().note, nullptr, false, noteMax - noteX).y; // one or two lines
-        dl->AddText(nullptr, 0, {noteX, max.y - footerH + (footerH - footNoteH) * 0.5f}, col::TextDim, T().note, nullptr,
-                    noteMax - noteX);
-        dl->PopClipRect();
-    }
 
     ImGui::End();
     if (bring == 1) finish(true, true);
@@ -157,6 +149,13 @@ void render() {
         else return finish(false);
     }
     if (ImGui::IsKeyPressed(ImGuiKey_Tab, false) && ImGui::GetActiveID() == 0) view.tab ^= 1;
+    if (io.KeyCtrl) {
+        int const now = zoomIndex();
+        if (io.MouseWheel != 0) chooseZoom(now + (io.MouseWheel > 0 ? 1 : -1));
+        else if (ImGui::IsKeyPressed(ImGuiKey_Equal, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadAdd, false)) chooseZoom(now + 1);
+        else if (ImGui::IsKeyPressed(ImGuiKey_Minus, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract, false)) chooseZoom(now - 1);
+        else if (ImGui::IsKeyPressed(ImGuiKey_0, false) || ImGui::IsKeyPressed(ImGuiKey_Keypad0, false)) resetZoom();
+    }
     ImVec2 const display = io.DisplaySize;
     ImGui::SetNextWindowPos({0, 0});
     ImGui::SetNextWindowSize(display);

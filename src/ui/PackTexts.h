@@ -36,9 +36,16 @@ struct Texts {
     char const* help;
     char const* loading;
     char const* loadingTip;
+    char const* zoomTip;
 };
 Texts const& T();
 std::array<char const*, 4> titles();
 char const* statusText(bool failed);
 void languagePicker();
+int zoomIndex();
+int zoomMaximum();
+void chooseZoom(int zoom);
+void resetZoom();
+void zoomPicker();
+float screenScale(float width, float height);
 } // namespace tessera::ui::menu

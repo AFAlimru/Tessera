@@ -2,9 +2,13 @@
 #include "ui/UiCommon.h"
 #include "ui/Fonts.h"
 #include "ui/PackScreen.h"
+#include "ui/OreTheme.h"
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <fstream>
+#include <iterator>
+#include <utility>
 #include <imgui.h>
 #include <nlohmann/json.hpp>
 
@@ -49,6 +53,7 @@ constexpr Texts kTexts[] = {
         "Tab 鍵切換分頁。在世界裡按 F3+P 打開這個視窗，F3+R 重新載入材質包。",
         "載入畫面",
         "重新載入材質包時用載入畫面蓋住遊戲（關掉就直接看著它載入）",
+        "介面大小（Ctrl +／Ctrl −，或 Ctrl＋滾輪；Ctrl 0 還原）",
     },
     {
         "资源包",
@@ -88,6 +93,7 @@ constexpr Texts kTexts[] = {
         "Tab 键切换页签。在世界里按 F3+P 打开这个窗口，F3+R 重新加载资源包。",
         "加载画面",
         "重新加载资源包时用加载画面盖住游戏（关掉就直接看着它加载）",
+        "界面大小（Ctrl +／Ctrl −，或 Ctrl＋滚轮；Ctrl 0 还原）",
     },
     {
         "Resource Packs",
@@ -127,6 +133,7 @@ constexpr Texts kTexts[] = {
         "Tab switches tabs. In a world, F3+P opens this window and F3+R reloads the resource packs.",
         "Loading Screen",
         "Cover the game with a loading screen while resource packs reload (off: watch it reload)",
+        "Interface size (Ctrl + / Ctrl -, or Ctrl + mouse wheel; Ctrl 0 resets it)",
     },
     {
         "リソースパック",
@@ -166,6 +173,7 @@ constexpr Texts kTexts[] = {
         "Tab でタブを切り替えます。ワールド内で F3+P を押すとこの画面が開き、F3+R でリソースパックを再読み込みします。",
         "ロード画面",
         "リソースパックの再読み込み中、ゲームをロード画面で覆う（オフ：そのまま読み込みを見る）",
+        "画面の大きさ（Ctrl +／Ctrl −、または Ctrl＋ホイール。Ctrl 0 で元に戻す）",
     },
 };
 std::atomic<int> gLang{0};
@@ -191,29 +199,72 @@ void applyLanguage(int lang) {
     if (gLang.exchange(lang) != lang) fonts::setSimplified(lang == 1 || lang == 3); // that font also has Japanese punctuation where it belongs
 }
 
-void chooseLanguage(int lang) {
-    applyLanguage(lang);
+// One value in data/settings.json; the others there stay as they are.
+void saveSetting(char const* key, nlohmann::ordered_json value) {
     if (gSettingsFile.empty()) return;
     try {
         nlohmann::ordered_json j = nlohmann::ordered_json::object();
         if (std::ifstream in(gSettingsFile, std::ios::binary); in) {
             j = nlohmann::ordered_json::parse(in, nullptr, false, true);
             if (!j.is_object()) { // hand-edited and broken: not ours to throw away
-                log::warn("pack screen: data/settings.json is not valid; the language is not saved");
+                log::warn("pack screen: data/settings.json is not valid; {} is not saved", key);
                 return;
             }
         }
-        j["packScreenLanguage"] = kLanguageCode[lang];
+        j[key] = std::move(value);
         auto tmp = gSettingsFile;
-        tmp += ".language.tmp";
+        tmp += ".";
+        tmp += key;
+        tmp += ".tmp";
         std::ofstream output(tmp, std::ios::binary | std::ios::trunc);
         output << j.dump(2) << '\n';
         output.close();
-        if (!output) return log::warn("菜单语言保存失败，保留原配置");
+        if (!output) return log::warn("菜单设置保存失败，保留原配置：{}", key);
         std::filesystem::rename(tmp, gSettingsFile);
     } catch (std::exception const&) {
-        log::warn("pack screen: could not save the language");
+        log::warn("pack screen: could not save {}", key);
     }
+}
+
+void chooseLanguage(int lang) {
+    applyLanguage(lang);
+    saveSetting("packScreenLanguage", kLanguageCode[lang]);
+}
+
+// How large the window's contents are, on top of the size that follows the game window's height.
+constexpr int         kZooms[]    = {70, 85, 100, 115, 130, 150};
+constexpr char const* kZoomName[] = {"70%", "85%", "100%", "115%", "130%", "150%"};
+constexpr int         kZoomCount  = int(std::size(kZooms));
+constexpr int         kZoomNormal = 2;    // 100%
+constexpr float       kNormalSize = 1.5f; // what 100% is, against a window 960 pixels high at scale 1
+std::atomic<int>      gZoom{kZoomNormal};   // the player's choice (index)
+int                   gZoomMax = kZoomCount - 1; // render thread: the largest that fits the game window
+
+int zoomIndex() { return std::min(gZoom.load(), gZoomMax); }
+int zoomMaximum() { return gZoomMax; }
+
+void chooseZoom(int zoom) {
+    zoom = std::clamp(zoom, 0, kZoomCount - 1);
+    if (zoom > gZoomMax && zoom != kZoomNormal) return; // does not fit; 100% can be chosen again even where it is shown smaller
+    if (gZoom.exchange(zoom) != zoom) saveSetting("packScreenScale", kZooms[zoom]);
+}
+
+void resetZoom() { chooseZoom(kZoomNormal); }
+
+void zoomPicker() {
+    int zoom = zoomIndex();
+    if (ImGui::Combo("##zoom", &zoom, kZoomName, zoomMaximum() + 1)) chooseZoom(zoom);
+    if (ImGui::IsItemHovered()) ore::tooltip(T().zoomTip);
+}
+
+float screenScale(float width, float height) {
+    float scale = std::clamp(height / 960.0f, 0.6f, 3.0f);
+    // The player's size, as far as the header and a few rows still fit in the game window.
+    float const most = std::max(scale, std::min(width * 0.94f / 940.0f, height * 0.9f / 420.0f));
+    gZoomMax         = 0;
+    while (gZoomMax + 1 < kZoomCount && scale * kNormalSize * float(kZooms[gZoomMax + 1]) / 100.0f <= most) ++gZoomMax;
+    scale *= kNormalSize * float(kZooms[zoomIndex()]) / 100.0f;
+    return std::round(scale * 20.0f) / 20.0f;
 }
 
 char const* statusText(bool failed) {
@@ -233,7 +284,7 @@ std::vector<std::string> allStrings() {
     for (auto const& t : kTexts)
         for (char const* s : {t.title, t.available, t.selected, t.emptyFolder, t.skipped, t.noneOn, t.allOn, t.openFolder, t.cancel,
                               t.done, t.note, t.noDesc, t.tabFolder, t.tabGlobal, t.globalOff, t.globalOn, t.globalNone,
-                              t.globalRest, t.globalNote, t.badge, t.badgeIn, t.badgeJava, t.javaNote, t.copyNote, t.copy, t.move, t.copyTip, t.moveTip, t.moveWarn, t.helpTitle, t.help, t.loading, t.loadingTip})
+                              t.globalRest, t.globalNote, t.badge, t.badgeIn, t.badgeJava, t.javaNote, t.copyNote, t.copy, t.move, t.copyTip, t.moveTip, t.moveWarn, t.helpTitle, t.help, t.loading, t.loadingTip, t.zoomTip})
             out.emplace_back(s);
     return out;
 }
@@ -247,7 +298,11 @@ void init(std::filesystem::path const& settingsFile) {
         std::ifstream in(gSettingsFile, std::ios::binary);
         if (!in) return;
         auto const j = nlohmann::json::parse(in, nullptr, false, true);
-        if (!j.is_object() || !j.contains("packScreenLanguage") || !j["packScreenLanguage"].is_string()) return;
+        if (!j.is_object()) return;
+        if (j.contains("packScreenScale") && j["packScreenScale"].is_number())
+            for (int i = 0; i < kZoomCount; ++i)
+                if (j["packScreenScale"].get<double>() >= kZooms[i]) gZoom = i;
+        if (!j.contains("packScreenLanguage") || !j["packScreenLanguage"].is_string()) return;
         applyLanguage(languageFromCode(j["packScreenLanguage"].get<std::string>()));
     } catch (std::exception const& e) { log::warn("读取菜单语言失败：{}", e.what()); }
 }
