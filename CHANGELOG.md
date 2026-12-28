@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-28
+
 ### Added
 
 - The size of the pack screen can be chosen: 70% to 150% at the top right, Ctrl + / Ctrl -, or Ctrl + mouse wheel. The size is remembered as `packScreenScale` in `data/settings.json`.

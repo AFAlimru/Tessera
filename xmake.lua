@@ -26,7 +26,7 @@ set_toolchains("clang-cl")
 
 target("Tessera")
     add_rules("@levibuildscript/linkrule")
-    add_rules("@levibuildscript/modpacker", {modVersion = "1.3.2"})
+    add_rules("@levibuildscript/modpacker", {modVersion = "1.3.3"})
     add_cxflags("/utf-8", "/W4", "/EHs")
     add_cxflags(
         "-Wno-microsoft-cast",
