@@ -72,6 +72,7 @@ struct Rule {
     std::vector<std::pair<int, int>> compactMap;   // ctm_compact "ctm.<case>=<tile>"
     std::vector<BlockMatch> connectBlocks;          // overlay
     std::vector<std::string> connectTiles;          // overlay
+    bool                     namesNeighbours = false; // connectBlocks / connectTiles given, known here or not
     int                     tintIndex = -1;
     std::string             tintBlock;
     std::vector<std::pair<int, int>> heights;       // inclusive ranges

@@ -315,10 +315,15 @@ std::optional<Rule> parse(std::string const& path, std::string const& text, std:
     if (auto const* v = get("randomLoops")) r.randomLoops = std::clamp(toInt(*v).value_or(0), 0, 9);
     if (auto const* v = get("linked")) r.linked = *v == "true";
     if (auto const* v = get("connectBlocks"))
-        for (auto const& w : words(*v))
+        for (auto const& w : words(*v)) {
+            r.namesNeighbours = true;
             if (auto b = parseBlock(w)) r.connectBlocks.push_back(std::move(*b));
+        }
     if (auto const* v = get("connectTiles"))
-        for (auto const& w : words(*v)) r.connectTiles.push_back(tileName(w));
+        for (auto const& w : words(*v)) {
+            r.namesNeighbours = true;
+            r.connectTiles.push_back(tileName(w));
+        }
     if (auto const* v = get("tintIndex")) r.tintIndex = toInt(*v).value_or(-1);
     if (auto const* v = get("tintBlock")) r.tintBlock = stripMinecraft(*v);
     if (auto const* v = get("heights")) r.heights = parseHeights(*v, r.warnings);

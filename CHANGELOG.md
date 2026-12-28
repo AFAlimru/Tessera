@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The loading screen while packs reload uses the game's own text, so it is in every language the game has, not only Chinese and English.
+
+### Fixed
+
+- An overlay rule (`method=overlay`) whose `connectBlocks` / `connectTiles` are all missing in Bedrock drew its edges against every different block. It now draws none; rules that name no neighbours still join any different block, as in OptiFine.
+
 ## [1.3.3] - 2026-12-28
 
 ### Added

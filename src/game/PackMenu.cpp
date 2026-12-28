@@ -556,7 +556,6 @@ void readLanguage() {
                 break;
             }
         ui::packscreen::setLanguage(lang);
-        loading::setLanguage(lang);
     } catch (...) {}
 }
 

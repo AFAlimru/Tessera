@@ -458,7 +458,9 @@ uint8_t overlayNeighbours(Live const& live, Block const& self, BlockPos const& p
             for (auto const& r : live.connectTiles)
                 if (sameRect(r, t)) hit = true;
         }
-        if (!hit && live.connectBlocks.empty() && live.connectTiles.empty())
+        // Any other block joins only when the rule names no neighbours at all. Names that are
+        // not in Bedrock mean no connection (else every seam would get the overlay).
+        if (!hit && !live.rule->namesNeighbours)
             hit = nameOf(nb) != nameOf(self) && nameOf(nb) != "air";
         if (hit) bits |= o.bit;
     }

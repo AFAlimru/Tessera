@@ -8,6 +8,8 @@
 #include "mc/client/gui/screens/AbstractScene.h"
 #include "mc/client/gui/screens/SceneFactory.h"
 #include "mc/client/gui/screens/interfaces/ISceneStack.h"
+#include "mc/locale/I18n.h"
+#include "mc/locale/Localization.h"
 
 #include <nlohmann/json.hpp>
 
@@ -23,7 +25,6 @@ namespace {
 ll::io::Logger*       gLog = nullptr;
 std::filesystem::path gSettingsFile;
 std::atomic<bool>     gEnabled{true};
-std::atomic<int>      gLang{0}; // 0 Traditional Chinese, 1 Simplified, 2 English
 
 std::shared_ptr<AbstractScene> gScene;
 std::atomic<bool>              gStarted{false}; // the screen's first frame
@@ -35,8 +36,18 @@ std::chrono::steady_clock::time_point gStartedAt;
 // The game's own world loading screen (dirt, the Minecraft logo, a bar), all over the game.
 constexpr char kScreen[] = "progress.overworld_loading_progress_screen";
 
-char const* const kTitle[]   = {"重新載入資源包", "重新加载资源包", "Reloading resource packs"};
-char const* const kMessage[] = {"正在套用材質包，請稍候…", "正在应用资源包，请稍候…", "Applying resource packs, please wait..."};
+// Its text is the game's own, in the game's language. Read when the screen goes up: the reload
+// behind it loads the languages again.
+std::string gTitle, gMessage;
+
+std::string gameText(char const* key, char const* fallback) {
+    try {
+        auto&                               i18n     = getI18n();
+        std::shared_ptr<Localization const> language = i18n.getCurrentLanguage();
+        if (auto text = i18n.get(key, {}, language); !text.empty() && text != key) return text;
+    } catch (...) {}
+    return fallback;
+}
 
 // Laid out as the game's ProgressHandler (vtable in declaration order, then mType and
 // mProgressAnimation), which cannot be derived from here: its out-of-line virtuals are not
@@ -57,11 +68,11 @@ public:
     virtual int  getLoadingState(MinecraftScreenModel&) const { return 0; } // LoadingState::None
     // The game's bar reads it as a percentage.
     virtual float getLoadingProgress(MinecraftScreenModel&) const { return gProgress.load() * 100.f; }
-    virtual std::string getProgressMessage(MinecraftScreenModel&) const { return kMessage[gLang.load()]; }
+    virtual std::string getProgressMessage(MinecraftScreenModel&) const { return gMessage; }
     virtual void addEventProperties(std::unordered_map<std::string, std::string>&) const {}
     virtual std::string getName() const { return "TesseraReload"; }
-    virtual std::string getTTSProgressMessage() const { return kMessage[gLang.load()]; }
-    virtual std::string getTitleText() const { return kTitle[gLang.load()]; }
+    virtual std::string getTTSProgressMessage() const { return gMessage; }
+    virtual std::string getTitleText() const { return gTitle; }
     virtual int  showLoadingBar() const { return mAnim; }
 };
 static_assert(offsetof(ReloadHandler, mType) == 8 && sizeof(ReloadHandler) == 16);
@@ -101,10 +112,6 @@ void setEnabled(bool on) {
     if (gLog) gLog->info("loading screen while reloading: {}", on ? "on" : "off");
 }
 
-void setLanguage(std::string const& code) {
-    gLang = code == "zh_TW" ? 0 : code == "zh_CN" ? 1 : 2;
-}
-
 bool show() {
     if (!gEnabled || gScene) return false;
     try {
@@ -115,12 +122,14 @@ bool show() {
         gProgress    = 0.f;
         gFramesShown = 0;
         gStartedAt   = {};
+        gTitle       = gameText("progressScreen.title.applyingPacks", "Loading resource packs");
+        gMessage     = gameText("progressScreen.message.resourceLoading", "Loading resources");
         auto handler = std::unique_ptr<ProgressHandler>(reinterpret_cast<ProgressHandler*>(new ReloadHandler()));
         auto scene   = client->getSceneFactory().createModalProgressScreen("tessera_reload", std::move(handler), false, false, kScreen, false, 1.f);
         if (!scene) return false;
         client->getClientSceneStack()->pushScreen(scene, false);
         gScene = std::move(scene);
-        if (gLog) gLog->info("loading screen: shown ({})", gScene->getScreenName());
+        if (gLog) gLog->info("loading screen: shown ({}, \"{}\", \"{}\")", gScene->getScreenName(), gTitle, gMessage);
         return true;
     } catch (...) {
         if (gLog) gLog->warn("loading screen: could not be shown");

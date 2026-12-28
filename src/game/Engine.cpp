@@ -2149,7 +2149,6 @@ LL_TYPE_INSTANCE_HOOK(EndFrameHook, ll::memory::HookPriority::Normal, MinecraftG
     }
     bool const requested = gReloadRequested.exchange(false);
     if (!pressed && !requested) return;
-    if (isInGame() && loading::enabled()) packmenu::readLanguage(*this);
     if (isInGame() && loading::show()) {
         covered = true;
         return;
