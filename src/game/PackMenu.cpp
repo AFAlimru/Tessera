@@ -39,24 +39,6 @@ char const* detail::tr(char const* hant, char const* hans, char const* en) {
     return lang == 0 ? hant : lang == 1 ? hans : en;
 }
 
-// 仅在热重载时读取游戏语言供加载画面使用，不覆盖菜单里保存的选择。
-void readLanguage(IMinecraftGame& game) {
-    try {
-        constexpr std::string_view prefix = "game_language:";
-        std::ifstream in(detail::stackFile(game).parent_path() / "options.txt");
-        std::string line, lang = "en_US";
-        while (std::getline(in, line)) {
-            if (!line.starts_with(prefix)) continue;
-            lang = line.substr(prefix.size());
-            while (!lang.empty() && (lang.back() == '\r' || lang.back() == ' ')) lang.pop_back();
-            break;
-        }
-        loading::setLanguage(lang);
-    } catch (std::exception const& e) {
-        if (debugLogging()) ui::log::warn("读取加载画面语言失败：{}", e.what());
-    }
-}
-
 namespace {
 
 bool gInstalled = false;

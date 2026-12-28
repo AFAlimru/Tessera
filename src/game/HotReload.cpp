@@ -221,7 +221,6 @@ void frame(MinecraftGame& game, EngineOps const& ops) {
     if (gState.phase() == Phase::Settling && pressed)
         chat("Tessera: still settling from the last reload, try again in a few seconds");
     if (!gState.takeRequest(pressed)) return;
-    if (game.isInGame() && loading::enabled()) packmenu::readLanguage(game);
     if (game.isInGame() && loading::show()) gState.waitForCover();
     else startBake(game);
 #endif

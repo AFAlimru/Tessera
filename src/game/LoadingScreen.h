@@ -17,9 +17,6 @@ void init(ll::io::Logger& logger, std::filesystem::path const& dataDir);
 bool enabled();
 void setEnabled(bool on); // saved to data/settings.json
 
-// The game's language code ("zh_TW"...), for the screen's text.
-void setLanguage(std::string const& code);
-
 // Main thread. Puts the screen up; false when it is off or cannot be shown (reload at once then).
 bool show();
 // Main thread, every frame after show(): true once the screen has been drawn, so the reload

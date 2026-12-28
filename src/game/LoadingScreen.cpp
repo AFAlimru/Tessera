@@ -8,11 +8,13 @@
 #include "mc/client/gui/screens/AbstractScene.h"
 #include "mc/client/gui/screens/SceneFactory.h"
 #include "mc/client/gui/screens/interfaces/ISceneStack.h"
+#include "mc/locale/I18n.h"
 
 #include <nlohmann/json.hpp>
 
 #include <atomic>
 #include <chrono>
+#include <exception>
 #include <fstream>
 #include <memory>
 #include <unordered_map>
@@ -23,7 +25,6 @@ namespace {
 ll::io::Logger*       gLog = nullptr;
 std::filesystem::path gSettingsFile;
 std::atomic<bool>     gEnabled{true};
-std::atomic<int>      gLang{0}; // 0 Traditional Chinese, 1 Simplified, 2 English
 
 std::shared_ptr<AbstractScene> gScene;
 std::atomic<bool>              gStarted{false}; // the screen's first frame
@@ -35,8 +36,22 @@ std::chrono::steady_clock::time_point gStartedAt;
 // The game's own world loading screen (dirt, the Minecraft logo, a bar), all over the game.
 constexpr char kScreen[] = "progress.overworld_loading_progress_screen";
 
-char const* const kTitle[]   = {"重新載入資源包", "重新加载资源包", "Reloading resource packs"};
-char const* const kMessage[] = {"正在套用材質包，請稍候…", "正在应用资源包，请稍候…", "Applying resource packs, please wait..."};
+// Use the game's own localization keys instead of a private language table, so the
+// reload screen follows every language the client and its packs provide.
+std::string localized(char const* key, char const* fallback) {
+    try {
+        auto& i18n = getI18n();
+        std::shared_ptr<Localization const> locale = i18n.getCurrentLanguage();
+        if (locale) {
+            auto text = i18n.get(key, {}, locale);
+            if (!text.empty() && text != key) return text;
+        }
+    } catch (std::exception const&) {}
+    return fallback;
+}
+
+std::string title() { return localized("progressScreen.title.applyingPacks", "Loading resource packs"); }
+std::string message() { return localized("progressScreen.message.resourceLoading", "Loading Resources"); }
 
 // Laid out as the game's ProgressHandler (vtable in declaration order, then mType and
 // mProgressAnimation), which cannot be derived from here: its out-of-line virtuals are not
@@ -57,11 +72,11 @@ public:
     virtual int  getLoadingState(MinecraftScreenModel&) const { return 0; } // LoadingState::None
     // The game's bar reads it as a percentage.
     virtual float getLoadingProgress(MinecraftScreenModel&) const { return gProgress.load() * 100.f; }
-    virtual std::string getProgressMessage(MinecraftScreenModel&) const { return kMessage[gLang.load()]; }
+    virtual std::string getProgressMessage(MinecraftScreenModel&) const { return message(); }
     virtual void addEventProperties(std::unordered_map<std::string, std::string>&) const {}
     virtual std::string getName() const { return "TesseraReload"; }
-    virtual std::string getTTSProgressMessage() const { return kMessage[gLang.load()]; }
-    virtual std::string getTitleText() const { return kTitle[gLang.load()]; }
+    virtual std::string getTTSProgressMessage() const { return message(); }
+    virtual std::string getTitleText() const { return title(); }
     virtual int  showLoadingBar() const { return mAnim; }
 };
 static_assert(offsetof(ReloadHandler, mType) == 8 && sizeof(ReloadHandler) == 16);
@@ -99,10 +114,6 @@ void setEnabled(bool on) {
     if (gEnabled.exchange(on) == on) return;
     save();
     if (gLog) gLog->info("loading screen while reloading: {}", on ? "on" : "off");
-}
-
-void setLanguage(std::string const& code) {
-    gLang = code == "zh_TW" ? 0 : code == "zh_CN" ? 1 : 2;
 }
 
 bool show() {

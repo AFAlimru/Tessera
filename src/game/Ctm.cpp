@@ -450,6 +450,9 @@ bool statesOk(std::set<std::string> const& any, std::map<std::string, std::vecto
 
 uint8_t overlayNeighbours(Live const& live, Block const& self, BlockPos const& pos, core::Dir face, BlockSource& region) {
     Axes const a = axesOf(face);
+    // OptiFine overlay only joins its explicit connectBlocks/connectTiles. A missing target
+    // (for example a block absent from the selected Java profile) means no connection, never
+    // "any different block"; otherwise a single unresolved name lights up every wood seam.
     struct Off {
         int     du, dv;
         uint8_t bit;
@@ -471,8 +474,6 @@ uint8_t overlayNeighbours(Live const& live, Block const& self, BlockPos const& p
             for (auto const& r : live.connectTiles)
                 if (sameRect(r, t)) hit = true;
         }
-        if (!hit && live.connectBlocks.empty() && live.connectTiles.empty())
-            hit = nameOf(nb) != nameOf(self) && nameOf(nb) != "air";
         if (hit) bits |= o.bit;
     }
     return bits;

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased] — local 1.3.2 development build
+- 重新加载资源包时的加载画面标题和进度文字直接使用游戏 i18n（`progressScreen.title.applyingPacks` / `progressScreen.message.resourceLoading`），不再维护独立的三语言字符串；跟随游戏语言和资源包翻译。
+
+- 资源包选档改为优先采用 `max_format`/`supported_formats` 上界（如 `supported_formats=[1,9999]` 的 Cube Conception 系列不再被选成 Java 1.20.1），恢复 pale oak 等现代方块映射。CTM overlay 的 `connectBlocks`/`connectTiles` 未解析时不再回退为任意不同方块，修复木板/原木交界处的伪连接覆盖。
+
 - 方块源态枚举和 Bedrock 目标翻译现在全部从外部 StructGen v1.1.0-pre.1 的 `ReleaseBlockMap` 读取（105 个 Java 正式版索引）；移除项目内的 Chunker 表、`states.tsv.z` 与旧原型脚本。`versions/java/profiles.json` 仅保留资源包格式到 53 个命名方块版 SG Java 档位的版本选择元数据。
 
 - Merge upstream 1.3.2 while keeping the local pack-menu,

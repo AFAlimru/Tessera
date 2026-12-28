@@ -18,6 +18,7 @@ int main() {
         std::clog << profiles::report() << '\n';
         check(!original->contains("air"), "SG dropped block must stay absent");
         check(original->at("stone").at("").name == "stone", "stone");
+        check(original->contains("pale_oak_planks"), "latest mapping includes pale oak planks");
         check(original->at("oak_door").begin()->second.name == "wooden_door", "SG oak_door rename");
         auto const& stair = original->at("oak_stairs").at("facing=east,half=top,shape=inner_right,waterlogged=true");
         check(stair.states.find("minecraft:corner=inner_right") != std::string::npos, "SG corner");
@@ -31,6 +32,9 @@ int main() {
         check(profiles::select(R"({"pack":{"pack_format":4}})"), "switch to 1.14.4");
         check(profiles::fingerprint().find("1.14.4") != std::string::npos, "format 4");
         check(profiles::select(std::nullopt) && profiles::fingerprint() == fingerprint, "reset missing metadata");
+        check(profiles::select(R"({"pack":{"pack_format":4}})"), "switch back to 1.14.4");
+        check(profiles::select(R"({"pack":{"pack_format":15,"supported_formats":[1,9999]}})"), "supported range selects latest");
+        check(profiles::fingerprint() == fingerprint, "supported range latest");
         std::clog << "PASS: external SG ReleaseBlockMap, full Java source states, version isolation\n";
         return 0;
     } catch (std::exception const& e) {
