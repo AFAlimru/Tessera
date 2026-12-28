@@ -866,6 +866,11 @@ void*       gFlipbooksTarget = nullptr;
 std::vector<Flipbook>* flipbooks(std::vector<Flipbook>* out, ResourcePackManager& loader, bool off) {
     gFlipbooksOrigin(out, loader, off);
     if (off) return out; // animations are switched off in the game's settings
+    for (auto& f : *out) // water and lava: the game's own entries, at the pack's speed
+        if (auto const speed = fluid::speed(pathOf(f.texture))) {
+            f.ticks = speed->ticks;
+            f.blend = speed->blend;
+        }
     std::lock_guard lock(gMutex);
     for (auto const& m : gMoving) {
         auto& f   = out->emplace_back(Flipbook{.texture = userPath(m.path)});

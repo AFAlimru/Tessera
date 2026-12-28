@@ -36,7 +36,7 @@ Tessera 是 Minecraft 基岩版的客户端模组（Windows、LeviLamina）。�
   - 任何方块推算出的 `powered`／`power`，以及标靶、幽匿感测体的 `signal`；
   - 被通电激活铁轨锁住的漏斗矿车，车上的漏斗显示为锁住（`enabled=false`），退出重进后也一样。（在服务器上，已离开铁轨的车重新加入后会显示为没锁：服务器不会告知这个状态。）
 - **连接纹理**（OptiFine CTM 格式，`optifine/ctm/**.properties`）：`ctm`（47 格）、`ctm_compact`、`horizontal`、`vertical`、`horizontal+vertical`、`vertical+horizontal`、`fixed`、`random`、`repeat`、`top`、`overlay`、`overlay_ctm`、`overlay_fixed`、`overlay_random`、`overlay_repeat`，支持 `matchTiles`／`matchBlocks`、`connect`、`faces`、`heights`、`biomes`、`innerSeams`、`tintIndex`／`tintBlock`。3D 模型的面也会连接（无缝玻璃板）。
-- **流体。** Java 版的水、熔岩贴图取代基岩版的。流动贴图的 `.mcmeta` 写 `"tessera": {"flow_sides": "middle"}` 时，侧面和顶面显示同一块中间部分（箭头、标记在每一面都居中）。
+- **流体。** Java 版的水、熔岩贴图取代基岩版的，并照 `.mcmeta` 的速度播放。流动贴图的 `.mcmeta` 写 `"tessera": {"flow_sides": "middle"}` 时，侧面和顶面显示同一块中间部分（箭头、标记在每一面都居中）。
 
 ### 物品
 - **1.21.4 起的物品模型定义**（`assets/minecraft/items/*.json`）：`model`、`composite`、`condition`、`select`、`range_dispatch`，属性如 `display_context`、`damage`、`count`、`custom_name`、`component`（药水内容、附魔、附魔书、迷之炖菜）。

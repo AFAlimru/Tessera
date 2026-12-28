@@ -416,6 +416,60 @@ std::map<std::string, std::map<std::string, std::string>> const kAgree = {
     {"lever", {{"powered", "open_bit"}}},
 };
 
+// The frames of a strip and how its .mcmeta plays them; null when it stands still.
+std::shared_ptr<Animation const> readAnimation(Image const& strip, std::string const& meta) {
+    int const  w = strip.width, count = w > 0 ? strip.height / w : 0;
+    if (nestsTooDeep(meta)) return nullptr;
+    auto const j = Json::parse(meta, nullptr, false, true);
+    if (count < 2 || !j.is_object()) return nullptr;
+    auto const a = j.find("animation");
+    if (a == j.end() || !a->is_object()) return nullptr;
+    auto number = [](Json const& o, char const* key, int other) {
+        auto const it = o.find(key);
+        return it != o.end() && it->is_number() ? int(it->get<double>()) : other;
+    };
+    if (number(*a, "width", w) != w || number(*a, "height", w) != w) return nullptr; // frames that are not square
+    auto out  = std::make_shared<Animation>();
+    int const time = std::clamp(number(*a, "frametime", 1), 1, 1200);
+    if (auto const i = a->find("interpolate"); i != a->end() && i->is_boolean()) out->interpolate = i->get<bool>();
+    if (auto const f = a->find("frames"); f != a->end() && f->is_array())
+        for (auto const& e : *f) {
+            int const index = e.is_number() ? int(e.get<double>()) : e.is_object() ? number(e, "index", -1) : -1;
+            if (index >= 0 && index < count)
+                out->order.emplace_back(index, e.is_object() ? std::clamp(number(e, "time", time), 1, 1200) : time);
+        }
+    if (out->order.empty())
+        for (int i = 0; i < count; ++i) out->order.emplace_back(i, time);
+    for (auto const& [index, ticks] : out->order) out->length += ticks;
+    if (std::all_of(out->order.begin(), out->order.end(), [&](auto const& o) { return o.first == out->order[0].first; })) return nullptr;
+    size_t const size = size_t(w) * size_t(w);
+    for (int k = 0; k < count; ++k) {
+        Image frame;
+        frame.width = frame.height = w;
+        frame.pixels.assign(strip.pixels.begin() + std::ptrdiff_t(size * size_t(k)), strip.pixels.begin() + std::ptrdiff_t(size * size_t(k + 1)));
+        out->frames.push_back(std::move(frame));
+    }
+    return out;
+}
+
+// An animated texture at a tick: the frame shown then, on its way to the next when it blends.
+Image frameAt(Animation const& a, int tick) {
+    tick %= a.length;
+    size_t k = 0;
+    while (tick >= a.order[k].second) tick -= a.order[k++].second;
+    Image out = a.frames[size_t(a.order[k].first)];
+    if (!a.interpolate || tick == 0) return out;
+    Image const&   next = a.frames[size_t(a.order[(k + 1) % a.order.size()].first)];
+    uint32_t const n = uint32_t(a.order[k].second), t = uint32_t(tick);
+    for (size_t i = 0; i < out.pixels.size(); ++i) {
+        uint32_t const p = out.pixels[i], q = next.pixels[i];
+        uint32_t       v = p & 0xFF000000u; // Java keeps the first frame's alpha
+        for (int sh : {0, 8, 16}) v |= ((((p >> sh) & 0xFF) * (n - t) + ((q >> sh) & 0xFF) * t) / n) << sh;
+        out.pixels[i] = v;
+    }
+    return out;
+}
+
 class Baker {
 public:
     explicit Baker(BakeOptions const& o) : mInputs(o), mOpt(mInputs.options()), mModels(mInputs, mResult.problems) {}
@@ -1315,60 +1369,6 @@ private:
             }
         }
         return img;
-    }
-
-    // The frames of a strip and how its .mcmeta plays them; null when it stands still.
-    static std::shared_ptr<Animation const> readAnimation(Image const& strip, std::string const& meta) {
-        int const  w = strip.width, count = w > 0 ? strip.height / w : 0;
-        if (nestsTooDeep(meta)) return nullptr;
-        auto const j = Json::parse(meta, nullptr, false, true);
-        if (count < 2 || !j.is_object()) return nullptr;
-        auto const a = j.find("animation");
-        if (a == j.end() || !a->is_object()) return nullptr;
-        auto number = [](Json const& o, char const* key, int other) {
-            auto const it = o.find(key);
-            return it != o.end() && it->is_number() ? int(it->get<double>()) : other;
-        };
-        if (number(*a, "width", w) != w || number(*a, "height", w) != w) return nullptr; // frames that are not square
-        auto out  = std::make_shared<Animation>();
-        int const time = std::clamp(number(*a, "frametime", 1), 1, 1200);
-        if (auto const i = a->find("interpolate"); i != a->end() && i->is_boolean()) out->interpolate = i->get<bool>();
-        if (auto const f = a->find("frames"); f != a->end() && f->is_array())
-            for (auto const& e : *f) {
-                int const index = e.is_number() ? int(e.get<double>()) : e.is_object() ? number(e, "index", -1) : -1;
-                if (index >= 0 && index < count)
-                    out->order.emplace_back(index, e.is_object() ? std::clamp(number(e, "time", time), 1, 1200) : time);
-            }
-        if (out->order.empty())
-            for (int i = 0; i < count; ++i) out->order.emplace_back(i, time);
-        for (auto const& [index, ticks] : out->order) out->length += ticks;
-        if (std::all_of(out->order.begin(), out->order.end(), [&](auto const& o) { return o.first == out->order[0].first; })) return nullptr;
-        size_t const size = size_t(w) * size_t(w);
-        for (int k = 0; k < count; ++k) {
-            Image frame;
-            frame.width = frame.height = w;
-            frame.pixels.assign(strip.pixels.begin() + std::ptrdiff_t(size * size_t(k)), strip.pixels.begin() + std::ptrdiff_t(size * size_t(k + 1)));
-            out->frames.push_back(std::move(frame));
-        }
-        return out;
-    }
-
-    // An animated texture at a tick: the frame shown then, on its way to the next when it blends.
-    static Image frameAt(Animation const& a, int tick) {
-        tick %= a.length;
-        size_t k = 0;
-        while (tick >= a.order[k].second) tick -= a.order[k++].second;
-        Image out = a.frames[size_t(a.order[k].first)];
-        if (!a.interpolate || tick == 0) return out;
-        Image const&   next = a.frames[size_t(a.order[(k + 1) % a.order.size()].first)];
-        uint32_t const n = uint32_t(a.order[k].second), t = uint32_t(tick);
-        for (size_t i = 0; i < out.pixels.size(); ++i) {
-            uint32_t const p = out.pixels[i], q = next.pixels[i];
-            uint32_t       v = p & 0xFF000000u; // Java keeps the first frame's alpha
-            for (int sh : {0, 8, 16}) v |= ((((p >> sh) & 0xFF) * (n - t) + ((q >> sh) & 0xFF) * t) / n) << sh;
-            out.pixels[i] = v;
-        }
-        return out;
     }
 
     // Tells apart images that start alike but move differently (part of the image's name).
@@ -2721,6 +2721,48 @@ BakeResult Baker::run() {
 }
 
 } // namespace
+
+FluidStrip fluidStrip(Image const& strip, std::string const& meta) {
+    FluidStrip out;
+    int const  w = strip.width;
+    if (w <= 0 || strip.height < w || strip.height % w != 0) return out;
+    constexpr int kMaxFrames = 256;
+    std::vector<Image> frames;
+    if (auto const anim = readAnimation(strip, meta)) {
+        int step = 0;
+        for (auto const& [index, ticks] : anim->order) step = std::gcd(step, ticks);
+        while (anim->length / step > kMaxFrames) step *= 2;
+        for (int k = 0, n = std::max(1, anim->length / step); k < n; ++k) frames.push_back(frameAt(*anim, k * step));
+        out.ticks = step;
+        out.blend = anim->interpolate;
+    } else { // no times to go by: the pictures it names, or all of them
+        std::vector<int> order;
+        int const        count = strip.height / w;
+        if (!nestsTooDeep(meta))
+            if (auto const j = Json::parse(meta, nullptr, false, true); j.is_object())
+                if (auto const a = j.find("animation"); a != j.end() && a->is_object())
+                    if (auto const f = a->find("frames"); f != a->end() && f->is_array())
+                        for (auto const& e : *f) {
+                            auto const& at    = e.is_object() && e.contains("index") ? e["index"] : e;
+                            int const   index = at.is_number() ? int(at.get<double>()) : -1;
+                            if (index >= 0 && index < count) order.push_back(index);
+                        }
+        if (order.empty())
+            for (int i = 0; i < count; ++i) order.push_back(i);
+        if (order.size() > size_t(kMaxFrames)) order.resize(size_t(kMaxFrames));
+        size_t const each = size_t(w) * size_t(w);
+        for (int const k : order) {
+            Image frame;
+            frame.width = frame.height = w;
+            frame.pixels.assign(strip.pixels.begin() + std::ptrdiff_t(each * size_t(k)), strip.pixels.begin() + std::ptrdiff_t(each * size_t(k + 1)));
+            frames.push_back(std::move(frame));
+        }
+    }
+    out.image.width  = w;
+    out.image.height = w * int(frames.size());
+    for (auto const& f : frames) out.image.pixels.insert(out.image.pixels.end(), f.pixels.begin(), f.pixels.end());
+    return out;
+}
 
 std::string bakerVersion() { return "java-bake " TESSERA_BAKE_ID " / " + profiles::fingerprint(); }
 

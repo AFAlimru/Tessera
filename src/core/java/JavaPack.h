@@ -223,6 +223,15 @@ std::optional<Image> loadTexture(BakeOptions const& options, std::string const& 
 uint32_t labToBedrockNormal(uint32_t labNormal);
 uint32_t labToBedrockMers(uint32_t labSpecular);
 
+// Java's water or lava strip as the game's flipbooks want it: every picture shown equally long, one
+// below the other. An empty image when it is no strip of square pictures.
+struct FluidStrip {
+    Image image;
+    int   ticks = 0;     // each picture's; 0: its .mcmeta names no times
+    bool  blend = false; // each fades into the next (Java's "interpolate")
+};
+FluidStrip fluidStrip(Image const& strip, std::string const& meta);
+
 // Identifies this build of the baker (cached bakes from another build are not reused).
 std::string bakerVersion();
 

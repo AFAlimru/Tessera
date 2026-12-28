@@ -218,6 +218,34 @@ void checkPbrIdentity(fs::path const& root) {
     check(heights == std::set<unsigned>{0x40u, 0xC0u}, "both preserved PBR heights kept distinct");
 }
 
+// Water and lava strips: the times, order and blending of their .mcmeta (no files needed).
+void checkFluids() {
+    tessera::java::Image strip;
+    strip.width = 2, strip.height = 8; // four pictures: red 0, 40, 80, 120
+    for (unsigned k = 0; k < 4; ++k) strip.pixels.insert(strip.pixels.end(), 4, 0xFF000000u | k * 40u);
+    auto const reds = [&](std::string const& meta, int ticks, bool blend) {
+        auto const       out = tessera::java::fluidStrip(strip, meta);
+        std::vector<int> r;
+        check(out.ticks == ticks, "fluid ticks");
+        check(out.blend == blend, "fluid blending");
+        check(out.image.width == 2 && out.image.pixels.size() == size_t(out.image.width) * size_t(out.image.height), "fluid strip size");
+        for (size_t i = 0; i < out.image.pixels.size(); i += 4) r.push_back(int(out.image.pixels[i] & 0xFF));
+        return r;
+    };
+    using V = std::vector<int>;
+    check(reds(R"({"animation":{"frametime":3}})", 3, false) == V{0, 40, 80, 120}, "fluid: one time for all");
+    check(reds(R"({"animation":{"frametime":2,"frames":[0,1,2,1]}})", 2, false) == V{0, 40, 80, 40}, "fluid: its own order");
+    check(reds(R"({"animation":{"interpolate":true,"frametime":5}})", 5, true) == V{0, 40, 80, 120}, "fluid: blended");
+    check(reds(R"({"animation":{"frametime":2,"frames":[0,{"index":1,"time":6}]}})", 2, false) == V{0, 40, 40, 40}, "fluid: unequal times");
+    check(reds(R"({"animation":{"interpolate":true,"frametime":2,"frames":[0,{"index":2,"time":4}]}})", 2, true) == V{0, 80, 40}, "fluid: unequal times, blended");
+    check(reds(R"({"animation":{}})", 1, false) == V{0, 40, 80, 120}, "fluid: Java's default time");
+    check(reds("", 0, false) == V{0, 40, 80, 120}, "fluid: no .mcmeta keeps the game's speed");
+    check(reds(R"({"animation":{"frames":[2]}})", 0, false) == V{80}, "fluid: one picture stands still");
+    check(reds(R"({"animation":{"frames":[0,{"index":1,"time":999}]}})", 4, false).size() == 250, "fluid: a long round stays short enough");
+    strip.height = 7;
+    check(tessera::java::fluidStrip(strip, "").image.empty(), "fluid: not a strip of squares");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -227,6 +255,7 @@ int main(int argc, char** argv) {
     checkPositive(root / "positive");
     checkPbrIdentity(root / "pbr");
     checkProblems(root / "problems");
+    checkFluids();
     if (failures) {
         std::cerr << "FAIL: " << failures << " check(s)\n";
         return 1;

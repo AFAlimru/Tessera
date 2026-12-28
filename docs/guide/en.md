@@ -36,7 +36,7 @@ You need Minecraft Bedrock 1.26.60 for Windows with LeviLamina, installed for ex
   - an estimated `powered` / `power` for any block, and `signal` for targets and sculk sensors;
   - a hopper minecart locked by a powered activator rail shows its hopper as locked (`enabled=false`), also after coming back to the world. (On a server, a cart that has left the rail shows as unlocked after rejoining: servers do not tell.)
 - **Connected textures** (OptiFine CTM format, `optifine/ctm/**.properties`): `ctm` (47 tiles), `ctm_compact`, `horizontal`, `vertical`, `horizontal+vertical`, `vertical+horizontal`, `fixed`, `random`, `repeat`, `top`, `overlay`, `overlay_ctm`, `overlay_fixed`, `overlay_random`, `overlay_repeat`, with `matchTiles` / `matchBlocks`, `connect`, `faces`, `heights`, `biomes`, `innerSeams`, `tintIndex` / `tintBlock`. They also apply to the faces of 3D models (seamless glass panes).
-- **Fluids.** Java water and lava textures replace Bedrock's. A flow texture whose `.mcmeta` has `"tessera": {"flow_sides": "middle"}` shows the same middle part on the sides as on the top (for arrows and marks centred on every face).
+- **Fluids.** Java water and lava textures replace Bedrock's and move at the speed their `.mcmeta` gives. A flow texture whose `.mcmeta` has `"tessera": {"flow_sides": "middle"}` shows the same middle part on the sides as on the top (for arrows and marks centred on every face).
 
 ### Items
 - **1.21.4+ item model definitions** (`assets/minecraft/items/*.json`): `model`, `composite`, `condition`, `select`, `range_dispatch`, with properties such as `display_context`, `damage`, `count`, `custom_name`, `component` (potion contents, enchantments, stored enchantments, suspicious stew).

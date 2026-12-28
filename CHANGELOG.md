@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Two textures with the same picture but different labPBR normal or specular maps shared one image, so one of them lost its maps. A changed `_n` / `_s` file is also noticed when its time and size are the same.
+- Water and lava move as fast as the Java pack says: `frametime`, frames with a `time` of their own and `interpolate` in the `.mcmeta`. They always moved at Bedrock's speed, which made lava several times too slow. Without a `.mcmeta` they keep Bedrock's speed.
 - An overlay rule (`method=overlay`) whose `connectBlocks` / `connectTiles` are all missing in Bedrock drew its edges against every different block. It now draws none; rules that name no neighbours still join any different block, as in OptiFine.
 
 ### For building
