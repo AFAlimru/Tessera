@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <exception>
 #include <initializer_list>
 #include <mutex>
@@ -157,6 +158,19 @@ std::optional<std::string> texture(std::string const& bedrockPath) {
         if (gLog) gLog->warn("Java packs: {} left as it is: {}", bedrockPath, e.what());
     } catch (...) {}
     return std::nullopt;
+}
+
+std::string itemGrass() {
+    try {
+        // Java looks at the middle of the map (temperature 0.5, downfall 1).
+        auto const file  = firstOf({"colormap/grass"});
+        auto const image = file ? java::decodePng(*file) : std::nullopt;
+        if (image && image->width == 256 && image->height == 256) {
+            uint32_t const c = image->at(127, 127);
+            return std::format("#{:02x}{:02x}{:02x}", c & 255, c >> 8 & 255, c >> 16 & 255);
+        }
+    } catch (...) {}
+    return "#7cbd6b";
 }
 
 } // namespace tessera::game::javapacks::plain

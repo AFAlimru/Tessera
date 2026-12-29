@@ -799,6 +799,7 @@ LL_TYPE_INSTANCE_HOOK(
     } catch (...) {}
     Json::Value copy(root);
     try {
+        std::string const itemGreen = plain::itemGrass();
         Json::Value const grassSide = root["texture_data"]["grass_side"]["textures"];
         auto     sprites = ctm::collect();
         uint64_t taken   = 0; // pixels
@@ -819,9 +820,15 @@ LL_TYPE_INSTANCE_HOOK(
                 // Held: the item's tint (Java's plains grass colour).
                 Json::Value held(Json::ValueType::ObjectValue);
                 held["path"]          = Json::Value(path);
-                held["overlay_color"] = Json::Value("#7cbd6b");
+                held["overlay_color"] = Json::Value(itemGreen);
                 copy["texture_data"][name + "_item"]["textures"] = held;
             } else copy["texture_data"][name]["textures"] = Json::Value(path);
+            if (name.ends_with(java::kGrassTop)) {
+                Json::Value held(Json::ValueType::ObjectValue);
+                held["path"]       = Json::Value(path);
+                held["tint_color"] = Json::Value(itemGreen);
+                copy["texture_data"][name + "_item"]["textures"] = held;
+            }
         }
         // Connected-texture tiles go in as they are (no baking).
         std::unordered_map<std::string, std::string> fresh;

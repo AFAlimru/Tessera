@@ -15,6 +15,7 @@
 
 #include "core/Remap.h"
 #include "core/Rules.h"
+#include "core/java/JavaPack.h"
 #include "core/java/Profiles.h"
 
 #include "ll/api/event/EventBus.h"
@@ -466,12 +467,14 @@ compileEntry(Block const& block, BlockInfo const& info, StateMap const& states, 
                 }
                 continue;
             }
-            // Held (item form): Bedrock draws a grass block with its pre-coloured "carried"
-            // images and no tint; Java tints the item with its plains grass colour (#7CBD6B).
-            bool const grassItem = itemForm && name == "minecraft:grass_block";
-            if (grassItem && r.anySource && r.facingMask == sideBit(Side::Top) && !dstName.ends_with("_grass")) {
-                r.tint     = TintMode::Color;
-                r.tintRgba = 0xFF6BBD7Cu; // R | G << 8 | B << 16
+            // A grass block's top. Held, Bedrock draws it with a pre-coloured "carried" image, and
+            // the mesh has no colours to tint with: it gets the green copy made with the atlas.
+            if (name == "minecraft:grass_block" && r.anySource && r.facingMask == sideBit(Side::Top) && dstName.starts_with("tessera_java_")) {
+                bool const tinted = dstName.ends_with(java::kGrassTop);
+                if (!tinted || itemForm) r.tint = TintMode::None;
+                if (tinted && itemForm)
+                    if (auto const green = lookupTexture({dstName + "_item", 0}); green.ok && green.rect != gMissingRect)
+                        r.dst = green.rect, r.pbrHandle = green.pbr, r.hasPbr = green.pbr != 0;
             }
             if (dstName.ends_with("_grass"))
                 for (int v = 0; v < 32; ++v) {
@@ -483,11 +486,9 @@ compileEntry(Block const& block, BlockInfo const& info, StateMap const& states, 
                         break;
                     r.variants.emplace_back(from.rect, to.rect);
                 }
-            if (dstName.ends_with("_grass") && itemForm) { // the held side: carried image -> item-tinted one
-                auto const from = lookupTexture({"grass_side_carried", 0});
-                auto const to   = lookupTexture({dstName + "_item", 0});
-                if (from.ok && to.ok && from.rect != gMissingRect && to.rect != gMissingRect) r.variants.emplace_back(from.rect, to.rect);
-            }
+            if (dstName.ends_with("_grass") && itemForm) // the side as an item: Java's one green
+                if (auto const green = lookupTexture({dstName + "_item", 0}); green.ok && green.rect != gMissingRect)
+                    r.dst = green.rect, r.variants.clear();
             ruleReplacements.push_back(r);
         }
         // Plane-specific wildcards must be tried before the rule's catch-all ones
@@ -1017,7 +1018,13 @@ void applyEntry(Tessellator& tess, size_t begin, size_t end, BlockEntry const& e
     // The tessellator stores (world position + offset) * scale.
     auto const& off  = tess.mPostTransformOffset.get();
     auto const& sc   = tess.mPostTransformScale.get();
-    V3 const    hint = {(pos.x + off.x) * sc.x, (pos.y + off.y) * sc.y, (pos.z + off.z) * sc.z};
+    V3          hint = {(pos.x + off.x) * sc.x, (pos.y + off.y) * sc.y, (pos.z + off.z) * sc.z};
+    if (tItemForm > 0 && !tess.mApplyTransform) { // a held or dropped block is built around the origin
+        V3 low{1e9f, 1e9f, 1e9f};
+        for (size_t i = begin; i < end && i < s.count; ++i)
+            low = {std::min(low.x, positions[i].x), std::min(low.y, positions[i].y), std::min(low.z, positions[i].z)};
+        if (low.x > -0.51f && low.y > -0.51f && low.z > -0.51f && low.x < -0.25f && low.z < -0.25f) hint = {-0.5f, -0.5f, -0.5f};
+    }
     if (diag) gLog->info("  cell corner in vertex space: ({:.3f},{:.3f},{:.3f})", hint.x, hint.y, hint.z);
     size_t changed = remapRange(s, begin, end, entry.replacements, reporter, &hint);
     if (diag) gLog->info("  remapped {} quad(s)", changed);

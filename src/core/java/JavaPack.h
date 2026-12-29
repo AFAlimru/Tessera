@@ -102,6 +102,8 @@ struct BakeUnit {
 };
 
 inline constexpr std::string_view kLargeFace = "_hd";
+// The same for a grass block's top that the model tints.
+inline constexpr std::string_view kGrassTop = "_grasstop";
 
 struct BakeOptions {
     // The pack itself (always read first).

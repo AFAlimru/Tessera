@@ -2141,7 +2141,10 @@ private:
                     masked = true;
                 }
             }
-            rep[std::string("*:") + face] = emit(img, all, masked ? "_grass" : large, pbrKey(all));
+            // Its top, when the model tints it: the game layer gives the held block a green copy.
+            bool const greenTop = mSideTintMask && std::string_view(face) == "up"
+                               && std::any_of(all.begin(), all.end(), [](Layer const* l) { return l->tintIndex >= 0; });
+            rep[std::string("*:") + face] = emit(img, all, masked ? "_grass" : greenTop ? kGrassTop : large, pbrKey(all));
             emitPbr(rep[std::string("*:") + face], all, scale);
             if (!masked) emitAnimation(rep[std::string("*:") + face], all, scale);
             // Group layers whose planes are within 0.03 of each other (overlays hug their face).

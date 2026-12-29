@@ -15,5 +15,7 @@ void setLog(ll::io::Logger* logger);
 
 // The PNG for a Bedrock texture path (with or without ".png"); nothing when no pack has one.
 std::optional<std::string> texture(std::string const& bedrockPath);
+// The green of a grass block as an item ("#7cbd6b"), from the pack's colour map if it has one.
+std::string itemGrass();
 
 } // namespace tessera::game::javapacks::plain
