@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Java blocks are matched to Bedrock blocks with [StructGen](https://github.com/Cascatelle/StructGen)'s index of the Java releases (1.13 to 26.4.1) instead of one fixed table. Where versions disagree, the newest among the switched-on packs counts (`pack.mcmeta`); names and states only other versions have still work. (By Ieckseyr, like the pack screen, lookup and PBR work below.)
 - The pack window looks through every pack in Tessera's folder in the background. One with errors (missing models or pictures, files that cannot be read, a layout from Minecraft 1.12 or older) is marked red with what was found, and switching it on asks first, like Java Edition does with an incompatible pack.
+- **Mob, armour and chest pictures of Java packs without CEM models**: about 560 of the game's textures (animals and monsters, villager clothes, armour, elytra, shulkers, single and double chests...) come from the pack's `textures/entity` files, under their present and older names. Pictures the two games lay out differently (beds, signs, players and a few mobs) stay the game's.
+- **Fences, walls, panes and iron or copper bars take the pack's pictures and, when the pack has models of its own for them, its shape**, joined to their neighbours.
+- **Bows, crossbows and fishing rods in use**: a pack's pulling, loaded and cast looks show in the hand and in the hotbar, from item definitions and from CIT (`texture.bow_pulling_0=` and so on).
+- Glowing parts: `_e` pictures (OptiFine's emissive textures) and `light_emission` in models are drawn bright in the dark.
+- The pack's breaking cracks, sun, moon and grass / foliage colour maps.
+- Block pictures of up to 128 pixels (64 before). When all packs together would not fit the atlas, the largest are halved first, so big pack lists use no more memory than before.
+- Up to 32 random looks for a block (8 before).
 - A gear in the window's Global Resources tab picks which version of a pack the game uses, for packs that come in several (subpacks).
 
 ### Changed
@@ -35,6 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A broken `state_textures.json` no longer switches off the blocks from Java packs too.
 - A model or blockstate file with something after its last brace is read, as Java does.
 - A value of the wrong type in a pack (`state_textures.json`, `flow_sides` in a fluid's `.mcmeta`) could crash the game. That rule or option is now left out, with a line in the log.
+- Blocks in the hand, dropped or held by mobs had their pictures shifted by half a block and stretched. A held grass block is green on top and has its green edge.
+- With Vibrant Visuals or shader mods, the sides of grass blocks glowed with packs that have labPBR maps.
+- With Vibrant Visuals, switching off a pack with labPBR maps left checkerboards on its blocks until the game was restarted.
+- The face of a block with a 3D model could be much darker than the light around it (seen on note blocks of the example pack).
+- Connected textures look at block states (`matchBlocks=oak_stairs:half=top`) and at blocks and pictures in a pack's own namespace. Models may turn an element around several axes (Java 1.21.11).
 
 ### For building
 

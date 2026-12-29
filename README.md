@@ -16,6 +16,7 @@ Tessera is a mod for Minecraft Bedrock on Windows that lets resource packs use t
 | Animated block textures, with their frames, times and blending | `*.png.mcmeta` |
 | Item icons that change with name, enchantment, damage and more | `optifine/cit`, `items/*.json` (1.21.4) |
 | Mob models and motion (OptiFine CEM / EMF): 51 mobs and their babies | `optifine/cem/*.jem`, `*.jpm` |
+| Mob, armour and chest pictures | `textures/entity` |
 | Normal and shine maps (labPBR) | `*_n.png`, `*_s.png` |
 
 Tessera also works out states Bedrock keeps hidden, such as note pitch and pane connections, and other mods can hand it block data of their own.

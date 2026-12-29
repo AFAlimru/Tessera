@@ -100,8 +100,9 @@ std::optional<std::string> build(std::string const& path) {
     bool const good = image && !image->empty() && (!map || (image->width == 256 && image->height == 256));
     Built      out{hash, good ? std::optional(java::encodePng(*image)) : std::nullopt};
     if (gLog) {
-        if (good) gLog->info("Java packs: {} drawn from the pack's picture ({} x {})", path, image->width, image->height);
-        else gLog->warn("Java packs: {} left as it is: the pack's picture cannot be used", path);
+        if (!good) gLog->warn("Java packs: {} left as it is: the pack's picture cannot be used", path);
+        else if (!name.starts_with("textures/environment/destroy_stage_") || name.ends_with("_0")) // one line for the ten
+            gLog->info("Java packs: {} drawn from the pack's picture ({} x {})", path, image->width, image->height);
     }
     std::lock_guard lock(gMutex);
     return (gBuilt[path] = std::move(out)).png;

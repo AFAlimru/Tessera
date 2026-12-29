@@ -37,17 +37,22 @@ Tessera 是 Minecraft 基岩版的客户端模组（Windows、LeviLamina）。�
   - 被通电激活铁轨锁住的漏斗矿车，车上的漏斗显示为锁住（`enabled=false`），退出重进后也一样。（在服务器上，已离开铁轨的车重新加入后会显示为没锁：服务器不会告知这个状态。）
 - **连接纹理**（OptiFine CTM 格式，`optifine/ctm/**.properties`）：`ctm`（47 格）、`ctm_compact`、`horizontal`、`vertical`、`horizontal+vertical`、`vertical+horizontal`、`fixed`、`random`、`repeat`、`top`、`overlay`、`overlay_ctm`、`overlay_fixed`、`overlay_random`、`overlay_repeat`，支持 `matchTiles`／`matchBlocks`、`connect`、`faces`、`heights`、`biomes`、`innerSeams`、`tintIndex`／`tintBlock`。3D 模型的面也会连接（无缝玻璃板）。
 - **流体。** Java 版的水、熔岩贴图取代基岩版的，并照 `.mcmeta` 的速度播放。流动贴图的 `.mcmeta` 写 `"tessera": {"flow_sides": "middle"}` 时，侧面和顶面显示同一块中间部分（箭头、标记在每一面都居中）。
+- **发光部分。** `_e` 贴图（OptiFine 发光贴图）和模型的 `light_emission` 在暗处保持明亮。
+- **其他世界贴图。** 挖掘裂痕、太阳、月亮、草与树叶的颜色图。
+- **贴图大小。** 每个方块最高 128 像素。所有资源包加起来放不下时，会先把最大的贴图缩小一半。
 
 ### 物品
 - **1.21.4 起的物品模型定义**（`assets/minecraft/items/*.json`）：`model`、`composite`、`condition`、`select`、`range_dispatch`，属性如 `display_context`、`damage`、`count`、`custom_name`、`component`（药水内容、附魔、附魔书、迷之炖菜）。
 - **OptiFine CIT**（`optifine/cit/**.properties`，`type=item`）：`items`、`damage`、`stackSize`、`enchantmentIDs`／`enchantmentLevels`、`nbt.display.Name`（完全匹配、通配符、正则表达式）、药水。
 - 图标在所有地方都会换：快捷栏、物品栏、容器、鼠标拿着的物品。
 - **3D 手持物品。** 带 `elements` 的物品模型，拿在手上、丢在地上、放进物品展示框都是立体的。
+- **使用中的物品。** 弓、弩、钓鱼竿在拉弓、上弦、抛竿时会换成对应的样子，手上和快捷栏都会（物品定义，或 CIT 的 `texture.bow_pulling_0=` 等）。
 
 ### 生物
 - **模型与动作**（OptiFine CEM，EMF 也读这种格式：`optifine/cem/*.jem`、`*.jpm`，含 `animations` 算式）。Tessera 把它们转成基岩版的模型和动画，并用资源包里的生物贴图。把 Java 版资源包放进 Tessera 文件夹就好，不用做别的。
 - 会转换的：牛、猪、绵羊、鸡、马、驴、骡、骷髅马、僵尸马、狼、猫、狐狸、山羊、蜜蜂、蝙蝠、鹦鹉、悦灵、美西螈、青蛙、海龟、海豚、鱿鱼、发光鱿鱼、村民、流浪商人、女巫、卫道士、掠夺者、唤魔者、劫掠兽、恼鬼、铁傀儡、苦力怕、蜘蛛、洞穴蜘蛛、僵尸、尸壳、溺尸、僵尸村民、骷髅、流浪者、凋灵骷髅、末影人、末影螨、幻翼、烈焰人、恶魂、猪灵、僵尸猪灵、疣猪兽、僵尸疣猪兽。有幼体的，幼体也会转换。
 - 资源包只改了某种生物的一部分，或文件读不出来时，那种生物保留游戏原本的样子；原因写在 `logs/latest.log`（`mob models:`）。
+- **只有贴图也可以。** 资源包只有 `textures/entity` 文件时，动物、怪物、村民服装、盔甲、鞘翅、潜影贝、箱子（单箱与双箱）等约 560 张贴图会用资源包的。两版排列不同的（床、告示牌、玩家和少数生物）保留游戏的。
 - 结果存在你电脑的 `mods/Tessera/resource_packs/TesseraMobs`，资源包有变化时重做。**不要分享这个文件夹**：里面是资源包作者的作品，很多作者不允许转换后分发。
 
 ### 字体
@@ -73,7 +78,7 @@ Tessera 是 Minecraft 基岩版的客户端模组（Windows、LeviLamina）。�
 ### 关于 Java 版资源包（声明）
 标着“Java 版”的资源包（没有 `manifest.json`）是作者为 Java 版做的，不是为 Tessera 或基岩版做的。Tessera 和这些资源包的作者没有关系，也不附带或分发他们的作品。
 
-- **显示可能不同。** Tessera 只读取方块、物品、液体、字体和生物模型（CEM）。界面、其他生物文件、音效、语言等不会加载，着色器和需要 Java 模组的效果也不支持；`pack.mcmeta` 的 overlays 按 Java 1.21.11 应用。
+- **显示可能不同。** Tessera 只读取方块、物品、液体、字体、生物模型（CEM），以及生物、盔甲、箱子的贴图。界面、音效、语言等不会加载，着色器和需要 Java 模组的效果也不支持；`pack.mcmeta` 的 overlays 按 Java 1.21.11 应用。
 - **不要向资源包作者反馈问题。** 在基岩版看到的问题请反馈到 [Tessera](https://github.com/AFAlimru/Tessera/issues)。
 - **遵守作者的授权。** 请从作者发布的地方下载。作者没有允许的话，不要转发，也不要改包成 `.mcpack` 发布。
 - **风险自负。** 使用 Java 版资源包后出了任何问题（例如画面异常、闪退），Tessera 作者概不负责。
@@ -202,9 +207,9 @@ int n = tessera.itemModel(&itemStack, quads.data(), int(quads.size()));
 
 ## 限制
 
-- 栅栏、墙、铁栏杆、紫颂植株保留基岩版的网格。它们的形状靠邻居决定，Tessera 还没算；连接纹理照常生效。
+- 栅栏、墙、玻璃板、铁栏杆按基岩版的方式相连。紫颂植株保留基岩版的网格。
 - 会动的是方块贴图（按 `.png.mcmeta` 的帧、时间和补间），以及水、熔岩。物品、连接材质和火焰的动态贴图只显示第一帧。没有 Java 版游戏文件时，资源包没附的原版动态贴图也只有第一帧。
-- 生物：史莱姆、岩浆怪、羊驼、炽足兽、雪傀儡、蠹虫、哞菇、嗅探兽等不在上面名单里的，保留游戏的模型。Java 资源包的随机模型和贴图（`cow2.jem`、`optifine/random`）、发光眼睛、项圈不读。基岩版没有的数值（例如愤怒时间）当成 0。
+- 生物：史莱姆、岩浆怪、羊驼、炽足兽、雪傀儡、蠹虫、哞菇、嗅探兽等不在上面名单里的，保留游戏的模型。Java 资源包的随机模型和贴图（`cow2.jem`、`optifine/random`）不读；Java 版独立的发光眼睛和项圈贴图也不读，眼睛和项圈保留游戏的。基岩版没有的数值（例如愤怒时间）当成 0。
 - 界面、粒子、天空、音效的 Java 文件 Tessera 不读；这些用资源包的基岩版部分做。
 - 扔出去的药水由游戏画成平面图。
 - 目前只有 Windows；Android 之后做。

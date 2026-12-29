@@ -37,17 +37,22 @@ Tessera 是 Minecraft 基岩版的用戶端模組（Windows、LeviLamina）。�
   - 被通電觸發鐵軌鎖住的漏斗礦車，車上的漏斗顯示成鎖住（`enabled=false`），退出重進後也一樣。（在伺服器上，已離開鐵軌的車重新加入後會顯示成沒鎖：伺服器不會告知這個狀態。）
 - **連接材質**（OptiFine CTM 格式，`optifine/ctm/**.properties`）：`ctm`（47 格）、`ctm_compact`、`horizontal`、`vertical`、`horizontal+vertical`、`vertical+horizontal`、`fixed`、`random`、`repeat`、`top`、`overlay`、`overlay_ctm`、`overlay_fixed`、`overlay_random`、`overlay_repeat`，支援 `matchTiles`／`matchBlocks`、`connect`、`faces`、`heights`、`biomes`、`innerSeams`、`tintIndex`／`tintBlock`。3D 模型的面也會連接（無縫玻璃片）。
 - **流體。** Java 版的水、熔岩貼圖取代基岩版的，並照 `.mcmeta` 的速度播放。流動貼圖的 `.mcmeta` 寫 `"tessera": {"flow_sides": "middle"}` 時，側面和頂面顯示同一塊中間部分（箭頭、記號在每一面都置中）。
+- **發光部分。** `_e` 貼圖（OptiFine 發光貼圖）和模型的 `light_emission` 在暗處保持明亮。
+- **其他世界貼圖。** 挖掘裂痕、太陽、月亮、草與樹葉的顏色圖。
+- **貼圖大小。** 每個方塊最高 128 像素。所有材質包加起來放不下時，會先把最大的貼圖縮小一半。
 
 ### 物品
 - **1.21.4 起的物品模型定義**（`assets/minecraft/items/*.json`）：`model`、`composite`、`condition`、`select`、`range_dispatch`，屬性如 `display_context`、`damage`、`count`、`custom_name`、`component`（藥水內容、附魔、附魔書、可疑的燉菜）。
 - **OptiFine CIT**（`optifine/cit/**.properties`，`type=item`）：`items`、`damage`、`stackSize`、`enchantmentIDs`／`enchantmentLevels`、`nbt.display.Name`（完全符合、萬用字元、正規表達式）、藥水。
 - 圖示在所有地方都會換：快捷欄、物品欄、容器、滑鼠拿著的物品。
 - **3D 手持物品。** 有 `elements` 的物品模型，拿在手上、丟在地上、放進物品展示框都是立體的。
+- **使用中的物品。** 弓、弩、釣竿在拉弓、上弦、拋竿時會換成對應的樣子，手上和快捷欄都會（物品定義，或 CIT 的 `texture.bow_pulling_0=` 等）。
 
 ### 生物
 - **模型與動作**（OptiFine CEM，EMF 也讀這種格式：`optifine/cem/*.jem`、`*.jpm`，含 `animations` 算式）。Tessera 把它們轉成基岩版的模型和動畫，並用材質包裡的生物貼圖。把 Java 版材質包放進 Tessera 資料夾就好，不用做別的。
 - 會轉換的：牛、豬、綿羊、雞、馬、驢、騾、骷髏馬、殭屍馬、狼、貓、狐狸、山羊、蜜蜂、蝙蝠、鸚鵡、悅靈、六角恐龍、青蛙、海龜、海豚、魷魚、發光魷魚、村民、流浪商人、女巫、衛道士、掠奪者、喚魔者、劫毀獸、惱鬼、鐵魔像、苦力怕、蜘蛛、洞穴蜘蛛、殭屍、屍殼、沉屍、殭屍村民、骷髏、流髑、凋零骷髏、終界使者、終界蟎、夜魅、烈焰使者、地獄幽靈、豬布林、殭屍化豬布林、豬布獸、豬屍獸。有幼體的，幼體也會轉換。
 - 材質包只改了某種生物的一部分，或檔案讀不出來時，那種生物保留遊戲原本的樣子；原因寫在 `logs/latest.log`（`mob models:`）。
+- **只有貼圖也可以。** 材質包只有 `textures/entity` 檔案時，動物、怪物、村民服裝、盔甲、鞘翅、界伏蚌、箱子（單箱與雙箱）等約 560 張貼圖會用材質包的。兩版排列不同的（床、告示牌、玩家和少數生物）保留遊戲的。
 - 結果存在你電腦的 `mods/Tessera/resource_packs/TesseraMobs`，材質包有變時重做。**不要分享這個資料夾**：裡面是材質包作者的作品，很多作者不允許轉換後散布。
 
 ### 字型
@@ -73,7 +78,7 @@ Tessera 是 Minecraft 基岩版的用戶端模組（Windows、LeviLamina）。�
 ### 關於 Java 版材質包（聲明）
 標著「Java 版」的材質包（沒有 `manifest.json`）是作者為 Java 版做的，不是為 Tessera 或基岩版做的。Tessera 和這些材質包的作者沒有關係，也不附帶或散布他們的作品。
 
-- **顯示可能不同。** Tessera 只讀方塊、物品、液體、字型和生物模型（CEM）。介面、其他生物檔案、音效、語言等不會載入，著色器和需要 Java 模組的效果也不支援；`pack.mcmeta` 的 overlays 照 Java 1.21.11 套用。
+- **顯示可能不同。** Tessera 只讀方塊、物品、液體、字型、生物模型（CEM），以及生物、盔甲、箱子的貼圖。介面、音效、語言等不會載入，著色器和需要 Java 模組的效果也不支援；`pack.mcmeta` 的 overlays 照 Java 1.21.11 套用。
 - **不要向材質包作者回報問題。** 在基岩版看到的問題請回報到 [Tessera](https://github.com/AFAlimru/Tessera/issues)。
 - **遵守作者的授權。** 請從作者發布的地方下載。作者沒有允許的話，不要轉發，也不要改包成 `.mcpack` 發布。
 - **風險自負。** 使用 Java 版材質包後出了任何問題（例如畫面異常、閃退），Tessera 作者概不負責。
@@ -202,9 +207,9 @@ int n = tessera.itemModel(&itemStack, quads.data(), int(quads.size()));
 
 ## 限制
 
-- 柵欄、牆、鐵柵欄、歌萊植株保留基岩版的網格。它們的形狀靠鄰居決定，Tessera 還沒算；連接材質照常作用。
+- 柵欄、牆、玻璃片、鐵柵欄照基岩版的方式相連。歌萊植株保留基岩版的網格。
 - 會動的是方塊貼圖（照 `.png.mcmeta` 的影格、時間和補間），以及水、熔岩。物品、連接材質和火焰的動態貼圖只顯示第一格。沒有 Java 版遊戲檔時，材質包沒附的原版動態貼圖也只有第一格。
-- 生物：史萊姆、岩漿立方怪、駱馬、熾足獸、雪人、蠹魚、哞菇、嗅探獸等不在上面名單裡的，保留遊戲的模型。Java 材質包的隨機模型和貼圖（`cow2.jem`、`optifine/random`）、發光眼睛、項圈不讀。基岩版沒有的數值（例如憤怒時間）當成 0。
+- 生物：史萊姆、岩漿立方怪、駱馬、熾足獸、雪人、蠹魚、哞菇、嗅探獸等不在上面名單裡的，保留遊戲的模型。Java 材質包的隨機模型和貼圖（`cow2.jem`、`optifine/random`）不讀；Java 版獨立的發光眼睛和項圈貼圖也不讀，眼睛和項圈保留遊戲的。基岩版沒有的數值（例如憤怒時間）當成 0。
 - 介面、粒子、天空、音效的 Java 檔案 Tessera 不讀；這些用材質包的基岩版部分做。
 - 丟出去的藥水由遊戲畫成平面圖。
 - 目前只有 Windows；Android 之後做。

@@ -37,17 +37,22 @@ You need Minecraft Bedrock 1.26.60 for Windows with LeviLamina, installed for ex
   - a hopper minecart locked by a powered activator rail shows its hopper as locked (`enabled=false`), also after coming back to the world. (On a server, a cart that has left the rail shows as unlocked after rejoining: servers do not tell.)
 - **Connected textures** (OptiFine CTM format, `optifine/ctm/**.properties`): `ctm` (47 tiles), `ctm_compact`, `horizontal`, `vertical`, `horizontal+vertical`, `vertical+horizontal`, `fixed`, `random`, `repeat`, `top`, `overlay`, `overlay_ctm`, `overlay_fixed`, `overlay_random`, `overlay_repeat`, with `matchTiles` / `matchBlocks`, `connect`, `faces`, `heights`, `biomes`, `innerSeams`, `tintIndex` / `tintBlock`. They also apply to the faces of 3D models (seamless glass panes).
 - **Fluids.** Java water and lava textures replace Bedrock's and move at the speed their `.mcmeta` gives. A flow texture whose `.mcmeta` has `"tessera": {"flow_sides": "middle"}` shows the same middle part on the sides as on the top (for arrows and marks centred on every face).
+- **Glowing parts.** `_e` pictures (OptiFine emissive textures) and `light_emission` in models stay bright in the dark.
+- **More of the world.** Breaking cracks, sun, moon and the grass and foliage colour maps.
+- **Picture size.** Up to 128 pixels per block. When the packs together would not fit the block atlas, the largest pictures are halved.
 
 ### Items
 - **1.21.4+ item model definitions** (`assets/minecraft/items/*.json`): `model`, `composite`, `condition`, `select`, `range_dispatch`, with properties such as `display_context`, `damage`, `count`, `custom_name`, `component` (potion contents, enchantments, stored enchantments, suspicious stew).
 - **OptiFine CIT** (`optifine/cit/**.properties`, `type=item`): `items`, `damage`, `stackSize`, `enchantmentIDs` / `enchantmentLevels`, `nbt.display.Name` (exact, pattern, regex), potions.
 - Icons work everywhere: hotbar, inventory, containers, the stack on the mouse cursor.
 - **3D held items.** An item model with `elements` is held, dropped and framed as a real 3D model.
+- **Items in use.** Bows, crossbows and fishing rods change while they are drawn, loaded or cast, in the hand and in the hotbar (item definitions, or CIT `texture.bow_pulling_0=` ...).
 
 ### Mobs
 - **Models and motion** (OptiFine CEM, also read by EMF: `optifine/cem/*.jem`, `*.jpm`, with their `animations` maths). Tessera turns them into Bedrock models and animations, and uses the pack's mob textures with them. Put the Java pack in Tessera's folder; nothing else is needed.
 - Converted: cow, pig, sheep, chicken, horse, donkey, mule, skeleton horse, zombie horse, wolf, cat, fox, goat, bee, bat, parrot, allay, axolotl, frog, turtle, dolphin, squid, glow squid, villager, wandering trader, witch, vindicator, pillager, evoker, ravager, vex, iron golem, creeper, spider, cave spider, zombie, husk, drowned, zombie villager, skeleton, stray, wither skeleton, enderman, endermite, phantom, blaze, ghast, piglin, zombified piglin, hoglin, zoglin. Babies too, where they have one.
 - A mob stays the game's when the pack only changes some of its parts, or when its file cannot be read; `logs/latest.log` says why (`mob models:`).
+- **Pictures without models.** A pack with only `textures/entity` files works too: animals, monsters, villager clothes, armour, elytra, shulkers and chests (single and double) use its pictures, about 560 of them. Pictures the two games lay out differently (beds, signs, players and a few mobs) stay the game's.
 - The result is kept in `mods/Tessera/resource_packs/TesseraMobs` on your computer and made again when the packs change. **Don't share that folder**: it is the pack author's work, and many authors do not allow converting or passing it on.
 
 ### Fonts
@@ -73,7 +78,7 @@ You need Minecraft Bedrock 1.26.60 for Windows with LeviLamina, installed for ex
 ### About Java Edition packs (notice)
 Packs tagged "Java Edition" (no `manifest.json`) were made by their authors for Java Edition, not for Tessera or Bedrock. Tessera is not affiliated with those authors, and does not include or distribute their work.
 
-- **They may look different.** Tessera reads blocks, items, fluids, fonts and mob models (CEM). Menus, other mob files, sounds and languages are not loaded, and shaders and effects that need Java mods are not supported. Overlays in `pack.mcmeta` apply as in Java 1.21.11.
+- **They may look different.** Tessera reads blocks, items, fluids, fonts, mob models (CEM) and mob, armour and chest pictures. Menus, sounds and languages are not loaded, and shaders and effects that need Java mods are not supported. Overlays in `pack.mcmeta` apply as in Java 1.21.11.
 - **Don't report problems to the pack's author.** Report what you see in Bedrock to [Tessera](https://github.com/AFAlimru/Tessera/issues).
 - **Follow the author's license.** Download packs from where their authors publish them. Unless the author allows it, don't re-upload a pack or publish it repacked as an `.mcpack`.
 - **Use them at your own risk.** Tessera's author is not responsible for any problems that come from using Java Edition packs, such as wrong visuals or crashes.
@@ -199,9 +204,9 @@ Keys must have a namespace; `tessera:` and `minecraft:` are reserved. All calls 
 
 ## Limits
 
-- Fences, walls, iron bars and chorus plants keep Bedrock's mesh. Their shape depends on neighbours in ways Tessera does not compute yet; connected textures still apply.
+- Fences, walls, panes and bars join as Bedrock joins them. Chorus plants keep Bedrock's mesh.
 - Block textures move (frames, times and blending from their `.png.mcmeta`), as do water and lava. Animated item, connected and fire textures show their first frame, and so do vanilla animated textures the pack does not ship when there are no Java Edition files.
-- Mobs: slimes, magma cubes, llamas, striders, snow golems, silverfish, mooshrooms, sniffers and other mobs not listed above keep the game's models. Randomly chosen models and textures (`cow2.jem`, `optifine/random`), glowing eyes and collars from Java packs are not read. Values Bedrock does not have (anger time, for example) count as 0.
+- Mobs: slimes, magma cubes, llamas, striders, snow golems, silverfish, mooshrooms, sniffers and other mobs not listed above keep the game's models. Randomly chosen models and textures (`cow2.jem`, `optifine/random`) and Java's separate glowing-eye and collar pictures are not read: eyes and collars stay the game's. Values Bedrock does not have (anger time, for example) count as 0.
 - GUI, particles, sky and sounds are Java files Tessera does not read; use the Bedrock side of the pack for those.
 - Thrown potions are drawn by the game as flat sprites.
 - Windows only for now; Android later.
