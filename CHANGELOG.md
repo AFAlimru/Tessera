@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Grass, podzol and mycelium under snow use the pack's `snowy=true` model. Grass showed grey, uncoloured grass on its sides.
 - Leaves with a `distance` in their blockstate no longer make the world rebuild over and over. They are worked out once and again when a log or leaves near them change, and the chunk is only rebuilt when the pack draws the new distance differently. Comparators and jukeboxes shared the same queue and are up to date sooner.
 - Changing packs on a fast PC no longer leaves the world with scrambled block textures when the packs take long to load. The wait was counted in frames, so at a high frame rate Tessera gave up after a few seconds.
+- Changing packs with a big global pack on froze the game for a minute or more: for each of Tessera's images it looked through every pack first. It now takes about 20 seconds with the same packs.
 - A model or blockstate file with something after its last brace is read, as Java does.
 - A value of the wrong type in a pack (`state_textures.json`, `flow_sides` in a fluid's `.mcmeta`) could crash the game. That rule or option is now left out, with a line in the log.
 

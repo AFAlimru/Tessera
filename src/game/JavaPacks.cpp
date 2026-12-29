@@ -692,21 +692,30 @@ LL_TYPE_INSTANCE_HOOK(
     PackIndexHook, ll::memory::HookPriority::Normal, ResourcePackLoader, &ResourcePackLoader::$getPackStackIndexOfResource,
     PackIndex, ResourceLocation const& location, gsl::span<std::string const> extensions
 ) {
+    // Tessera's own images: no pack holds them, and with big packs on the game takes milliseconds
+    // to look through all of them for each (a minute and more for one atlas), so it isn't asked.
+    if (std::string const path = pathOf(location); path.starts_with(kSpriteDir)) {
+        static std::string const pngExt[] = {".png"};
+        std::string const*       found    = nullptr;
+        for (auto const& e : extensions) { // texture sets (their maps are answered as pngs below)
+            std::lock_guard lock(gMutex);
+            if (gPng.contains(path + e) || (e == ".json" && gPng.contains(path + ".texture_set.json"))) {
+                found = &e;
+                break;
+            }
+        }
+        if (!found)
+            if (auto const* png = pngIn(extensions); png && isOurs(path)) found = png;
+        if (!found) { // what the game answers for a missing file, asked once
+            static int const missing = std::min(origin(location, extensions).first, -1);
+            return {missing, std::string_view{}};
+        }
+        auto const known = origin(userPath("textures/blocks/stone"), gsl::span<std::string const>(pngExt));
+        // The view points at the caller's entry.
+        return known.first >= 0 ? PackIndex{known.first, std::string_view(*found)} : known;
+    }
     auto result = origin(location, extensions);
     if (result.first >= 0) return result;
-    // Texture sets of Tessera's images (their maps are answered as pngs below).
-    if (std::string const path = pathOf(location); path.starts_with(kSpriteDir))
-        for (auto const& e : extensions) {
-            bool have = false;
-            {
-                std::lock_guard lock(gMutex);
-                have = gPng.contains(path + e) || (e == ".json" && gPng.contains(path + ".texture_set.json"));
-            }
-            if (!have) continue;
-            static std::string const pngExt[] = {".png"};
-            auto const known = origin(userPath("textures/blocks/stone"), gsl::span<std::string const>(pngExt));
-            if (known.first >= 0) return {known.first, std::string_view(e)};
-        }
     auto const* png = pngIn(extensions);
     if (png && pathOf(location).starts_with("font/glyph_")) { // a page only the Java font has
         bool adds = false;
@@ -719,9 +728,6 @@ LL_TYPE_INSTANCE_HOOK(
         }
         return result;
     }
-    if (!png || !isOurs(pathOf(location))) return result;
-    auto const known = origin(userPath("textures/blocks/stone"), extensions);
-    if (known.first >= 0) result = {known.first, std::string_view(*png)}; // the view points at the caller's entry
     return result;
 }
 
