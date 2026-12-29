@@ -108,6 +108,27 @@ void replaceSprites(std::string_view prefix, std::unordered_map<std::string, std
     }
     for (auto& [k, v] : fresh) gPng[k] = std::move(v);
 }
+// A grass block's side or top as an item: the green (R | G << 8 | B << 16) painted in, and opaque.
+std::optional<std::string> heldGrass(std::string const& path, bool side, uint32_t green) {
+    std::string bytes;
+    {
+        std::lock_guard lock(gMutex);
+        auto const      it = gPng.find(path);
+        if (it == gPng.end()) return std::nullopt;
+        bytes = it->second;
+    }
+    auto image = java::decodePng(bytes);
+    if (!image) return std::nullopt;
+    for (auto& p : image->pixels) {
+        if (side ? (p >> 24) == 255 : (p >> 24) != 0) {
+            uint32_t c = 0;
+            for (int s = 0; s < 24; s += 8) c |= ((p >> s & 255) * (green >> s & 255) / 255) << s;
+            p = (p & 0xFF000000u) | c;
+        }
+        if (side) p |= 0xFF000000u;
+    }
+    return java::encodePng(*image);
+}
 std::string                                  gRules; // generated rules JSON
 struct Moving { // an atlas image drawn from animated Java textures
     std::string tile, path; // its name in the atlas, its frames (sprite path)
@@ -799,7 +820,8 @@ LL_TYPE_INSTANCE_HOOK(
     } catch (...) {}
     Json::Value copy(root);
     try {
-        std::string const itemGreen = plain::itemGrass();
+        uint32_t const                               itemGreen = plain::itemGrass();
+        std::unordered_map<std::string, std::string> held; // grass blocks as items
         Json::Value const grassSide = root["texture_data"]["grass_side"]["textures"];
         auto     sprites = ctm::collect();
         uint64_t taken   = 0; // pixels
@@ -817,18 +839,14 @@ LL_TYPE_INSTANCE_HOOK(
                     list.append(v);
                 }
                 copy["texture_data"][name]["textures"] = list;
-                // Held: the item's tint (Java's plains grass colour).
-                Json::Value held(Json::ValueType::ObjectValue);
-                held["path"]          = Json::Value(path);
-                held["overlay_color"] = Json::Value(itemGreen);
-                copy["texture_data"][name + "_item"]["textures"] = held;
             } else copy["texture_data"][name]["textures"] = Json::Value(path);
-            if (name.ends_with(java::kGrassTop)) {
-                Json::Value held(Json::ValueType::ObjectValue);
-                held["path"]       = Json::Value(path);
-                held["tint_color"] = Json::Value(itemGreen);
-                copy["texture_data"][name + "_item"]["textures"] = held;
-            }
+            bool const side = name.ends_with("_grass");
+            if (side || name.ends_with(java::kGrassTop))
+                if (auto png = heldGrass(path, side, itemGreen)) {
+                    std::string const own = std::format("{}tessera_held_{}_{:06x}", kSpriteDir, name, itemGreen);
+                    copy["texture_data"][name + "_item"]["textures"] = Json::Value(own);
+                    held[own] = std::move(*png);
+                }
         }
         // Connected-texture tiles go in as they are (no baking).
         std::unordered_map<std::string, std::string> fresh;
@@ -840,6 +858,7 @@ LL_TYPE_INSTANCE_HOOK(
         {
             std::lock_guard lock(gMutex);
             replaceSprites("tessera_ctm_", std::move(fresh));
+            replaceSprites("tessera_held_", std::move(held));
         }
         prepareMaps();
     } catch (std::exception const& e) {

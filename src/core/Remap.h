@@ -50,6 +50,7 @@ struct Replacement {
     // Biome-tinted targets (grass sides): one destination per variant of the block's own
     // texture; the variant the quad shows (its source rect) picks the destination.
     std::vector<std::pair<UvRect, UvRect>> variants;
+    std::vector<uint16_t>                  variantPbr; // the destinations' PBR handles (0 = unknown)
     // Direct-query API: names behind src/dst (empty for wildcard source).
     std::string srcName;
     std::string dstName;

@@ -485,10 +485,11 @@ compileEntry(Block const& block, BlockInfo const& info, StateMap const& states, 
                         || (v > 0 && from.rect == r.variants.front().first))
                         break;
                     r.variants.emplace_back(from.rect, to.rect);
+                    r.variantPbr.push_back(to.pbr);
                 }
             if (dstName.ends_with("_grass") && itemForm) // the side as an item: Java's one green
                 if (auto const green = lookupTexture({dstName + "_item", 0}); green.ok && green.rect != gMissingRect)
-                    r.dst = green.rect, r.variants.clear();
+                    r.dst = green.rect, r.pbrHandle = green.pbr, r.hasPbr = green.pbr != 0, r.variants.clear();
             ruleReplacements.push_back(r);
         }
         // Plane-specific wildcards must be tried before the rule's catch-all ones

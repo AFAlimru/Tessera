@@ -243,9 +243,11 @@ size_t remapRange(
         if (hit >= 0) {
             auto const& rep = replacements[size_t(hit)];
             UvRect      dst = rep.dst;
-            for (auto const& [from, to] : replacements[size_t(hit)].variants)
-                if (from.contains(cu, cv)) {
-                    dst = to;
+            uint16_t    pbr = rep.pbrHandle;
+            for (size_t v = 0; v < rep.variants.size(); ++v)
+                if (rep.variants[v].first.contains(cu, cv)) {
+                    dst = rep.variants[v].second;
+                    if (v < rep.variantPbr.size() && rep.variantPbr[v]) pbr = rep.variantPbr[v];
                     break;
                 }
             float su = rep.src.u1 - rep.src.u0, sv = rep.src.v1 - rep.src.v0;
@@ -267,7 +269,7 @@ size_t remapRange(
                     else if (rep.tint == TintMode::Color)
                         s.colors[k] = (s.colors[k] & 0xFF000000u) | (rep.tintRgba & 0x00FFFFFFu);
                 }
-                if (s.pbrIndices && rep.hasPbr) s.pbrIndices[k] = rep.pbrHandle;
+                if (s.pbrIndices && rep.hasPbr) s.pbrIndices[k] = pbr;
             }
             ++changed;
         }
