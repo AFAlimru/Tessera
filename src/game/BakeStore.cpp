@@ -67,6 +67,25 @@ void Store::begin(fs::path const& directory, std::string const& version) {
     ++mClock;
 }
 
+void Store::release() {
+    if (!mUnitsDirty && !mStampsDirty) *this = {};
+}
+
+fs::path directoryFor(fs::path const& root, std::string const& javaVersion, size_t keep) {
+    if (root.empty() || javaVersion.empty()) return {};
+    fs::path const  own = root / javaVersion;
+    std::error_code ec;
+    std::vector<std::pair<fs::file_time_type, fs::path>> others;
+    for (fs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code ignored;
+        if (!it->is_directory(ignored) || it->path() == own || !fs::exists(it->path() / "units.bin", ignored)) continue;
+        others.emplace_back(fs::last_write_time(it->path() / "units.bin", ignored), it->path());
+    }
+    std::ranges::sort(others, std::ranges::greater{});
+    for (size_t i = std::max<size_t>(keep, 1) - 1; i < others.size(); ++i) fs::remove_all(others[i].second, ec);
+    return own;
+}
+
 uint32_t Store::intern(char kind, std::string const& key, uint64_t hash) {
     std::string id(1, kind);
     id.append(reinterpret_cast<char const*>(&hash), sizeof(hash));

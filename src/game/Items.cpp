@@ -7,6 +7,7 @@
 #include "game/JavaPacks.h"
 #include "game/RenderSnapshot.h"
 
+#include "core/Parallel.h"
 #include "core/item/Cit.h"
 #include "core/item/ItemDef.h"
 #include "core/item/ItemIds.h"
@@ -1154,83 +1155,97 @@ std::string canonical(std::string const& item) {
     return itemids::toJava(ids.front().id, ids.front().aux).value_or(item);
 }
 
-void collectDefinitions(javapacks::ItemSession& session, Snapshot& snap, std::vector<ctm::Sprite>& sprites) {
+// A set of models drawn: its icon, the icon's shader maps and the held model.
+struct Drawn {
+    bool                                  ok = false, solid = false, seeThrough = false;
+    std::string                           icon, normal, specular; // PNG; the maps empty when it has none
+    int                                   size = 0;
+    std::shared_ptr<java::HandMesh const> mesh;
+};
+
+// Models are read and drawn on several threads, each with a session of its own (what it reads
+// is kept there); the first is the caller's.
+class Sessions {
+public:
+    explicit Sessions(javapacks::ItemSession& session) : mFirst(session), mOthers(javapacks::bakeThreads()) {}
+    unsigned count() const { return unsigned(mOthers.size()); }
+    javapacks::ItemSession& of(unsigned worker) {
+        if (worker == 0) return mFirst;
+        auto& other = mOthers[worker];
+        if (!other) other = std::make_unique<javapacks::ItemSession>(mFirst.another());
+        return *other;
+    }
+
+private:
+    javapacks::ItemSession&                              mFirst;
+    std::vector<std::unique_ptr<javapacks::ItemSession>> mOthers;
+};
+
+using SpecIcons = std::map<std::string, std::optional<java::Image>>; // model spec -> icon
+
+Drawn drawOutcome(javapacks::ItemSession& session, itemdef::ModelSet const& set, SpecIcons& icons) {
+    Drawn                    out;
+    std::vector<java::Image> layers;
+    for (auto const& m : set) {
+        auto const info = session.info(itemdef::splitSpec(m).model);
+        out.solid |= info.found && !info.flat;
+        auto it = icons.find(m);
+        if (it == icons.end()) it = icons.emplace(m, definitionModelIcon(session, m)).first;
+        if (!it->second) return out;
+        layers.push_back(*it->second);
+    }
+    java::Image const icon = stackLayers(layers);
+    out.icon = java::encodePng(icon);
+    out.size = std::max(icon.width, icon.height);
+    // Shader maps (labPBR) of a flat one-model icon, for shader mods and the game's
+    // texture sets (as blocks have).
+    if (set.size() == 1 && !out.solid)
+        if (auto pbr = session.flatPbr(itemdef::splitSpec(set.front()).model)) {
+            out.normal   = java::encodePng(pbr->first);
+            out.specular = java::encodePng(pbr->second);
+        }
+    // (A few such pixels, a soft edge on a flower, may be drawn solid.)
+    size_t half = 0, shown = 0;
+    for (uint32_t const p : icon.pixels) shown += (p >> 24) > 0, half += (p >> 24) > 0 && (p >> 24) < 255;
+    out.seeThrough = half * 10 > shown;
+    out.mesh       = handMeshOf(session, set);
+    out.ok         = true;
+    return out;
+}
+
+void collectDefinitions(javapacks::ItemSession& session, Sessions& sessions, Snapshot& snap, std::vector<ctm::Sprite>& sprites) {
     std::set<std::string> files;
     for (auto const& path : folderpacks::current()->list("assets/minecraft/items/"))
         if (path.ends_with(".json")) files.insert(path);
-    int drawn = 0, used = 0, vanillaUsed = 0;
-    std::map<std::string, std::optional<java::Image>> icons; // model spec -> icon (cached)
-    auto add = [&](std::string const& path, std::string const& textOf, bool vanilla) {
-        std::string const* text = &textOf;
+    struct Entry {
+        std::string                    path;
+        bool                           vanilla;
+        std::optional<itemdef::Definition> def;
+        std::vector<size_t>            outcomes; // into `sets`
+    };
+    std::vector<Entry>                  entries;
+    std::vector<itemdef::ModelSet>      sets; // each once, in the order they are first asked for
+    std::map<itemdef::ModelSet, size_t> setAt;
+    auto read = [&](std::string const& path, std::string const& text, bool vanilla) {
         std::string error;
-        auto        def = itemdef::parse(path, *text, error);
+        auto        def = itemdef::parse(path, text, error);
         if (!def) {
             if (gLog && !vanilla) gLog->warn("item definitions: {}: {}", path, error);
             return;
         }
-        bool any = false;
+        Entry entry{path, vanilla, {}, {}};
         for (auto const& set : itemdef::outcomes(*def)) {
             if (vanilla && !vanillaOutcomeTouched(session, set)) continue;
-            if (snap.defSprites.contains(set)) {
-                any = true;
-                continue;
-            }
-            std::vector<java::Image> layers;
-            bool                     ok = true, solid = false;
-            for (auto const& m : set) {
-                auto const info = session.info(itemdef::splitSpec(m).model);
-                solid |= info.found && !info.flat;
-                auto it = icons.find(m);
-                if (it == icons.end()) it = icons.emplace(m, definitionModelIcon(session, m)).first;
-                if (!it->second) {
-                    ok = false;
-                    break;
-                }
-                layers.push_back(*it->second);
-            }
-            if (!ok) continue; // that outcome keeps the game's icon
-            std::string key;
-            for (auto const& m : set) key += m + "|";
-            std::string const name = std::format("tessera_cit_d{:015x}", fnv(key) & 0xFFFFFFFFFFFFFFFull);
-            java::Image const icon = stackLayers(layers);
-            sprites.push_back({name, std::string(kSpriteDir) + name, java::encodePng(icon)});
-            // Shader maps (labPBR) of a flat one-model icon, for shader mods and the game's
-            // texture sets (as blocks have).
-            // (A few such pixels, a soft edge on a flower, may be drawn solid.)
-            size_t half = 0, shown = 0;
-            for (uint32_t const p : icon.pixels) shown += (p >> 24) > 0, half += (p >> 24) > 0 && (p >> 24) < 255;
-            bool const seeThrough = half * 10 > shown;
-            if (set.size() == 1 && !solid)
-                if (auto pbr = session.flatPbr(itemdef::splitSpec(set.front()).model)) {
-                    std::string const dir = std::string(kSpriteDir);
-                    sprites.push_back({name + "_n", dir + name + "_n", java::encodePng(pbr->first)});
-                    sprites.push_back({name + "_s", dir + name + "_s", java::encodePng(pbr->second)});
-                    sprites.push_back({name + ".texture_set.json", dir + name + ".texture_set.json",
-                                       std::format(R"({{"format_version":"1.16.100","minecraft:texture_set":{{"color":"{0}","normal":"{0}_normal","metalness_emissive_roughness":"{0}_mers"}}}})", name)});
-                }
-            snap.defSprites.emplace(set, name);
-            if (solid) snap.solidSprites.insert(name);
-            if (seeThrough) snap.seeThroughSprites.insert(name);
-            if (auto mesh = handMeshOf(session, set)) {
-                snap.handMeshes.emplace(name, std::move(mesh));
-                snap.handIconSize.emplace(name, std::max(icon.width, icon.height));
-            }
-            ++drawn;
-            any = true;
+            auto const [it, added] = setAt.emplace(set, sets.size());
+            if (added) sets.push_back(set);
+            entry.outcomes.push_back(it->second);
         }
-        if (!vanilla)
-            for (auto const& w : def->warnings)
-                if (gLog) gLog->warn("item definitions: {}: {}", path, w);
-        if (!any) return; // nothing of it can be drawn from this pack stack
-        std::string const item = canonical(def->item);
-        snap.items.insert(item);
-        snap.defs.emplace(item, std::move(*def));
-        ++(vanilla ? vanillaUsed : used);
+        entry.def = std::move(def);
+        entries.push_back(std::move(entry));
     };
-    for (auto const& path : files)
-        if (auto text = session.read(path)) add(path, *text, false);
     // Which items Java holds flat (by their definition, the pack's or Java's own).
-    auto noteFlat = [&](std::string const& path, std::string const& text) {
+    auto const table    = java::mappings();
+    auto       noteFlat = [&](std::string const& path, std::string const& text) {
         std::string error;
         auto        def = itemdef::parse(path, text, error);
         if (!def) return;
@@ -1242,33 +1257,78 @@ void collectDefinitions(javapacks::ItemSession& session, Snapshot& snap, std::ve
         std::string const id = canonical(def->item);
         snap.flatInJava.insert(id);
         // Its Bedrock name, where the block was renamed (Java chain -> Bedrock iron_chain).
-        auto const snapshot = java::mappings();
-        auto const& table = *snapshot;
-        if (auto t = table.find(id); t != table.end() && !t->second.empty()) snap.flatInJava.insert(t->second.begin()->second.name);
+        if (auto t = table->find(id); t != table->end() && !t->second.empty()) snap.flatInJava.insert(t->second.begin()->second.name);
     };
     for (auto const& path : files)
-        if (auto text = session.read(path)) noteFlat(path, *text);
+        if (auto text = session.read(path)) {
+            read(path, *text, false);
+            noteFlat(path, *text);
+        }
     // Java's own definitions, for items whose textures or item models the packs replace.
     size_t vanillaCount = 0;
     try {
         for (auto const& [path, text] : session.vanillaDefinitions()) {
             ++vanillaCount;
             if (!files.contains(path)) {
-                add(path, text, true);
+                read(path, text, true);
                 noteFlat(path, text);
             }
         }
     } catch (...) {
         if (gLog) gLog->warn("item definitions: reading the Java client's definitions failed");
     }
+
+    std::vector<Drawn>     drawn(sets.size());
+    std::vector<SpecIcons> icons(sessions.count());
+    core::parallelFor(sets.size(), sessions.count(),
+                      [&](size_t k, unsigned worker) { drawn[k] = drawOutcome(sessions.of(worker), sets[k], icons[worker]); });
+
+    int used = 0, vanillaUsed = 0, count = 0;
+    for (auto& entry : entries) {
+        bool any = false;
+        for (size_t const k : entry.outcomes) {
+            auto& d = drawn[k];
+            if (!d.ok) continue; // that outcome keeps the game's icon
+            any = true;
+            if (snap.defSprites.contains(sets[k])) continue;
+            std::string key;
+            for (auto const& m : sets[k]) key += m + "|";
+            std::string const name = std::format("tessera_cit_d{:015x}", fnv(key) & 0xFFFFFFFFFFFFFFFull);
+            std::string const path = std::string(kSpriteDir) + name;
+            sprites.push_back({name, path, std::move(d.icon)});
+            if (!d.normal.empty()) {
+                sprites.push_back({name + "_n", path + "_n", std::move(d.normal)});
+                sprites.push_back({name + "_s", path + "_s", std::move(d.specular)});
+                sprites.push_back({name + ".texture_set.json", path + ".texture_set.json",
+                                   std::format(R"({{"format_version":"1.16.100","minecraft:texture_set":{{"color":"{0}","normal":"{0}_normal","metalness_emissive_roughness":"{0}_mers"}}}})", name)});
+            }
+            snap.defSprites.emplace(sets[k], name);
+            if (d.solid) snap.solidSprites.insert(name);
+            if (d.seeThrough) snap.seeThroughSprites.insert(name);
+            if (d.mesh) {
+                snap.handMeshes.emplace(name, std::move(d.mesh));
+                snap.handIconSize.emplace(name, d.size);
+            }
+            ++count;
+        }
+        if (!entry.vanilla)
+            for (auto const& w : entry.def->warnings)
+                if (gLog) gLog->warn("item definitions: {}: {}", entry.path, w);
+        if (!any) continue; // nothing of it can be drawn from this pack stack
+        std::string const item = canonical(entry.def->item);
+        snap.items.insert(item);
+        snap.defs.emplace(item, std::move(*entry.def));
+        ++(entry.vanilla ? vanillaUsed : used);
+    }
     studiolink::count("item_defs", used);
-    studiolink::count("item_icons", drawn);
+    studiolink::count("item_icons", count);
     if (gLog && (!files.empty() || vanillaUsed))
         gLog->info("item definitions: {} of {} pack file(s) and {} of {} vanilla one(s) in use, {} icon(s)", used, files.size(),
-                   vanillaUsed, vanillaCount, drawn);
+                   vanillaUsed, vanillaCount, count);
 }
 
 std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
+    auto const            start = std::chrono::steady_clock::now();
     std::set<std::string> files;
     for (auto const& path : folderpacks::current()->list("assets/minecraft/optifine/cit/"))
         if (path.ends_with(".properties")) files.insert(path);
@@ -1278,14 +1338,24 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
     auto                     snap = std::make_shared<Snapshot>();
     std::vector<ctm::Sprite> sprites;
     javapacks::ItemSession   session(packs);
-    std::map<std::string, std::string> spriteOf; // icon source -> texture name
+    Sessions                 sessions(session);
     int                      skipped = 0;
     auto const               exists = [stack = folderpacks::current()](std::string const& path) {
         auto const stamp = stack->stamp(path);
         return stamp ? *stamp != 0 : stack->read(path).has_value();
     };
+    // The rules, and the icons they ask for (each once).
+    struct Icon {
+        std::string source, model, texture;
+        std::string name; // the sprite's, once it is in `sprites`
+        Drawn       drawn;
+    };
+    std::vector<std::pair<std::string, cit::Rule>> rules; // with their files
+    std::vector<size_t>                            iconOf;
+    std::vector<Icon>                              icons;
+    std::map<std::string, size_t>                  iconAt;
     for (auto const& path : files) {
-        auto text = javapacks::readPackFile(packs, path);
+        auto text = session.read(path);
         if (!text) continue;
         std::string error;
         auto        rule = cit::parse(path, *text, error, exists);
@@ -1295,29 +1365,43 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
             continue;
         }
         std::string const source = rule->model.empty() ? "tex:" + rule->texture : "model:" + rule->model;
-        auto              found  = spriteOf.find(source);
-        if (found == spriteOf.end()) {
-            auto image = rule->model.empty() ? javapacks::loadPackTexture(packs, rule->texture)
-                                             : session.icon(rule->model, {}, false);
-            if (!image) {
-                if (gLog) gLog->warn("CIT: {}: icon {} could not be drawn", path, rule->model.empty() ? rule->texture : rule->model);
-                continue;
-            }
-            std::string const name = std::format("tessera_cit_{:016x}", fnv(source));
-            sprites.push_back({name, std::string(kSpriteDir) + name, java::encodePng(*image)});
-            if (!rule->model.empty())
-                if (auto mesh = session.handMesh(rule->model, {})) {
-                    snap->handMeshes.emplace(name, std::make_shared<java::HandMesh const>(std::move(*mesh)));
-                    snap->handIconSize.emplace(name, std::max(image->width, image->height));
-                }
-            found = spriteOf.emplace(source, name).first;
-        }
-        for (auto const& w : rule->warnings)
-            if (gLog) gLog->warn("CIT: {}: {}", path, w);
-        for (auto& item : rule->items) snap->items.insert(item = canonical(item));
-        snap->rules.add(std::move(*rule), found->second);
+        auto const [it, added]   = iconAt.emplace(source, icons.size());
+        if (added) icons.push_back({source, rule->model, rule->texture, {}, {}});
+        iconOf.push_back(it->second);
+        rules.emplace_back(path, std::move(*rule));
     }
-    collectDefinitions(session, *snap, sprites);
+    core::parallelFor(icons.size(), sessions.count(), [&](size_t k, unsigned worker) {
+        auto& icon    = icons[k];
+        auto& models  = sessions.of(worker);
+        auto  image   = icon.model.empty() ? models.packTexture(icon.texture) : models.icon(icon.model, {}, false);
+        if (!image) return;
+        icon.drawn.ok   = true;
+        icon.drawn.icon = java::encodePng(*image);
+        icon.drawn.size = std::max(image->width, image->height);
+        if (!icon.model.empty())
+            if (auto mesh = models.handMesh(icon.model, {})) icon.drawn.mesh = std::make_shared<java::HandMesh const>(std::move(*mesh));
+    });
+    for (size_t k = 0; k < rules.size(); ++k) {
+        auto& [path, rule] = rules[k];
+        auto& icon         = icons[iconOf[k]];
+        if (!icon.drawn.ok) {
+            if (gLog) gLog->warn("CIT: {}: icon {} could not be drawn", path, rule.model.empty() ? rule.texture : rule.model);
+            continue;
+        }
+        if (icon.name.empty()) {
+            icon.name = std::format("tessera_cit_{:016x}", fnv(icon.source));
+            sprites.push_back({icon.name, std::string(kSpriteDir) + icon.name, std::move(icon.drawn.icon)});
+            if (icon.drawn.mesh) {
+                snap->handMeshes.emplace(icon.name, std::move(icon.drawn.mesh));
+                snap->handIconSize.emplace(icon.name, icon.drawn.size);
+            }
+        }
+        for (auto const& w : rule.warnings)
+            if (gLog) gLog->warn("CIT: {}: {}", path, w);
+        for (auto& item : rule.items) snap->items.insert(item = canonical(item));
+        snap->rules.add(std::move(rule), icon.name);
+    }
+    collectDefinitions(session, sessions, *snap, sprites);
 
     // Items whose class draws its icon with an unexported override get that override hooked.
     std::set<std::string> bedrockNames;
@@ -1337,8 +1421,9 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
     studiolink::count("cit_rules", snap->rules.size());
     studiolink::count("cit_icons", sprites.size());
     if (gLog && (!files.empty()))
-        gLog->info("CIT: {} rule(s) for {} item(s), {} icon(s) from {} file(s), {} skipped", snap->rules.size(),
-                   snap->items.size(), sprites.size(), files.size(), skipped);
+        gLog->info("CIT: {} rule(s) for {} item(s), {} icon(s) from {} file(s), {} skipped; {} ms", snap->rules.size(),
+                   snap->items.size(), sprites.size(), files.size(), skipped,
+                   std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
     std::set<uint32_t> rampSizes{16}; // the white sprites held 3D models point at (kAlphaSprite)
     for (auto const& [sprite, size] : snap->handIconSize)
         if (size >= 16 && size <= 1024) rampSizes.insert(size);

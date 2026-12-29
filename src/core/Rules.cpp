@@ -197,17 +197,18 @@ static bool parseHexColor(std::string_view s, uint32_t& rgba) {
     return true;
 }
 
-RuleSet RuleSet::parse(std::string_view text) {
-    RuleSet set;
-    json    doc = json::parse(text, nullptr, false, true); // allow comments
+namespace {
+// Adds a document's rules; how many entries it has.
+size_t addRules(RuleSet& set, std::string_view text) {
+    json doc = json::parse(text, nullptr, false, true); // allow comments
     if (doc.is_discarded() || !doc.is_object()) {
         set.warnings.push_back("state_textures.json is not a valid JSON object");
-        return set;
+        return 0;
     }
     auto rules = doc.find("rules");
     if (rules == doc.end() || !rules->is_array()) {
         set.warnings.push_back("missing \"rules\" array");
-        return set;
+        return 0;
     }
     size_t index = 0;
     for (auto const& jr : *rules) try {
@@ -319,6 +320,14 @@ RuleSet RuleSet::parse(std::string_view text) {
     } catch (json::exception const& e) { // a value of the wrong type: this rule is left out, the rest count
         set.warnings.push_back("rule #" + std::to_string(index - 1) + ": " + e.what());
     }
+    return index;
+}
+} // namespace
+
+RuleSet RuleSet::parse(std::string_view text, std::string_view generated) {
+    RuleSet set;
+    if (!text.empty() || generated.empty()) addRules(set, text);
+    if (!generated.empty()) set.generated = addRules(set, generated);
     for (uint32_t i = 0; i < set.rules.size(); ++i)
         for (auto const& b : set.rules[i].blocks) {
             set.byBlock[b].push_back(i);

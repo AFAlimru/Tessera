@@ -6,10 +6,12 @@
 #include <atomic>
 #include <cstdlib>
 #include <fstream>
+#include <future>
 #include <mutex>
 #include <set>
 #include <stdexcept>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <unordered_map>
 #ifdef _WIN32
@@ -35,8 +37,12 @@ struct State {
     std::mutex mutex;
     fs::path root, versions;
     std::vector<Version> java;
-    std::string key, description;
+    std::string key, description, active; // `active`: the Java version the table is for
+    // Built on a thread of its own as soon as the version is known; null until someone took it
+    // (mappings() waits for it then).
     std::atomic<std::shared_ptr<MappingTable const>> table{std::make_shared<MappingTable>()};
+    std::future<std::shared_ptr<MappingTable const>> building;
+    std::jthread                                     builder;
     std::unordered_map<std::string, FingerprintCache> cache;
 };
 State& state() { static State s; return s; }
@@ -138,11 +144,14 @@ std::vector<Input::Other> others(State& s, Version const& version, std::string c
 bool activate(State& s, Version const& version) {
     auto in = inputs(s, version, targetVersion(s.root));
     if (s.key == in.key) return false;
-    in.others  = others(s, version, in.target);
-    auto table = build(in);
-    s.description = "SG ReleaseBlockMap: " + in.key + ", Java blocks=" + std::to_string(table->size());
-    s.key = in.key;
-    s.table.store(std::move(table));
+    in.others     = others(s, version, in.target);
+    s.description = "SG ReleaseBlockMap: " + in.key;
+    s.key         = in.key;
+    s.active      = version.name;
+    s.table.store(nullptr);
+    std::packaged_task<std::shared_ptr<MappingTable const>()> task([in = std::move(in)] { return build(in); });
+    s.building = task.get_future();
+    s.builder  = std::jthread(std::move(task)); // (an earlier one ends first)
     return true;
 }
 
@@ -224,7 +233,14 @@ std::optional<std::string> newest(std::vector<std::optional<std::string>> const&
     return out;
 }
 
+void settle() {
+    auto& s = state();
+    std::lock_guard lock(s.mutex);
+    if (s.builder.joinable()) s.builder.join();
+}
+
 std::string report() { auto& s = state(); std::lock_guard lock(s.mutex); return s.description; }
+std::string javaVersion() { auto& s = state(); std::lock_guard lock(s.mutex); return s.active; }
 std::string fingerprint() { auto& s = state(); std::lock_guard lock(s.mutex); return s.key; }
 
 void loadTool(std::optional<std::string> const& metadata) {
@@ -238,9 +254,20 @@ void loadTool(std::optional<std::string> const& metadata) {
 #else
     dir = fs::current_path();
 #endif
-    if (!load(dir / "data", metadata)) throw std::runtime_error(report());
+    if (!load(dir / "data", metadata) || mappings()->empty()) throw std::runtime_error(report());
 }
 } // namespace profiles
 
-std::shared_ptr<MappingTable const> mappings() { return profiles::state().table.load(); }
+std::shared_ptr<MappingTable const> mappings() {
+    auto& s = profiles::state();
+    if (auto table = s.table.load()) return table;
+    std::lock_guard lock(s.mutex);
+    if (auto table = s.table.load()) return table;
+    try {
+        s.table.store(s.building.get());
+    } catch (std::exception const& e) {
+        profiles::failed(s, e);
+    }
+    return s.table.load();
+}
 } // namespace tessera::java

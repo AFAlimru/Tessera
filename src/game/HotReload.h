@@ -17,6 +17,7 @@ namespace tessera::game::reload {
 // 图集、皮肤和拾取仍由引擎持有，调度器仅在游戏线程调用这些操作。
 struct EngineOps {
     std::string (*pick)();
+    void (*studioInUse)(); // from now on patch() is wanted
     bool (*patch)(MinecraftGame&, std::string&);
     bool (*reloadTextures)(MinecraftGame&);
     int (*refreshSkins)(ClientInstance&);

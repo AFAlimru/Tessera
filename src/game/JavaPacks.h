@@ -55,13 +55,7 @@ bool flowSidesMiddle(bool lava);
 // drawn into, for connected-texture rules naming textures a pack's model uses.
 std::vector<std::string> bakedTexturesUsing(std::string const& javaTexture);
 
-// Reads through the pack stack (highest pack first), for other Java-format features.
-std::optional<std::string> readPackFile(ResourcePackManager& packs, std::string const& path);
-// A texture by pack path or Java name, falling back to the Bedrock texture of that name.
-std::optional<java::Image> loadPackTexture(ResourcePackManager& packs, std::string const& path);
-// An item model drawn as an inventory icon (see java::renderItemIcon).
-std::optional<java::Image> renderPackItemIcon(ResourcePackManager& packs, std::string const& model, bool flatOnly = false);
-
+unsigned bakeThreads(); // threads to read and draw pack files on (JavaPacks.cpp, bakeThreadsFor)
 
 // Item icons from the pack stack (and the player's Java client jar, when there is one),
 // keeping what it loaded for as long as it lives. Use one while collecting icons.
@@ -69,17 +63,21 @@ class ItemSession {
 public:
     explicit ItemSession(ResourcePackManager& packs);
     ~ItemSession();
+    ItemSession(ItemSession&&) noexcept;
+    ItemSession another() const; // the same packs, for another thread (one session: one thread)
     java::ItemIcons::Info      info(std::string const& model);
     std::optional<java::Image> icon(std::string const& model, std::vector<uint32_t> const& tints, bool flatOnly);
     std::optional<std::pair<java::Image, java::Image>> flatPbr(std::string const& model);
     std::optional<java::HandMesh> handMesh(std::string const& model, std::vector<uint32_t> const& tints);
     std::optional<std::string> read(std::string const& path);
     std::optional<java::Image> texture(std::string const& path);
+    std::optional<java::Image> packTexture(std::string const& path); // the packs' own only, not Java's
     // Item definitions (assets/minecraft/items/x.json) of the Java client jar: path and text.
     std::vector<std::pair<std::string, std::string>> vanillaDefinitions();
 
 private:
     struct Impl;
+    explicit ItemSession(std::unique_ptr<Impl> impl);
     std::unique_ptr<Impl> mImpl;
 };
 } // namespace tessera::game::javapacks

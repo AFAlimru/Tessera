@@ -1,5 +1,6 @@
 #include "game/StudioLink.h"
 #include "game/BakeStore.h"
+#include "core/Parallel.h"
 #include "game/JavaPacks.h"
 #include "game/JavaPacksFluid.h"
 #include "game/JavaPacksFont.h"
@@ -85,10 +86,20 @@ constexpr std::string_view kSpriteDir = "textures/tessera_java/";
 std::mutex                                   gMutex;
 std::unordered_map<std::string, std::string> gPng;   // sprite path (no extension) -> PNG bytes
 
+constexpr std::string_view kNormal = "_normal", kMers = "_mers"; // shader maps converted for Bedrock
+
 // Replace the served images whose names start with `prefix` (one kind: baked faces,
 // CTM tiles or CIT icons; the atlases are built at different times). Lock held.
 void replaceSprites(std::string_view prefix, std::unordered_map<std::string, std::string> fresh) {
     std::string const start = std::string(kSpriteDir) + std::string(prefix);
+    // The same images again (the item atlas is built twice): their converted maps stay.
+    bool same = std::ranges::all_of(fresh, [](auto const& f) {
+        auto it = gPng.find(f.first);
+        return it != gPng.end() && it->second == f.second;
+    });
+    for (auto it = gPng.begin(); same && it != gPng.end(); ++it)
+        same = !it->first.starts_with(start) || fresh.contains(it->first) || it->first.ends_with(kNormal) || it->first.ends_with(kMers);
+    if (same) return;
     for (auto it = gPng.begin(); it != gPng.end();) {
         if (it->first.starts_with(start)) it = gPng.erase(it);
         else ++it;
@@ -254,6 +265,7 @@ uint64_t vanillaHash() {
 Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(float)> const& progress = {}) {
     auto const profileStart = std::chrono::steady_clock::now();
     bool const profileChanged = java::profiles::select(java::profiles::newest(assets.readEach("pack.mcmeta")));
+    (void)java::mappings(); // the bake needs it: a table that cannot be built shows here
     std::string const fingerprint = java::profiles::fingerprint();
     auto const profileMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - profileStart).count();
     if (profileChanged) {
@@ -268,7 +280,7 @@ Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(fl
         return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
     };
     auto const storeStart = std::chrono::steady_clock::now();
-    gStore.begin(gStoreDir, java::bakerVersion());
+    gStore.begin(cache::directoryFor(gStoreDir, java::profiles::javaVersion()), java::bakerVersion());
     auto const storeMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - storeStart).count();
 
     // kind + key -> fingerprint as the stack is now. Asked from the bake's threads as each checks
@@ -380,15 +392,7 @@ Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(fl
             }
         }
         std::vector<std::string> encoded(todo.size());
-        std::atomic<size_t>      next{0};
-        auto                     work = [&] {
-            for (size_t k; (k = next++) < todo.size();) encoded[k] = java::encodePng(*todo[k].second);
-        };
-        unsigned const           n = std::max(gBakeThreads, 1u);
-        std::vector<std::thread> pool;
-        for (unsigned t = 1; t < n && t < todo.size(); ++t) pool.emplace_back(work);
-        work();
-        for (auto& t : pool) t.join();
+        core::parallelFor(todo.size(), bakeThreads(), [&](size_t k, unsigned) { encoded[k] = java::encodePng(*todo[k].second); });
         for (size_t k = 0; k < todo.size(); ++k) {
             pngs[todo[k].first] = std::move(encoded[k]);
         }
@@ -473,6 +477,7 @@ Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(fl
 Baked bakeWithStore(StackAssets const& assets, std::function<void(float)> const& progress = {}) {
     std::lock_guard lock(gStoreMutex);
     Baked out = bakeLocked(assets, true, progress);
+    gStore.release();
     return out;
 }
 
@@ -587,6 +592,46 @@ bool isOurs(std::string path) {
     return false;
 }
 
+// A labPBR map as the layer of a Bedrock texture set.
+std::optional<std::string> bedrockMap(std::string const& png, bool normal) {
+    auto img = java::decodePng(png);
+    if (!img) return std::nullopt;
+    for (auto& p : img->pixels) p = normal ? java::labToBedrockNormal(p) : java::labToBedrockMers(p);
+    return java::encodePng(*img);
+}
+
+// Keeps a converted map, unless the one it was made from was replaced meanwhile. Lock held.
+void keepMap(std::string const& key, bool normal, std::string const& source, std::string png) {
+    auto it = gPng.find(key.substr(0, key.size() - (normal ? kNormal : kMers).size()) + (normal ? "_n" : "_s"));
+    if (it != gPng.end() && it->second == source) gPng.emplace(key, std::move(png));
+}
+
+// Converts the shader maps the next atlas asks for, on several threads: the atlas itself asks
+// for them one after the other, which took seconds.
+void prepareMaps() {
+    struct Map {
+        std::string                key; // the converted one's
+        bool                       normal;
+        std::string                source;
+        std::optional<std::string> png;
+    };
+    std::vector<Map> maps;
+    {
+        std::lock_guard lock(gMutex);
+        for (auto const& [key, png] : gPng) {
+            bool const normal = key.ends_with("_n");
+            if (!normal && !key.ends_with("_s")) continue;
+            std::string const base = key.substr(0, key.size() - 2);
+            std::string       own  = base + std::string(normal ? kNormal : kMers);
+            if (!gPng.contains(own) && gPng.contains(base + ".texture_set.json")) maps.push_back({std::move(own), normal, png, {}});
+        }
+    }
+    core::parallelFor(maps.size(), bakeThreads(), [&](size_t k, unsigned) { maps[k].png = bedrockMap(maps[k].source, maps[k].normal); });
+    std::lock_guard lock(gMutex);
+    for (auto& m : maps)
+        if (m.png) keepMap(m.key, m.normal, m.source, std::move(*m.png));
+}
+
 void hookLocationLoad(ResourcePackManager& packs);
 
 LL_TYPE_INSTANCE_HOOK(
@@ -630,8 +675,11 @@ LL_TYPE_INSTANCE_HOOK(
                 if (!served) copy["texture_data"][s.name]["textures"] = Json::Value(s.path);
                 fresh[s.path] = std::move(s.png);
             }
-            std::lock_guard lock(gMutex);
-            replaceSprites("tessera_cit_", std::move(fresh));
+            {
+                std::lock_guard lock(gMutex);
+                replaceSprites("tessera_cit_", std::move(fresh));
+            }
+            prepareMaps();
         } catch (...) {
             if (gLog) gLog->error("CIT: preparing item icons failed");
             copy = root;
@@ -673,8 +721,11 @@ LL_TYPE_INSTANCE_HOOK(
             if (!map) copy["texture_data"][s.name]["textures"] = Json::Value(s.path);
             fresh[s.path] = std::move(s.png);
         }
-        std::lock_guard lock(gMutex);
-        replaceSprites("tessera_ctm_", std::move(fresh));
+        {
+            std::lock_guard lock(gMutex);
+            replaceSprites("tessera_ctm_", std::move(fresh));
+        }
+        prepareMaps();
     } catch (std::exception const& e) {
         if (gLog) gLog->error("Java packs: baking failed: {}", e.what());
         copy = root;
@@ -734,19 +785,22 @@ LL_TYPE_INSTANCE_HOOK(
 using LoadPair = bool (ResourcePackLoader::*)(ResourceLocationPair const&, std::string&, gsl::span<std::string const>) const;
 // One of Tessera's served images by path without extension: as stored, or a Bedrock texture-set
 // layer ("<x>_normal", "<x>_mers") converted from the labPBR maps it keeps ("<x>_n", "<x>_s").
-// Caller holds gMutex.
+// Atlas builds find those ready (prepareMaps); the converting is done without holding gMutex.
 std::optional<std::string> ownImage(std::string const& key) {
-    if (auto it = gPng.find(key); it != gPng.end()) return it->second;
-    bool const normal = key.ends_with("_normal"), mers = key.ends_with("_mers");
-    if (!normal && !mers) return std::nullopt;
-    std::string const base = key.substr(0, key.size() - (normal ? 7 : 5)) + (normal ? "_n" : "_s");
-    auto it = gPng.find(base);
-    if (it == gPng.end()) return std::nullopt;
-    auto img = java::decodePng(it->second);
-    if (!img) return std::nullopt;
-    for (auto& p : img->pixels) p = normal ? java::labToBedrockNormal(p) : java::labToBedrockMers(p);
-    std::string png = java::encodePng(*img);
-    gPng.emplace(key, png);
+    bool const  normal = key.ends_with(kNormal), mers = key.ends_with(kMers);
+    std::string source;
+    {
+        std::lock_guard lock(gMutex);
+        if (auto it = gPng.find(key); it != gPng.end()) return it->second;
+        if (!normal && !mers) return std::nullopt;
+        auto it = gPng.find(key.substr(0, key.size() - (normal ? kNormal : kMers).size()) + (normal ? "_n" : "_s"));
+        if (it == gPng.end()) return std::nullopt;
+        source = it->second;
+    }
+    auto png = bedrockMap(source, normal);
+    if (!png) return std::nullopt;
+    std::lock_guard lock(gMutex);
+    keepMap(key, normal, source, *png); // asked for again by shader mods
     return png;
 }
 
@@ -774,7 +828,6 @@ bool serveOwn(ResourceLocationPair const& pair, std::string& stream, gsl::span<s
         std::string path = pathOf(*pair.mResourceLocation);
         if (path.starts_with(kSpriteDir)) {
             if (path.ends_with(".png")) path.resize(path.size() - 4);
-            std::lock_guard lock(gMutex);
             if (auto png = ownImage(path)) {
                 stream = std::move(*png);
                 return true;
@@ -814,14 +867,15 @@ bool locationLoad(ResourceLoader const* self, ResourceLocation const& location, 
             std::string key = full;
             for (std::string_view end : {std::string_view(".png"), std::string_view(".texture_set.json")})
                 if (key.ends_with(end)) key.resize(key.size() - end.size());
-            std::lock_guard lock(gMutex);
             bool wantSet = full.ends_with(".texture_set.json"), wantPng = full.ends_with(".png");
             for (auto const& e : extensions) wantSet |= e == ".texture_set.json", wantPng |= e == ".png";
-            if (wantSet)
+            if (wantSet) {
+                std::lock_guard lock(gMutex);
                 if (auto it = gPng.find(key + ".texture_set.json"); it != gPng.end()) {
                     stream = it->second;
                     return true;
                 }
+            }
             if (wantPng)
                 if (auto png = ownImage(key)) {
                     stream = std::move(*png);
@@ -937,41 +991,22 @@ std::vector<std::string> bakedTexturesUsing(std::string const& javaTexture) {
     return it == gByTexture.end() ? std::vector<std::string>{} : it->second;
 }
 
-
-std::optional<std::string> readPackFile(ResourcePackManager& packs, std::string const& path) {
-    StackAssets assets(packs);
-    return assets.read(path);
-}
-
-std::optional<java::Image> loadPackTexture(ResourcePackManager& packs, std::string const& path) {
-    StackAssets       assets(packs);
-    java::BakeOptions options;
-    options.pack            = &assets;
-    options.fallbackTexture = [&](std::string const& name) { return assets.bedrockTexture(name); };
-    return java::loadTexture(options, path);
-}
-
-std::optional<java::Image> renderPackItemIcon(ResourcePackManager& packs, std::string const& model, bool flatOnly) {
-    StackAssets       assets(packs);
-    java::BakeOptions options;
-    options.pack            = &assets;
-    options.fallbackTexture = [&](std::string const& name) { return assets.bedrockTexture(name); };
-    return java::renderItemIcon(options, model, flatOnly);
-}
-
 struct ItemSession::Impl {
-    explicit Impl(ResourcePackManager& packs) : assets(packs) {
-        options.pack            = &assets;
+    explicit Impl(std::shared_ptr<StackAssets const> stack) : assets(std::move(stack)) {
+        options.pack            = assets.get();
         options.vanilla         = gVanilla.get();
-        options.fallbackTexture = [this](std::string const& name) { return assets.bedrockTexture(name); };
+        options.fallbackTexture = [this](std::string const& name) { return assets->bedrockTexture(name); };
         icons.emplace(options);
     }
-    StackAssets                    assets;
-    java::BakeOptions              options;
-    std::optional<java::ItemIcons> icons;
+    std::shared_ptr<StackAssets const> assets; // may be read from several threads
+    java::BakeOptions                  options;
+    std::optional<java::ItemIcons>     icons;
 };
-ItemSession::ItemSession(ResourcePackManager& packs) : mImpl(std::make_unique<Impl>(packs)) {}
-ItemSession::~ItemSession() = default;
+ItemSession::ItemSession(ResourcePackManager& packs) : mImpl(std::make_unique<Impl>(std::make_shared<StackAssets>(packs))) {}
+ItemSession::ItemSession(std::unique_ptr<Impl> impl) : mImpl(std::move(impl)) {}
+ItemSession::ItemSession(ItemSession&&) noexcept = default;
+ItemSession::~ItemSession()                      = default;
+ItemSession ItemSession::another() const { return ItemSession(std::make_unique<Impl>(mImpl->assets)); }
 java::ItemIcons::Info ItemSession::info(std::string const& model) { return mImpl->icons->info(model); }
 std::optional<java::Image> ItemSession::icon(std::string const& model, std::vector<uint32_t> const& tints, bool flatOnly) {
     return mImpl->icons->icon(model, tints, flatOnly);
@@ -980,8 +1015,13 @@ std::optional<std::pair<java::Image, java::Image>> ItemSession::flatPbr(std::str
 std::optional<java::HandMesh> ItemSession::handMesh(std::string const& model, std::vector<uint32_t> const& tints) {
     return mImpl->icons->handMesh(model, tints);
 }
-std::optional<std::string> ItemSession::read(std::string const& path) { return mImpl->assets.read(path); }
+std::optional<std::string> ItemSession::read(std::string const& path) { return mImpl->assets->read(path); }
 std::optional<java::Image> ItemSession::texture(std::string const& path) { return java::loadTexture(mImpl->options, path); }
+std::optional<java::Image> ItemSession::packTexture(std::string const& path) {
+    java::BakeOptions own = mImpl->options;
+    own.vanilla           = nullptr;
+    return java::loadTexture(own, path);
+}
 std::vector<std::pair<std::string, std::string>> ItemSession::vanillaDefinitions() {
     std::vector<std::pair<std::string, std::string>> out;
     constexpr std::string_view dir = "assets/minecraft/items/";
@@ -991,6 +1031,8 @@ std::vector<std::pair<std::string, std::string>> ItemSession::vanillaDefinitions
     }
     return out;
 }
+
+unsigned bakeThreads() { return std::max(gBakeThreads, 1u); }
 
 bool flowSidesMiddle(bool lava) { return fluid::flowSidesMiddle(lava); }
 
@@ -1043,7 +1085,7 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& cacheDir) {
     if (!cacheDir.empty()) {
         std::error_code ec;
         std::filesystem::remove(cacheDir / "java_bake.cache", ec); // the single-bake cache of earlier versions
-        std::filesystem::remove_all(gStoreDir / "img", ec);         // images as files of their own (a test build)
+        for (char const* old : {"units.bin", "images.bin", "stamps.bin"}) std::filesystem::remove(gStoreDir / old, ec); // one store for all Java versions
         // data/settings.json "bakeCacheMB": how big the bake store may grow (a phone may want less).
         try {
             if (std::ifstream in(cacheDir / "settings.json"); in) {

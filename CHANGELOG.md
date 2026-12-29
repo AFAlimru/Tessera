@@ -17,7 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The pack screen opens at once with the list it last read, and reads packs, pictures and the global packs in the background. Long lists only draw the rows in view.
 - Connected textures and CIT rules are looked up through an index, so packs with many rules cost less per block and item.
-- The bake store writes only what changed, and is rebuilt once after this update.
+- The bake store writes only what changed, and is rebuilt once after this update. Each Java version has its own (the last three are kept), so going back to a version does not bake everything again.
+- Item icons, connected tiles and shader maps are prepared on several threads, and the block table is built while the game starts. With many packs on, the game is ready sooner.
+- The copy of the block atlas for Tessera Studio's quick updates (up to 256 MB) is only kept once Studio is in use. Studio's first save after starting the game is therefore a full reload; the ones after it are quick.
 - The loading screen while packs reload uses the game's own text, so it is in every language the game has, not only Chinese and English.
 
 ### Fixed
@@ -30,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Leaves with a `distance` in their blockstate no longer make the world rebuild over and over. They are worked out once and again when a log or leaves near them change, and the chunk is only rebuilt when the pack draws the new distance differently. Comparators and jukeboxes shared the same queue and are up to date sooner.
 - Changing packs on a fast PC no longer leaves the world with scrambled block textures when the packs take long to load. The wait was counted in frames, so at a high frame rate Tessera gave up after a few seconds.
 - Changing packs with a big global pack on froze the game for a minute or more: for each of Tessera's images it looked through every pack first. It now takes about 20 seconds with the same packs.
+- A broken `state_textures.json` no longer switches off the blocks from Java packs too.
 - A model or blockstate file with something after its last brace is read, as Java does.
 - A value of the wrong type in a pack (`state_textures.json`, `flow_sides` in a fluid's `.mcmeta`) could crash the game. That rule or option is now left out, with a line in the log.
 

@@ -7,6 +7,7 @@
 #include "game/RenderSnapshot.h"
 
 #include "core/Remap.h"
+#include "core/Parallel.h"
 #include "core/ctm/Ctm.h"
 #include "core/java/JavaPack.h"
 
@@ -278,9 +279,10 @@ bool same(Live const& live, Block const& self, UvRect const& source, Block const
 
 bool isPaneLike(std::string const& name) { return name.ends_with("glass_pane") || name == "iron_bars"; }
 
-uint8_t neighbours(Live const& live, Block const& self, UvRect const& source, BlockPos const& pos, core::Dir face,
-                   BlockSource& region) {
-    Axes const a = axesOf(face);
+// The eight blocks around a face, in its plane. Several rules may ask about the same face, so
+// each block, its name and its texture on that side are looked up once.
+class Around {
+public:
     struct Off {
         int     du, dv;
         uint8_t bit;
@@ -289,20 +291,51 @@ uint8_t neighbours(Live const& live, Block const& self, UvRect const& source, Bl
         {-1, 0, core::Left},    {1, 0, core::Right},   {0, 1, core::Up},       {0, -1, core::Down},
         {-1, 1, core::UpLeft},  {1, 1, core::UpRight}, {-1, -1, core::DownLeft}, {1, -1, core::DownRight},
     };
+    Around(BlockSource& region, BlockPos const& pos, core::Dir face) : mRegion(region), mPos(pos), mAxes(axesOf(face)), mFace(face) {}
+    core::Dir face() const { return mFace; }
+    BlockPos  at(size_t i) const {
+        auto const& o = offs[i];
+        auto const& a = mAxes;
+        return {mPos.x + a.right[0] * o.du + a.up[0] * o.dv, mPos.y + a.right[1] * o.du + a.up[1] * o.dv,
+                mPos.z + a.right[2] * o.du + a.up[2] * o.dv};
+    }
+    Block const& block(size_t i) { return look(mBlocks[i], at(i)); }
+    Block const& front(size_t i) { // the one before it, as seen
+        auto const p = at(i);
+        return look(mFronts[i], {p.x + mAxes.normal[0], p.y + mAxes.normal[1], p.z + mAxes.normal[2]});
+    }
+    std::string const& name(size_t i) {
+        if (!mNames[i]) mNames[i] = &nameOf(block(i));
+        return *mNames[i];
+    }
+    UvRect const& texture(size_t i) {
+        if (!mTextures[i]) mTextures[i] = faceTexture(block(i), int(mFace));
+        return *mTextures[i];
+    }
+
+private:
+    Block const& look(Block const*& known, BlockPos const& p) {
+        if (!known) known = &mRegion.getBlock(p);
+        return *known;
+    }
+    BlockSource&                         mRegion;
+    BlockPos const                       mPos;
+    Axes const                           mAxes;
+    core::Dir const                      mFace;
+    std::array<Block const*, 8>          mBlocks{}, mFronts{};
+    std::array<std::string const*, 8>    mNames{}; // nameOf()'s, good for as long as the block is worked on
+    std::array<std::optional<UvRect>, 8> mTextures{};
+};
+
+uint8_t neighbours(Live const& live, Block const& self, UvRect const& source, Around& around) {
     bool const thin = isPaneLike(nameOf(self));
     uint8_t    bits = 0;
-    for (auto const& o : offs) {
-        BlockPos const np{pos.x + a.right[0] * o.du + a.up[0] * o.dv, pos.y + a.right[1] * o.du + a.up[1] * o.dv,
-                          pos.z + a.right[2] * o.du + a.up[2] * o.dv};
-        Block const& nb = region.getBlock(np);
-        if (!same(live, self, source, nb, face)) continue;
-        if (!live.rule->innerSeams && !thin) {
-            // The neighbour's face is hidden by a matching block in front of it. Not for
-            // thin blocks: at a pane wall's corner the "block in front" is the other wing.
-            BlockPos const front{np.x + a.normal[0], np.y + a.normal[1], np.z + a.normal[2]};
-            if (same(live, self, source, region.getBlock(front), face)) continue;
-        }
-        bits |= o.bit;
+    for (size_t i = 0; i < 8; ++i) {
+        if (!same(live, self, source, around.block(i), around.face())) continue;
+        // The neighbour's face is hidden by a matching block in front of it. Not for
+        // thin blocks: at a pane wall's corner the "block in front" is the other wing.
+        if (!live.rule->innerSeams && !thin && same(live, self, source, around.front(i), around.face())) continue;
+        bits |= Around::offs[i].bit;
     }
     return bits;
 }
@@ -448,34 +481,18 @@ bool statesOk(std::set<std::string> const& any, std::map<std::string, std::vecto
     return false;
 }
 
-uint8_t overlayNeighbours(Live const& live, Block const& self, BlockPos const& pos, core::Dir face, BlockSource& region) {
-    Axes const a = axesOf(face);
-    struct Off {
-        int     du, dv;
-        uint8_t bit;
-    };
-    static constexpr Off offs[8] = {
-        {-1, 0, core::Left},    {1, 0, core::Right},   {0, 1, core::Up},       {0, -1, core::Down},
-        {-1, 1, core::UpLeft},  {1, 1, core::UpRight}, {-1, -1, core::DownLeft}, {1, -1, core::DownRight},
-    };
+uint8_t overlayNeighbours(Live const& live, Block const& self, BlockSource& region, Around& around) {
     uint8_t bits = 0;
-    for (auto const& o : offs) {
-        BlockPos const np{pos.x + a.right[0] * o.du + a.up[0] * o.dv, pos.y + a.right[1] * o.du + a.up[1] * o.dv,
-                          pos.z + a.right[2] * o.du + a.up[2] * o.dv};
-        Block const& nb = region.getBlock(np);
-        if (&nb == &self) continue;
-        bool hit = live.connectBlocks.contains(nameOf(nb))
-                && statesOk(live.connectAny, live.connectStates, nameOf(nb), region, np);
-        if (!hit && !live.connectTiles.empty()) {
-            UvRect const t = faceTexture(nb, int(face));
-            for (auto const& r : live.connectTiles)
-                if (sameRect(r, t)) hit = true;
-        }
+    for (size_t i = 0; i < 8; ++i) {
+        if (&around.block(i) == &self) continue;
+        std::string const& name = around.name(i);
+        bool hit = live.connectBlocks.contains(name) && statesOk(live.connectAny, live.connectStates, name, region, around.at(i));
+        if (!hit && !live.connectTiles.empty())
+            hit = std::ranges::any_of(live.connectTiles, [&, &t = around.texture(i)](UvRect const& r) { return sameRect(r, t); });
         // Any other block joins only when the rule names no neighbours at all. Names that are
         // not in Bedrock mean no connection (else every seam would get the overlay).
-        if (!hit && !live.rule->namesNeighbours)
-            hit = nameOf(nb) != nameOf(self) && nameOf(nb) != "air";
-        if (hit) bits |= o.bit;
+        if (!hit && !live.rule->namesNeighbours) hit = name != nameOf(self) && name != "air";
+        if (hit) bits |= Around::offs[i].bit;
     }
     return bits;
 }
@@ -631,7 +648,8 @@ std::vector<Sprite> collect() {
     std::stable_sort(ordered.begin(), ordered.end(), [](std::string const& a, std::string const& b) {
         return a.substr(a.rfind('/') + 1) < b.substr(b.rfind('/') + 1);
     });
-    int failed = 0;
+    int                 failed = 0;
+    std::vector<size_t> tiles; // into `sprites`: tiles, not their maps
     for (auto const& path : ordered) {
         auto text = readPack(path);
         if (!text) continue;
@@ -653,11 +671,7 @@ std::vector<Sprite> collect() {
             }
             std::string const name = std::format("tessera_ctm_{:016x}", fnv(tile.path));
             loaded->tileNames[tile.path] = name;
-            if (auto img = java::decodePng(*png)) { // keep cut-out edges clean in the mipmaps
-                java::bleedTransparent(*img);
-                *png = java::encodePng(*img);
-            }
-            loaded->tilePngs[name] = *png;
+            tiles.push_back(sprites.size());
             sprites.push_back({name, std::string(kSpriteDir) + name, std::move(*png)});
             // The tile's labPBR maps (x_n.png, x_s.png), for shader mods: served beside it.
             if (tile.path.ends_with(".png"))
@@ -669,6 +683,14 @@ std::vector<Sprite> collect() {
         }
         loaded->rules.push_back(std::move(*rule));
     }
+    ::tessera::core::parallelFor(tiles.size(), javapacks::bakeThreads(), [&](size_t k, unsigned) { // keep cut-out edges clean in the mipmaps
+        auto& png = sprites[tiles[k]].png;
+        if (auto img = java::decodePng(png)) {
+            java::bleedTransparent(*img);
+            png = java::encodePng(*img);
+        }
+    });
+    for (size_t const at : tiles) loaded->tilePngs[sprites[at].name] = sprites[at].png;
     studiolink::count("ctm_rules", loaded->rules.size());
     studiolink::count("ctm_tiles", sprites.size());
     if (gLog && (!loaded->rules.empty() || failed))
@@ -862,6 +884,7 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
         // wins. Overlays are collected separately: each one that matches is drawn.
         Live const*              best = nullptr;
         UvRect                   source{};
+        Around                   around(region, pos, face);
         overlays.clear();
         auto consider = [&](Live const& l, UvRect const& src) {
             if (!(l.rule->faces & core::dirBit(face)) || !heightOk(*l.rule, pos.y)) return;
@@ -891,9 +914,9 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
             auto const& r = *ov->rule;
             std::vector<int> tiles;
             switch (r.method) {
-            case core::Method::Overlay: tiles = core::overlayTiles(overlayNeighbours(*ov, block, pos, face, region)); break;
+            case core::Method::Overlay: tiles = core::overlayTiles(overlayNeighbours(*ov, block, region, around)); break;
             case core::Method::OverlayCtm:
-                tiles = {core::ctmTile(neighbours(*ov, block, ovSource, pos, face, region))};
+                tiles = {core::ctmTile(neighbours(*ov, block, ovSource, around))};
                 break;
             case core::Method::OverlayFixed: tiles = {0}; break;
             case core::Method::OverlayRandom: tiles = {core::randomTile(r, pos.x, pos.y, pos.z, face)}; break;
@@ -933,7 +956,7 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
         };
         switch (rule.method) {
         case core::Method::Compact: {
-            uint8_t const nb       = neighbours(*best, block, source, pos, face, region);
+            uint8_t const nb       = neighbours(*best, block, source, around);
             auto const    quarters = core::compactQuarters(nb);
             if (paneDiag)
                 paneLog("  -> compact neighbours {:08b} quarters {} {} {} {}", nb, quarters[0], quarters[1], quarters[2], quarters[3]);
@@ -947,16 +970,16 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
                 }
             break;
         }
-        case core::Method::Ctm: whole(core::ctmTile(neighbours(*best, block, source, pos, face, region))); break;
+        case core::Method::Ctm: whole(core::ctmTile(neighbours(*best, block, source, around))); break;
         case core::Method::Horizontal:
-            whole(core::horizontalTile(neighbours(*best, block, source, pos, face, region)));
+            whole(core::horizontalTile(neighbours(*best, block, source, around)));
             break;
-        case core::Method::Vertical: whole(core::verticalTile(neighbours(*best, block, source, pos, face, region))); break;
+        case core::Method::Vertical: whole(core::verticalTile(neighbours(*best, block, source, around))); break;
         case core::Method::HorizontalVertical:
-            whole(core::horizontalVerticalTile(neighbours(*best, block, source, pos, face, region)));
+            whole(core::horizontalVerticalTile(neighbours(*best, block, source, around)));
             break;
         case core::Method::VerticalHorizontal:
-            whole(core::verticalHorizontalTile(neighbours(*best, block, source, pos, face, region)));
+            whole(core::verticalHorizontalTile(neighbours(*best, block, source, around)));
             break;
         case core::Method::Fixed: whole(0); break;
         case core::Method::Random: whole(core::randomTile(rule, pos.x, pos.y, pos.z, face)); break;

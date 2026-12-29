@@ -160,7 +160,12 @@ void pollStudio(MinecraftGame& game, EngineOps const& ops, bool canPatch) {
     auto const time = std::filesystem::last_write_time(gInput.signal, ec);
     if (ec || time == gInput.seen) return;
     // 第一次见到的信号可能来自启动之前，不触发重载。
-    if (std::exchange(gInput.seen, time) == std::filesystem::file_time_type{}) return;
+    if (std::exchange(gInput.seen, time) == std::filesystem::file_time_type{}) {
+        // Used within the last day: it likely will be again, so its first save is quick too.
+        if (std::filesystem::file_time_type::clock::now() - time < std::chrono::hours(24)) ops.studioInUse();
+        return;
+    }
+    ops.studioInUse();
     std::string kind;
     if (std::ifstream in(gInput.signal); in) std::getline(in, kind);
     // 快速更新也会同步烘焙，不能与在途预烘焙争用同一缓存锁。

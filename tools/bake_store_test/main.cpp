@@ -1,6 +1,7 @@
 // 离线断言：烘焙单元缓存的读写、版本隔离、图片缺失、文件戳和淘汰规则。
 #include "game/BakeStore.h"
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -147,6 +148,38 @@ void eviction(fs::path const& root) {
     check(reopened.reuse("new", "", goodHash) != nullptr, "current unit kept");
 }
 
+void javaVersions(fs::path const& root) {
+    auto const bake = [&](std::string const& version) {
+        Store store;
+        store.begin(directoryFor(root, version), version);
+        bool const reused = store.reuse("stone", "", goodHash) != nullptr;
+        if (!reused) store.keep("stone", makeUnit("", "t1"), goodHash), store.appendImages({{"t1", "PNG " + version}});
+        store.save(1ull << 20);
+        return reused;
+    };
+    check(!bake("1.21.11") && !bake("1.20.1"), "each Java version starts empty");
+    check(bake("1.21.11") && bake("1.20.1"), "going back to a Java version reuses its units");
+    auto const now = fs::file_time_type::clock::now();
+    fs::last_write_time(root / "1.21.11" / "units.bin", now - std::chrono::hours(2));
+    fs::last_write_time(root / "1.20.1" / "units.bin", now - std::chrono::hours(1));
+    check(!bake("1.19.4") && !bake("1.18.2"), "more versions");
+    check(!fs::exists(root / "1.21.11") && fs::exists(root / "1.20.1") && fs::exists(root / "1.19.4"), "only the latest three are kept");
+    check(directoryFor({}, "1.21.11").empty() && directoryFor(root, "").empty(), "no store without a folder or a version");
+
+    Store store;
+    store.begin(directoryFor(root, "1.18.2"), "1.18.2");
+    check(store.reuse("stone", "", goodHash) != nullptr, "units are there before release");
+    store.release();
+    check(!store.enabled() && !store.reuse("stone", "", goodHash), "release empties the store");
+    store.begin(directoryFor(root, "1.18.2"), "1.18.2");
+    std::ifstream images;
+    check(store.reuse("stone", "", goodHash) != nullptr && store.readImage("t1", images) == std::optional<std::string>{"PNG 1.18.2"},
+          "begin after release reads the files again");
+    store.keep("dirt", makeUnit(""), goodHash);
+    store.release();
+    check(store.reuse("dirt", "", goodHash) != nullptr, "release keeps what is not saved yet");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -157,6 +190,7 @@ int main(int argc, char** argv) {
     check(!ec, "test directory");
     basicRoundTrip(root / "basic");
     versionIsolation(root / "version");
+    javaVersions(root / "java");
     damagedFiles(root / "damaged");
     eviction(root / "eviction");
     if (!failures) fs::remove_all(root, ec);

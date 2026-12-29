@@ -131,6 +131,8 @@ std::atomic<int>                gBuildDiagBudget{0};
 std::atomic<bool>               gRebuildAllChunks{false}; // set when resources reload while a world is open
 
 // For quick updates: the terrain atlas as uploaded (a copy of its pixels) and the texture group holding it.
+// The copy can take hundreds of megabytes, so it is only kept once Tessera Studio is in use.
+std::atomic<bool>                gKeepAtlas{false};
 std::mutex                       gAtlasMutex;
 std::weak_ptr<mce::TextureGroup> gTerrainGroup;
 mce::TextureGroup*               gTerrainGroupRaw = nullptr;
@@ -173,32 +175,16 @@ void loadRules(ResourcePackManager& packs, char const* reason) {
     ResourceLocation const location{Core::PathView{kRulesFile}, ResourceFileSystem::UserPackage};
     bool       found = packs.load(location, text);
     // Rules baked from Java-layout packs follow the pack's own rules (which win).
-    size_t     javaCount = 0;
-    if (std::string const java = javapacks::rulesJson(); !java.empty()) {
-        auto generated = nlohmann::json::parse(java, nullptr, false);
-        if (!generated.is_discarded() && generated["rules"].is_array()) {
-            javaCount = generated["rules"].size();
-            if (found) {
-                auto own = nlohmann::json::parse(text, nullptr, false, true);
-                if (!own.is_discarded() && own.is_object() && own["rules"].is_array()) {
-                    for (auto& r : generated["rules"]) own["rules"].push_back(std::move(r));
-                    text = own.dump();
-                }
-            } else {
-                text  = java;
-                found = true;
-            }
-        }
-    }
+    std::string const java = javapacks::rulesJson();
     ctm::resolve(); // block textures are in place: find the CTM tiles in the atlas
-    auto set = std::make_shared<RuleSet>(found ? RuleSet::parse(text) : RuleSet{});
+    auto set = std::make_shared<RuleSet>(found || !java.empty() ? RuleSet::parse(found ? text : std::string{}, java) : RuleSet{});
     if (gLog) {
-        if (!found) gLog->info("[{}] no {} in the resource pack stack; Tessera is idle", reason, kRulesFile);
-        else gLog->info("[{}] loaded {} rule(s) ({} from Java packs)", reason, set->rules.size(), javaCount);
+        if (!found && java.empty()) gLog->info("[{}] no {} in the resource pack stack; Tessera is idle", reason, kRulesFile);
+        else gLog->info("[{}] loaded {} rule(s) ({} from Java packs)", reason, set->rules.size(), set->generated);
         for (auto const& w : set->warnings) gLog->warn("{}: {}", kRulesFile, w);
     }
     studiolink::count("rules", set->rules.size());
-    studiolink::count("java_block_rules", javaCount);
+    studiolink::count("java_block_rules", set->generated);
     studiolink::loaded();
     gRules.publish(std::move(set));
     gGeneration.fetch_add(1, std::memory_order_acq_rel);
@@ -1548,7 +1534,7 @@ LL_TYPE_INSTANCE_HOOK(
     BedrockTexture&, ResourceLocation const& location, cg::ImageBuffer image
 ) {
     try { // the terrain atlas: a copy of its pixels for quick updates
-        if (location.mPath->value.find("atlas.terrain") != std::string::npos) {
+        if (gKeepAtlas.load() && location.mPath->value.find("atlas.terrain") != std::string::npos) {
             auto const& desc = *image.mImageDescription;
             auto        copy = std::make_shared<cg::ImageBuffer>(image);
             if (gLog)
@@ -1822,7 +1808,7 @@ LL_TYPE_INSTANCE_HOOK(
     try {
         terrain = group && root["texture_name"].asString("") == "atlas.terrain";
     } catch (...) {}
-    if (terrain) { // for quick updates: ask the atlas for a copy of its finished image
+    if (terrain && gKeepAtlas.load()) { // for quick updates: ask the atlas for a copy of its finished image
         if (!outFinal) outFinal = emptyImageBuffer();
         std::lock_guard lock(gAtlasMutex);
         gTerrainGroup = group;
@@ -2040,7 +2026,7 @@ LL_TYPE_INSTANCE_HOOK(EndFrameHook, ll::memory::HookPriority::Normal, MinecraftG
     origin();
     packmenu::frame();
     apitest::frame();
-    static constexpr reload::EngineOps ops{sendPickToStudio, quickPatch, reloadTextures, refreshSkins, refreshBlockEntityRenderers};
+    static constexpr reload::EngineOps ops{sendPickToStudio, [] { gKeepAtlas.store(true); }, quickPatch, reloadTextures, refreshSkins, refreshBlockEntityRenderers};
     reload::frame(*this, ops);
 }
 
@@ -2131,7 +2117,9 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& dataDir) {
     gLog = &logger;
     studiolink::init(logger, dataDir);
     reload::init(logger, dataDir);
-    if (java::profiles::load(dataDir)) logger.info("{}", java::profiles::report());
+    folderpacks::init(logger, dataDir.parent_path());
+    // For the packs that are on, so the first bake finds the right table (built meanwhile).
+    if (java::profiles::load(dataDir, java::profiles::newest(folderpacks::current()->readEach("pack.mcmeta")))) logger.info("{}", java::profiles::report());
     else logger.error("{}", java::profiles::report());
     world::setLogger(&logger);
     ctm::setLogger(&logger);
@@ -2164,7 +2152,6 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& dataDir) {
     failures += CreateAtlasHook::hook() != 0;
     failures += UploadTextureHook::hook() != 0;
     failures += UnloadTextureHook::hook() != 0;
-    folderpacks::init(logger, dataDir.parent_path());
     entities::init(logger, dataDir.parent_path());
     loading::init(logger, dataDir);
     ui::packscreen::init(dataDir / "settings.json");
@@ -2207,6 +2194,7 @@ void uninstall() {
     TessellateInWorldHook::unhook();
     ReloadBlockTexturesHook::unhook();
     InitBlocksHook::unhook();
+    java::profiles::settle();
     gInstalled = false;
 }
 

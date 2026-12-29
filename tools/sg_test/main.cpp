@@ -34,7 +34,8 @@ int main(int argc, char** argv) {
         check(stair.states.find("waterlogged") == std::string::npos, "main layer must exclude water");
         check(original->at("note_block").size() > 100, "note variations");
         check(profiles::select(R"({"pack":{"min_format":[75,0]}})"), "switch to 1.21.11");
-        check(profiles::fingerprint().find("1.21.11") != std::string::npos, "format 75");
+        check(profiles::fingerprint().find("1.21.11") != std::string::npos && profiles::javaVersion() == "1.21.11", "format 75");
+        check(mappings()->contains("stone") && mappings() != original, "the table is there as soon as it is asked for");
         check(!profiles::select(R"({"pack":{"pack_format":75}})"), "same pack must reuse snapshot");
         check(profiles::select(R"({"pack":{"pack_format":46}})"), "switch to 1.21.4");
         check(profiles::fingerprint() != fingerprint && original->contains("stone"), "snapshot lifetime");

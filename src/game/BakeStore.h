@@ -49,6 +49,9 @@ public:
     bool appendImages(Pngs const& pngs);
     std::optional<std::string> readImage(std::string const& name, std::ifstream& file);
     SaveResult save(uint64_t capBytes);
+    // Gives the memory back until the next begin(), which reads the files again. What could not
+    // be saved is kept.
+    void release();
 
 private:
     struct Image {
@@ -80,5 +83,10 @@ private:
     std::string encodeUnits();
     std::string encodeStamps() const;
 };
+
+// The store of one Java version, below `root`: packs for other versions keep theirs, so going
+// back and forth between them does not bake everything again. The least recently written ones
+// beyond `keep` are deleted.
+std::filesystem::path directoryFor(std::filesystem::path const& root, std::string const& javaVersion, size_t keep = 3);
 
 } // namespace tessera::game::javapacks::cache

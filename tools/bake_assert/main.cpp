@@ -258,6 +258,16 @@ void checkRules() {
     check(set.rules.size() == 2 && set.hasBlock("minecraft:a") && set.hasBlock("minecraft:c"), "rules around bad ones count");
     check(set.warnings.size() == 3, "each bad rule is reported");
 
+    // Rules baked from Java packs come after the pack's own, whatever the pack's file is like.
+    std::string const baked = R"({"rules":[{"block":"a","replace":{"*":"java"}},{"block":"j","replace":{"*":"java"}}]})";
+    auto const        both  = tessera::RuleSet::parse(R"({"rules":[{"block":"a","replace":{"*":"own"}}]})", baked);
+    check(both.rules.size() == 3 && both.generated == 2 && both.warnings.empty(), "own and baked rules");
+    check(both.rulesFor("minecraft:a").size() == 2 && both.rulesFor("minecraft:a")[0] == 0, "the pack's own rule is first");
+    auto const only = tessera::RuleSet::parse({}, baked);
+    check(only.rules.size() == 2 && only.warnings.empty(), "baked rules without a file of the pack's own");
+    auto const broken = tessera::RuleSet::parse("{", baked);
+    check(broken.rules.size() == 2 && broken.warnings.size() == 1, "baked rules beside a broken file");
+
     auto const leaves = tessera::RuleSet::parse(R"({"rules":[
         {"block":"l","when":{"tessera:distance":1,"p":true},"replace":{"*":"green"}},
         {"block":"l","when":{"tessera:distance":2,"p":true},"replace":{"*":"green"}},

@@ -103,7 +103,9 @@ struct RuleSet {
     [[nodiscard]] std::span<uint32_t const> rulesFor(std::string_view name) const;
 
     // Parse a state_textures.json document. Never throws; problems go to warnings.
-    static RuleSet parse(std::string_view json);
+    // `generated` (a document of the same form, may be empty) adds its rules after those of `json`.
+    static RuleSet parse(std::string_view json, std::string_view generated = {});
+    size_t         generated{0}; // how many entries the second document had
     [[nodiscard]] bool hasBlock(std::string_view name) const;
     [[nodiscard]] bool blockUsesVirtual(std::string_view name) const;
     // Whether any rule for this block reads `key` (in "when" or a "{key}" template).
