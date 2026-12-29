@@ -402,6 +402,11 @@ std::map<std::string, std::map<std::string, std::string>> const kBridge = {
     {"piston", {{"extended", "tessera:extended"}}},
     {"sticky_piston", {{"extended", "tessera:extended"}}},
     {"jukebox", {{"has_record", "tessera:has_record"}}},
+    // Bedrock has no state for these two: it looks at the blocks around while drawing.
+    {"grass_block", {{"snowy", "tessera:snowy"}}},
+    {"podzol", {{"snowy", "tessera:snowy"}}},
+    {"mycelium", {{"snowy", "tessera:snowy"}}},
+    {"repeater", {{"locked", "tessera:locked"}}},
     {"target", {{"power", "tessera:signal"}}},
     {"sculk_sensor", {{"power", "tessera:signal"}}},
     {"calibrated_sculk_sensor", {{"power", "tessera:signal"}}},

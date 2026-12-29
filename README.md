@@ -40,7 +40,7 @@ Needs Windows, Minecraft Bedrock 1.26.60 and [LeviLamina](https://github.com/Lit
 
 Tessera links [StructGen](https://github.com/Cascatelle/StructGen) (prebuilt) for the Java → Bedrock block
 index. `tools/fetch_structgen.ps1` gets the version it needs into `third_party/StructGen`; set `TESSERA_SG_ROOT`
-to use another copy. The mod and the tools need the `data/blockmap/` and `versions/java/` folders the build puts
+to use another copy. The mod and the tools need the `versions/` folder (Java versions and block tables) the build puts
 beside them. More: [docs/structgen-menu.md](docs/structgen-menu.md).
 
 ```bash

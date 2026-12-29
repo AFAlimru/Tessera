@@ -2,6 +2,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <charconv>
 
 namespace tessera {
@@ -103,6 +104,37 @@ bool RuleSet::blockUsesKey(std::string_view name, std::string_view key) const {
     return false;
 }
 
+uint64_t RuleSet::lookHash(std::string_view name, std::string_view key, int64_t value) const {
+    uint64_t h    = 0xCBF29CE484222325ull;
+    auto     text = [&](std::string_view s) {
+        for (unsigned char c : s) h = (h ^ c) * 0x100000001B3ull;
+        h = (h ^ 0xFF) * 0x100000001B3ull;
+    };
+    auto num = [&](auto const& v) { text({reinterpret_cast<char const*>(&v), sizeof(v)}); };
+    StateMap one;
+    one[std::string(key)].i       = value;
+    std::string const placeholder = "{" + std::string(key) + "}";
+    for (auto i : rulesFor(name)) {
+        auto const& r = rules[i];
+        if (std::any_of(r.when.begin(), r.when.end(), [&](Condition const& c) { return c.key == key && !c.matches(one); })) continue;
+        for (auto const& c : r.when) {
+            if (c.key == key) continue;
+            text(c.key);
+            for (auto const& a : c.alts) num(int(a.kind)), num(a.lo), num(a.hi), text(a.s);
+        }
+        num(r.sideMask), num(r.rotX), num(r.rotY), num(int(r.tint)), num(r.tintRgba), num(r.cutout), num(r.translucent), num(r.item);
+        num(r.pickLo), num(r.pickHi), num(r.pickTotal);
+        for (auto const& [src, dst] : r.replace) {
+            text(src.name), num(src.variant), text(dst);
+            if (dst.find(placeholder) != std::string::npos) num(value);
+        }
+        if (r.geometry)
+            for (auto const& q : *r.geometry)
+                text(q.texture), num(q.pos), num(q.uv), num(q.dir), num(q.cull), num(q.shade), num(q.tint), num(q.tintColor);
+    }
+    return h;
+}
+
 static bool parseAlt(json const& j, Condition::Alt& out) {
     using K = Condition::Alt::Kind;
     if (j.is_boolean()) {
@@ -178,7 +210,7 @@ RuleSet RuleSet::parse(std::string_view text) {
         return set;
     }
     size_t index = 0;
-    for (auto const& jr : *rules) {
+    for (auto const& jr : *rules) try {
         auto where = "rule #" + std::to_string(index++);
         if (!jr.is_object()) {
             set.warnings.push_back(where + ": not an object");
@@ -284,6 +316,8 @@ RuleSet RuleSet::parse(std::string_view text) {
                     r.usesVirtual = true;
             }
         set.rules.push_back(std::move(r));
+    } catch (json::exception const& e) { // a value of the wrong type: this rule is left out, the rest count
+        set.warnings.push_back("rule #" + std::to_string(index - 1) + ": " + e.what());
     }
     for (uint32_t i = 0; i < set.rules.size(); ++i)
         for (auto const& b : set.rules[i].blocks) {

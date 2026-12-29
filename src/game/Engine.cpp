@@ -361,6 +361,9 @@ struct BlockInfo {
     bool        usesSignal{false}; // a rule reads tessera:signal
     bool        usesLinks{false};  // a rule reads tessera:redstone_<side> / tessera:tripwire_<side>
     std::vector<std::string> providerKeys; // keys of other mods' providers that rules read
+    bool        usesSnowy{false};    // a rule reads tessera:snowy
+    bool        usesLocked{false};   // a rule reads tessera:locked
+    bool        usesDistance{false}; // a rule reads tessera:distance
     bool        solid{false};     // full solid block: carries redstone power to its neighbours
     uint32_t    pickModulus{0};   // rules pick alternatives by position: what the seed is taken modulo
 };
@@ -526,6 +529,9 @@ BlockInfo const& infoFor(Block const& block) {
         info.usesLinks    = info.usesVirtual
                          && (r.blockUsesKey(info.name, "tessera:redstone_north") || r.blockUsesKey(info.name, "tessera:tripwire_north")
                              || r.blockUsesKey(info.name, "tessera:pane_north"));
+        info.usesSnowy    = info.usesVirtual && r.blockUsesKey(info.name, "tessera:snowy");
+        info.usesLocked   = info.usesVirtual && r.blockUsesKey(info.name, "tessera:locked");
+        info.usesDistance = info.usesVirtual && r.blockUsesKey(info.name, "tessera:distance");
         info.solid        = block.mCachedComponentData->mIsSolid;
         if (info.candidate) {
             uint32_t m = 1;
@@ -718,8 +724,49 @@ uint64_t computeLinks(BlockSource& region, BlockInfo const& info, BlockPos const
     return packed;
 }
 
+// tessera:locked - Java's rule for a repeater: a powered repeater or comparator beside it that
+// points into it (its input side faces away, as this block's cardinal_direction does).
+bool repeaterLocked(BlockSource& region, BlockInfo const& info, BlockPos const& pos) {
+    int const facing = dirFromName(stringState(info.states, "minecraft:cardinal_direction"));
+    if (facing < 2) return false;
+    for (int d = 2; d < 6; ++d) {
+        if (sameAxis(d, facing)) continue;
+        auto const& nb = infoFor(region.getBlock(BlockPos{pos.x + kDir[d][0], pos.y, pos.z + kDir[d][2]}));
+        bool const  on = nb.name == "minecraft:powered_repeater" || nb.name == "minecraft:powered_comparator"
+                     || (nb.name == "minecraft:unpowered_comparator" && intState(nb.states, "output_lit_bit", 0) != 0);
+        if (on && dirFromName(stringState(nb.states, "minecraft:cardinal_direction")) == d) return true;
+    }
+    return false;
+}
+
+StateValue boolState(bool on) {
+    StateValue v;
+    v.kind = StateValue::Kind::Bool;
+    v.i    = on;
+    return v;
+}
+
+// A block drawn as an item has nothing around it.
+void itemVirtual(BlockInfo const& info, StateMap& out) {
+    if (info.usesSnowy) out.insert_or_assign("tessera:snowy", boolState(false));
+    if (info.usesLocked) out.insert_or_assign("tessera:locked", boolState(false));
+}
+
 uint64_t computeVirtual(BlockSource& region, BlockInfo const& info, BlockPos const& pos, StateMap& out) {
     uint64_t packed = 0;
+    if (info.usesSnowy) { // Java's "snow" tag, right above
+        auto const& above = infoFor(region.getBlock(BlockPos{pos.x, pos.y + 1, pos.z})).name;
+        bool const  snowy = above == "minecraft:snow_layer" || above == "minecraft:snow" || above == "minecraft:powder_snow";
+        out.insert_or_assign("tessera:snowy", boolState(snowy));
+        packed |= uint64_t(snowy) << 24;
+    }
+    if (info.usesLocked) {
+        bool const locked = repeaterLocked(region, info, pos);
+        out.insert_or_assign("tessera:locked", boolState(locked));
+        packed |= uint64_t(locked) << 25;
+    }
+    if (info.usesDistance)
+        packed |= uint64_t(world::leafDistance(int(region.getDimensionId()), pos.x, pos.y, pos.z, out)) << 26;
     if (info.usesLinks) packed |= computeLinks(region, info, pos, out) << 13;
     if (info.usesPower) {
         int const  power = estimatePower(region, pos);
@@ -826,7 +873,10 @@ BlockEntry const* entryFor(Block const& block, BlockPos const& pos, BlockSource*
 
     StateMap virt;
     uint64_t packed = 0;
-    if (info.usesVirtual && region) packed = computeVirtual(*region, info, pos, virt);
+    if (info.usesVirtual) {
+        if (region) packed = computeVirtual(*region, info, pos, virt);
+        else itemVirtual(info, virt);
+    }
 
     bool const itemForm = tItemForm > 0; // drawn as an item: its item-form rules apply too
     if (itemForm) packed ^= 0x6974656D666F726Dull;
@@ -1447,13 +1497,26 @@ LL_TYPE_INSTANCE_HOOK(
 }
 
 
+// Logs and leaves that come or go change tessera:distance of the leaves around them.
+LL_TYPE_INSTANCE_HOOK(
+    BlockChangedHook, ll::memory::HookPriority::Normal, BlockSource, &BlockSource::$fireBlockChanged, void, BlockPos const& pos, uint layer,
+    Block const& block, Block const& oldBlock, int updateFlags, BlockChangedEventTarget eventTarget, ActorBlockSyncMessage const* syncMsg,
+    Actor* blockChangeSource
+) {
+    origin(pos, layer, block, oldBlock, updateFlags, eventTarget, syncMsg, blockChangeSource);
+    // The server's world in this process comes through here too; its client twin follows and is looked at then.
+    if (layer == 0 && &block != &oldBlock) try {
+            world::blockChanged(int(getDimensionId()), pos.x, pos.y, pos.z, oldBlock.getTypeName(), block.getTypeName());
+        } catch (...) {}
+}
+
 // Client thread: refresh block-entity snapshots and rebuild chunks whose values changed.
 LL_TYPE_INSTANCE_HOOK(
     CoordinatorTickHook, ll::memory::HookPriority::Normal, RenderChunkCoordinator, &RenderChunkCoordinator::tick, void
 ) {
     origin();
     try {
-        world::tick(*this);
+        world::tick(*this, rulesSnapshot(), gGeneration.load(std::memory_order_acquire));
     } catch (...) {}
     // Textures and rules were reloaded with the world open: every chunk mesh still
     // carries the old atlas positions.
@@ -2092,6 +2155,7 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& dataDir) {
     failures += RenderMeshTexHook::hook() != 0;
     failures += ChunkBuildHook::hook() != 0;
     failures += CoordinatorTickHook::hook() != 0;
+    failures += BlockChangedHook::hook() != 0;
     failures += NoteEventHook::hook() != 0;
     failures += EndFrameHook::hook() != 0;
     failures += LocalPlayerTickHook::hook() != 0;
@@ -2132,6 +2196,7 @@ void uninstall() {
     listenForCarts(false);
     PacksChangedHook::unhook();
     NoteEventHook::unhook();
+    BlockChangedHook::unhook();
     CoordinatorTickHook::unhook();
     ChunkBuildHook::unhook();
     TessellateBlockInWorldHook::unhook();

@@ -1,5 +1,6 @@
 // 离线行为断言：规则数、关键状态、图片像素、模型依赖错误与其他问题的清单。
 // 用法：bake_assert [临时目录]
+#include "core/Rules.h"
 #include "core/java/JavaPack.h"
 #include "core/java/Profiles.h"
 
@@ -246,6 +247,62 @@ void checkFluids() {
     check(tessera::java::fluidStrip(strip, "").image.empty(), "fluid: not a strip of squares");
 }
 
+// A value of the wrong type costs its own rule, not the file (and never throws).
+void checkRules() {
+    auto const set = tessera::RuleSet::parse(R"({"rules":[
+        {"block":"a","replace":{"*":"x"}},
+        {"block":"b","geometry":[{"t":"x","p":[0,0,0,0,0,0,0,0,0,0,0,0],"uv":[0,0,0,0,0,0,0,0],"s":1}]},
+        {"block":"b","geometry":[{"t":"x","p":["0",0,0,0,0,0,0,0,0,0,0,0],"uv":[0,0,0,0,0,0,0,0]}]},
+        {"block":"b","replace":{"*":"x"},"pick":["0",1,2]},
+        {"block":"c","replace":{"*":"y"}}]})");
+    check(set.rules.size() == 2 && set.hasBlock("minecraft:a") && set.hasBlock("minecraft:c"), "rules around bad ones count");
+    check(set.warnings.size() == 3, "each bad rule is reported");
+
+    auto const leaves = tessera::RuleSet::parse(R"({"rules":[
+        {"block":"l","when":{"tessera:distance":1,"p":true},"replace":{"*":"green"}},
+        {"block":"l","when":{"tessera:distance":2,"p":true},"replace":{"*":"green"}},
+        {"block":"l","when":{"tessera:distance":7,"p":true},"replace":{"*":"brown"}},
+        {"block":"n","replace":{"*":"leaf_{tessera:distance}"}}]})");
+    auto const look = [&](char const* block, int d) { return leaves.lookHash(block, "tessera:distance", d); };
+    check(look("minecraft:l", 1) == look("minecraft:l", 2), "distances drawn alike");
+    check(look("minecraft:l", 1) != look("minecraft:l", 7), "distances drawn differently");
+    check(look("minecraft:n", 1) != look("minecraft:n", 2), "distance in a texture name");
+}
+
+// Java states Bedrock keeps nowhere: each value gets a rule of its own.
+void checkWorldStates(fs::path const& root) {
+    fs::path const pack = root / "pack";
+    write(pack / "pack.mcmeta", R"({"pack":{"pack_format":75,"description":"bake assert"}})");
+    write(pack / "assets/minecraft/blockstates/grass_block.json",
+          R"({"variants":{"snowy=false":{"model":"minecraft:block/w_a"},"snowy=true":{"model":"minecraft:block/w_b"}}})");
+    write(pack / "assets/minecraft/blockstates/repeater.json",
+          R"({"variants":{"locked=false":{"model":"minecraft:block/w_a"},"locked=true":{"model":"minecraft:block/w_b"}}})");
+    for (auto const& [name, colour] : {std::pair{"w_a", 0xFF0000FFu}, std::pair{"w_b", 0xFFFFFFFFu}}) {
+        write(pack / "assets/minecraft/models/block" / (std::string(name) + ".json"),
+              std::string(R"({"parent":"minecraft:block/cube_all","textures":{"all":"minecraft:block/)") + name + "\"}}");
+        write(pack / "assets/minecraft/textures/block" / (std::string(name) + ".png"),
+              encodePng(Image{16, 16, std::vector<uint32_t>(16 * 16, colour)}));
+    }
+    DirAssets assets(pack);
+    try {
+        profiles::loadTool(assets.read("pack.mcmeta"));
+    } catch (std::exception const& e) {
+        check(false, e.what());
+        return;
+    }
+    BakeOptions options;
+    options.pack = &assets;
+    BakeResult const result = bake(options);
+    auto const       doc    = Json::parse(result.rulesJson, nullptr, false);
+    for (auto const& [block, key] : {std::pair{"grass_block", "tessera:snowy"}, std::pair{"unpowered_repeater", "tessera:locked"}}) {
+        std::map<bool, std::set<std::string>> images;
+        for (auto const& rule : doc["rules"])
+            if (rule.value("block", std::string{}) == block && rule.contains("when") && rule["when"].contains(key))
+                images[rule["when"][key].get<bool>()].insert(rule["replace"].dump());
+        check(images.size() == 2 && images[false] != images[true], key);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -256,6 +313,8 @@ int main(int argc, char** argv) {
     checkPbrIdentity(root / "pbr");
     checkProblems(root / "problems");
     checkFluids();
+    checkRules();
+    checkWorldStates(root / "world");
     if (failures) {
         std::cerr << "FAIL: " << failures << " check(s)\n";
         return 1;

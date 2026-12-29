@@ -32,8 +32,12 @@ local sgLib = path.absolute(os.getenv("TESSERA_SG_LIB") or (os.isfile(path.join(
 local sgData = path.join(sgRoot, "data", "blockmap")
 
 local function stageMappings(dir, os)
-    local dst = path.join(dir, "data", "blockmap")
-    if os.isdir(dst) then os.rm(dst) end
+    local versions = path.join(dir, "versions")
+    if os.isdir(versions) then os.rm(versions) end
+    os.cp(path.join(os.projectdir(), "versions"), dir)
+    local old = path.join(dir, "data", "blockmap") -- where builds before put it
+    if os.isdir(old) then os.rm(old) end
+    local dst = path.join(versions, "blockmap") -- not in data/: updates keep that folder as it is
     os.mkdir(dst)
     local targets = path.join(sgData, "release_targets.json")
     os.cp(targets, dst)
@@ -43,9 +47,6 @@ local function stageMappings(dir, os)
         os.mkdir(path.directory(out))
         os.cp(file, out)
     end
-    local versions = path.join(dir, "versions")
-    if os.isdir(versions) then os.rm(versions) end
-    os.cp(path.join(os.projectdir(), "versions"), dir)
 end
 
 local function linkStructGen()
@@ -205,7 +206,7 @@ target("bake_assert")
     set_languages("c++20")
     add_cxflags("/utf-8", "/EHs")
     add_defines("NOMINMAX", "UNICODE")
-    add_files("tools/bake_assert/main.cpp", "src/core/java/*.cpp", "src/core/item/*.cpp")
+    add_files("tools/bake_assert/main.cpp", "src/core/Rules.cpp", "src/core/java/*.cpp", "src/core/item/*.cpp")
     add_includedirs("src")
     add_packages("nlohmann_json", "stb", "zlib")
 

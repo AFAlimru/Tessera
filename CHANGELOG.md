@@ -24,8 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Water and lava move as fast as the Java pack says: `frametime`, frames with a `time` of their own and `interpolate` in the `.mcmeta`. They always moved at Bedrock's speed, which made lava several times too slow. Without a `.mcmeta` they keep Bedrock's speed.
 - An overlay rule (`method=overlay`) whose `connectBlocks` / `connectTiles` are all missing in Bedrock drew its edges against every different block. It now draws none; rules that name no neighbours still join any different block, as in OptiFine.
 
+- Locked repeaters look locked. The pack's `locked=true` model was never used, and Bedrock's own bar was replaced along with the rest.
+- Grass, podzol and mycelium under snow use the pack's `snowy=true` model. Grass showed grey, uncoloured grass on its sides.
+- Leaves with a `distance` in their blockstate no longer make the world rebuild over and over. They are worked out once and again when a log or leaves near them change, and the chunk is only rebuilt when the pack draws the new distance differently. Comparators and jukeboxes shared the same queue and are up to date sooner.
+- A value of the wrong type in a pack (`state_textures.json`, `flow_sides` in a fluid's `.mcmeta`) could crash the game. That rule or option is now left out, with a line in the log.
+
 ### For building
 
+- The block tables moved from `data/blockmap/` to `versions/blockmap/`: updates keep `data/` as it is, so they would have stayed old. When you copy a build by hand, copy the whole `versions/` folder with the DLL.
 - Tessera links StructGen's prebuilt library: run `tools/fetch_structgen.ps1` first. New offline tests: `sg_test`, `bake_assert`, `bake_store_test`, `pack_menu_test`, `render_lookup_test`. The Python prototype converter and the Chunker table are gone.
 
 ## [1.3.3] - 2026-12-28

@@ -22,7 +22,7 @@ SG Java release IDs for source-version selection. StructGen's bundled data prove
 
 ## Chunker block mappings
 
-StructGen's mapping data for Bedrock 1.26.60 (`data/blockmap/`) derives from the Java Edition → Bedrock
+StructGen's mapping data for Bedrock 1.26.60 (`versions/blockmap/`) derives from the Java Edition → Bedrock
 Edition block table of [Chunker](https://github.com/HiveGamesOSS/Chunker), source commit
 `2014cb74f8bcf8376df0141b9d88a2552d21ad3a`, first generated for Tessera 1.3.1.
 

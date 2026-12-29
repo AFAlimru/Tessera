@@ -17,7 +17,12 @@
 #include "mc/world/level/block/actor/JukeboxBlockActor.h"
 #include "mc/world/level/block/actor/NoteBlockActor.h"
 
+#include <array>
 #include <atomic>
+#include <bitset>
+#include <chrono>
+#include <cstdlib>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
@@ -112,7 +117,6 @@ bool isLog(std::string_view block) {
 
 StateMap defaults(std::string_view block) {
     StateMap m;
-    if (isLeaves(block)) m.emplace("tessera:distance", intValue(1));
     if (block == kNote) {
         m.emplace("tessera:note", intValue(0));
         m.emplace("tessera:instrument", stringValue("harp"));
@@ -131,38 +135,159 @@ void hashInto(uint64_t& h, StateMap const& m) {
     }
 }
 
-// Client thread: the values a block entity holds now, or none when it is gone.
 // Leaves: steps to the nearest log through leaves, as Java's distance, but by Bedrock's
     // rule: a log within 4 steps keeps leaves alive (Java: 6). 7 = too far, the leaves decay.
 constexpr int kLeafReach = 4;
-int leavesDistance(BlockSource& region, BlockPos const& start) {
-    std::vector<std::pair<BlockPos, int>> queue{{start, 0}};
-    std::unordered_set<int64_t>          seen;
-    auto key = [&](BlockPos const& p) { return (int64_t(p.x - start.x + 8) << 10) | (int64_t(p.y - start.y + 8) << 5) | (p.z - start.z + 8); };
-    seen.insert(key(start));
+constexpr int kLeafSpan  = 2 * kLeafReach + 1;
+// `open`: no log was found, but a chunk the way leads into is not loaded.
+int leavesDistance(BlockSource& region, BlockPos const& start, bool& open) {
+    struct Step { int8_t x, y, z, n; };
+    Step                                               queue[kLeafSpan * kLeafSpan * kLeafSpan];
+    std::bitset<kLeafSpan * kLeafSpan * kLeafSpan>     seen;
+    size_t                                             head = 0, tail = 0;
+    auto visit = [&](int x, int y, int z) {
+        size_t const at = size_t(((x + kLeafReach) * kLeafSpan + y + kLeafReach) * kLeafSpan + z + kLeafReach);
+        if (seen[at]) return false;
+        return seen[at] = true, true;
+    };
+    visit(0, 0, 0);
+    queue[tail++] = {0, 0, 0, 0};
     static constexpr int d[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
-    for (size_t i = 0; i < queue.size(); ++i) {
-        auto const [p, steps] = queue[i];
-        if (steps >= kLeafReach) continue;
+    while (head < tail) {
+        Step const s = queue[head++];
+        if (s.n >= kLeafReach) continue;
         for (auto const& o : d) {
-            BlockPos const n{p.x + o[0], p.y + o[1], p.z + o[2]};
-            if (!seen.insert(key(n)).second) continue;
+            int const x = s.x + o[0], y = s.y + o[1], z = s.z + o[2];
+            if (!visit(x, y, z)) continue;
+            BlockPos const n{start.x + x, start.y + y, start.z + z};
+            if (((n.x >> 4) != (start.x >> 4) || (n.z >> 4) != (start.z >> 4)) && !region.getChunkAt(n)) {
+                open = true;
+                continue;
+            }
             std::string const& name = region.getBlock(n).getTypeName();
-            if (isLog(name)) return steps + 1;
-            if (isLeaves(name)) queue.push_back({n, steps + 1});
+            if (isLog(name)) return s.n + 1;
+            if (isLeaves(name)) queue[tail++] = {int8_t(x), int8_t(y), int8_t(z), int8_t(s.n + 1)};
         }
     }
     return 7;
 }
 
+// Leaves are many (a forest in view has hundreds of thousands), so theirs are kept as one byte per
+// block and worked out once: when first drawn, and again when a log or leaves near them change.
+using LeafSection = std::array<uint8_t, 4096>; // 0: not known yet
+std::shared_mutex                                                       gLeafMutex;
+std::unordered_map<PosKey, std::unique_ptr<LeafSection>, PosKeyHash>    gLeafSections; // by section (16 blocks)
+std::mutex                                                              gLeafQueueMutex;
+std::unordered_set<PosKey, PosKeyHash>                                  gLeafWanted;   // drawn, not known yet
+std::vector<PosKey>                                                     gLeafChanges;  // a log or leaves came or went here
+// Client thread only.
+std::unordered_set<PosKey, PosKeyHash>                                  gLeafOpen;     // waiting for a chunk beside them
+size_t                                                                  gLeafSweep = 0;
+
+PosKey sectionOf(PosKey const& k) { return {k.dim, k.x >> 4, k.y >> 4, k.z >> 4}; }
+size_t inSection(PosKey const& k) { return size_t(((k.x & 15) << 8) | ((k.y & 15) << 4) | (k.z & 15)); }
+int    leafAt(PosKey const& k) { // with gLeafMutex held
+    auto const it = gLeafSections.find(sectionOf(k));
+    return it == gLeafSections.end() ? 0 : (*it->second)[inSection(k)];
+}
+
+// The number a distance looks like for this block's rules (see RuleSet::lookHash).
+uint64_t leafLook(RuleSet const& rules, uint64_t generation, std::string const& block, int distance) {
+    static uint64_t                                             made = 0;
+    static std::unordered_map<std::string, std::array<uint64_t, 8>> looks;
+    if (made != generation) looks.clear(), made = generation;
+    auto [it, fresh] = looks.try_emplace(block);
+    if (fresh)
+        for (int d : {1, 2, 3, 4, 7}) it->second[size_t(d)] = rules.lookHash(block, "tessera:distance", d);
+    return it->second[size_t(distance)];
+}
+
+void leafTick(BlockSource& region, int dim, RuleSet const& rules, uint64_t generation, std::vector<PosKey>& dirty) {
+    auto const until = std::chrono::steady_clock::now() + std::chrono::microseconds(1000);
+    auto const late  = [&] { return std::chrono::steady_clock::now() > until; };
+    auto const work  = [&](PosKey const& k) {
+        BlockPos const pos{k.x, k.y, k.z};
+        std::string const& name = region.getBlock(pos).getTypeName();
+        if (!isLeaves(name)) return;
+        bool      open = false;
+        int const now  = leavesDistance(region, pos, open);
+        if (open && now == 7) { // not to be told yet: as it is until the chunk is there
+            if (region.getChunkAt(pos)) gLeafOpen.insert(k);
+            return;
+        }
+        int before;
+        {
+            std::unique_lock lock(gLeafMutex);
+            auto& section = gLeafSections[sectionOf(k)];
+            if (!section) section = std::make_unique<LeafSection>();
+            auto& slot = (*section)[inSection(k)];
+            before     = slot ? slot : 1;
+            slot       = uint8_t(now);
+        }
+        if (before != now && leafLook(rules, generation, name, before) != leafLook(rules, generation, name, now)) dirty.push_back(k);
+    };
+
+    std::vector<PosKey> changes, wanted;
+    {
+        std::lock_guard lock(gLeafQueueMutex);
+        size_t const n = std::min<size_t>(gLeafChanges.size(), 64);
+        changes.assign(gLeafChanges.begin(), gLeafChanges.begin() + std::ptrdiff_t(n));
+        gLeafChanges.erase(gLeafChanges.begin(), gLeafChanges.begin() + std::ptrdiff_t(n));
+        for (auto it = gLeafWanted.begin(); it != gLeafWanted.end() && wanted.size() < 1024;) {
+            if (it->dim == dim) {
+                wanted.push_back(*it);
+                it = gLeafWanted.erase(it);
+            } else ++it;
+        }
+    }
+    std::unordered_set<PosKey, PosKeyHash> near; // known leaves a change can reach
+    for (auto const& c : changes) {
+        if (c.dim != dim) continue;
+        std::shared_lock lock(gLeafMutex);
+        for (int x = -kLeafReach; x <= kLeafReach; ++x)
+            for (int y = -kLeafReach; y <= kLeafReach; ++y)
+                for (int z = -kLeafReach; z <= kLeafReach; ++z)
+                    if (std::abs(x) + std::abs(y) + std::abs(z) <= kLeafReach)
+                        if (PosKey const k{dim, c.x + x, c.y + y, c.z + z}; leafAt(k)) near.insert(k);
+    }
+    for (auto const& k : near) work(k);
+    size_t done = 0;
+    while (done < wanted.size() && !late()) work(wanted[done++]);
+    if (done < wanted.size()) {
+        std::lock_guard lock(gLeafQueueMutex);
+        gLeafWanted.insert(wanted.begin() + std::ptrdiff_t(done), wanted.end());
+    }
+    static std::vector<PosKey> again; // a round of the waiting ones, a few per tick
+    if (again.empty()) {
+        again.assign(gLeafOpen.begin(), gLeafOpen.end());
+        gLeafOpen.clear();
+    }
+    for (int n = 0; n < 32 && !again.empty() && !late(); ++n) {
+        PosKey const k = again.back();
+        again.pop_back();
+        if (k.dim == dim) work(k);
+    }
+    // Chunks that went away take their distances with them (they may come back changed).
+    static std::vector<PosKey> sections;
+    if (gLeafSweep >= sections.size()) {
+        std::shared_lock lock(gLeafMutex);
+        sections.clear();
+        for (auto const& [k, s] : gLeafSections) sections.push_back(k);
+        gLeafSweep = 0;
+    }
+    for (int n = 0; n < 32 && gLeafSweep < sections.size(); ++n) {
+        PosKey const k = sections[gLeafSweep++];
+        if (k.dim == dim && region.getChunkAt(BlockPos{k.x * 16, k.y * 16, k.z * 16})) continue;
+        std::unique_lock lock(gLeafMutex);
+        gLeafSections.erase(k);
+    }
+}
+
+// Client thread: the values a block entity holds now, or none when it is gone.
+
 std::optional<StateMap> readEntity(BlockSource& region, BlockPos const& pos) {
     BlockActor* actor = region.getBlockEntity(pos);
-    if (!actor) {
-        if (!isLeaves(region.getBlock(pos).getTypeName())) return std::nullopt;
-        StateMap m;
-        m.emplace("tessera:distance", intValue(leavesDistance(region, pos)));
-        return m;
-    }
+    if (!actor) return std::nullopt;
     StateMap m;
     switch (actor->getType()) {
     case BlockActorType::Music: {
@@ -196,7 +321,7 @@ void markDirty(RenderChunkCoordinator& coordinator, PosKey const& k) {
 void setLogger(ll::io::Logger* logger) { gLog = logger; }
 
 bool hasBuiltinEntityStates(std::string_view block) {
-    return block == kNote || block == kJukebox || block == kCompOn || block == kCompOff || isLeaves(block);
+    return block == kNote || block == kJukebox || block == kCompOn || block == kCompOff;
 }
 
 uint64_t collect(int dimension, int x, int y, int z, std::string_view blockName, StateMap& out) {
@@ -229,7 +354,34 @@ uint64_t collect(int dimension, int x, int y, int z, std::string_view blockName,
     return h;
 }
 
-void tick(RenderChunkCoordinator& coordinator) {
+int leafDistance(int dimension, int x, int y, int z, StateMap& out) {
+    PosKey const key{dimension, x, y, z};
+    int          distance;
+    {
+        std::shared_lock lock(gLeafMutex);
+        distance = leafAt(key);
+    }
+    if (!distance) {
+        std::lock_guard lock(gLeafQueueMutex);
+        gLeafWanted.insert(key);
+        distance = 1;
+    }
+    out.insert_or_assign("tessera:distance", intValue(distance));
+    return distance;
+}
+
+void blockChanged(int dimension, int x, int y, int z, std::string_view before, std::string_view after) {
+    auto const kind = [](std::string_view b) { return isLog(b) ? 2 : isLeaves(b) ? 1 : 0; };
+    if (kind(before) == kind(after)) return;
+    {
+        std::shared_lock lock(gLeafMutex);
+        if (gLeafSections.empty()) return;
+    }
+    std::lock_guard lock(gLeafQueueMutex);
+    gLeafChanges.push_back({dimension, x, y, z});
+}
+
+void tick(RenderChunkCoordinator& coordinator, std::shared_ptr<RuleSet const> const& rules, uint64_t generation) {
     auto client = ll::service::getClientInstance();
     if (!client) return;
     BlockSource* region = client->getRegion();
@@ -315,6 +467,7 @@ void tick(RenderChunkCoordinator& coordinator) {
         ++gPollCursor;
         if (changed) dirty.push_back(k);
     }
+    if (rules) leafTick(*region, dim, *rules, generation, dirty);
     for (auto const& k : dirty) markDirty(coordinator, k);
     { // Diagnostics: block-level rebuilds per 5 s (should be rare when nothing changes).
         static size_t marked = 0;
@@ -391,6 +544,12 @@ void reset() {
     gTracked.clear();
     gTrackedSet.clear();
     gPollCursor = 0;
+    std::unique_lock leaves(gLeafMutex);
+    std::lock_guard  leafQueue(gLeafQueueMutex);
+    gLeafSections.clear();
+    gLeafWanted.clear();
+    gLeafChanges.clear();
+    gLeafOpen.clear();
 }
 
 } // namespace tessera::game::world

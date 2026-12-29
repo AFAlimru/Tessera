@@ -108,6 +108,9 @@ struct RuleSet {
     [[nodiscard]] bool blockUsesVirtual(std::string_view name) const;
     // Whether any rule for this block reads `key` (in "when" or a "{key}" template).
     [[nodiscard]] bool blockUsesKey(std::string_view name, std::string_view key) const;
+    // What this block's rules come to when `key` has this value: two values with the same
+    // number look the same in the world, whatever the block's other states are.
+    [[nodiscard]] uint64_t lookHash(std::string_view name, std::string_view key, int64_t value) const;
 };
 
 // Computed states are not part of the block's own states; they come from the

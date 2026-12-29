@@ -195,7 +195,9 @@ bool failed(State& s, std::exception const& error) {
 bool load(fs::path const& dataDir, std::optional<std::string> const& metadata) {
     auto& s = state();
     std::lock_guard lock(s.mutex);
-    s.root = dataDir / "blockmap";
+    // Beside profiles.json, not in data/: an update keeps the player's data/ as it is, so tables
+    // there would stay old while the list of versions moves on.
+    s.root = dataDir.parent_path() / "versions" / "blockmap";
     s.versions = dataDir.parent_path() / "versions" / "java";
     s.cache.clear();
     s.java.clear();

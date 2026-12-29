@@ -9,6 +9,7 @@
 #include "core/Rules.h"
 
 #include <cstdint>
+#include <memory>
 #include <string_view>
 
 class BlockSource;
@@ -28,9 +29,17 @@ bool hasBuiltinEntityStates(std::string_view blockName);
 // and defaults are used until it is read; the chunk is rebuilt then.
 uint64_t collect(int dimension, int x, int y, int z, std::string_view blockName, StateMap& out);
 
+// Chunk-build threads: tessera:distance of a leaves block, into `out` and returned. Until the
+// client thread has worked it out (asked for here), it counts as 1: right beside a log.
+int leafDistance(int dimension, int x, int y, int z, StateMap& out);
+
 // Client thread, once per RenderChunkCoordinator::tick: read queued and tracked
 // block entities, apply pushed values, and rebuild chunks whose values changed.
-void tick(RenderChunkCoordinator& coordinator);
+// `rules` tell which leaf distances look different.
+void tick(RenderChunkCoordinator& coordinator, std::shared_ptr<RuleSet const> const& rules, uint64_t generation);
+
+// A block was exchanged for another: distances of the leaves near it may change. Any thread.
+void blockChanged(int dimension, int x, int y, int z, std::string_view before, std::string_view after);
 
 // Public API backends (any thread). Keys must contain ':'; "tessera:" and
 // "minecraft:" are reserved.

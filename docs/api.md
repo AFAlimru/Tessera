@@ -9,6 +9,8 @@
 | 鍵 | 方塊 | 值 | 來源 |
 |---|---|---|---|
 | `tessera:extended` | `piston`、`sticky_piston` | `true`／`false` | 前方有同朝向的活塞臂（等同 Java 的 `extended`） |
+| `tessera:snowy` | `grass_block`、`podzol`、`mycelium` | `true`／`false` | 正上方是雪、雪塊或粉雪（等同 Java 的 `snowy`） |
+| `tessera:locked` | `unpowered_repeater`、`powered_repeater` | `true`／`false` | 側面有通電的中繼器或比較器指向它（等同 Java 的 `locked`） |
 | `tessera:powered` | 任何方塊 | `true`／`false` | 從周圍的紅石零件推算（見下方說明） |
 | `tessera:power` | 任何方塊 | `0`–`15` | 同上，推算出的最大訊號強度 |
 | `tessera:note` | `noteblock` | `0`–`24` | 音符盒方塊實體 |

@@ -72,8 +72,11 @@ std::optional<Built> build(FluidTexture const& fluid) {
     }
     if (fluid.flow) {
         auto const j = nlohmann::json::parse(meta, nullptr, false, true);
-        auto const t = j.is_object() ? j.find("tessera") : j.end();
-        sidesMiddle(j.is_object() && t != j.end() && t->is_object() && t->value("flow_sides", std::string()) == "middle");
+        bool       middle = false;
+        if (j.is_object())
+            if (auto const t = j.find("tessera"); t != j.end() && t->is_object())
+                if (auto const s = t->find("flow_sides"); s != t->end() && s->is_string()) middle = s->get<std::string>() == "middle";
+        sidesMiddle(middle);
     }
     uint64_t const hash = fnv(meta.data(), meta.size(), fnv(source.data(), source.size()));
     {
@@ -103,20 +106,30 @@ FluidTexture const* find(std::string path) {
     return nullptr;
 }
 
+// Called from inside the game's own loading: nothing a pack holds may throw through it.
+std::optional<Built> tryBuild(std::string const& bedrockPath) {
+    auto const* fluid = find(bedrockPath);
+    if (!fluid) return std::nullopt;
+    try {
+        return build(*fluid);
+    } catch (std::exception const& e) {
+        if (gLog) gLog->warn("Java packs: {} left as it is: {}", bedrockPath, e.what());
+    } catch (...) {}
+    return std::nullopt;
+}
+
 } // namespace
 
 void setLog(ll::io::Logger* logger) { gLog = logger; }
 
 std::optional<std::string> texture(std::string const& bedrockPath) {
-    auto const* fluid = find(bedrockPath);
-    auto        built = fluid ? build(*fluid) : std::nullopt;
+    auto built = tryBuild(bedrockPath);
     if (!built) return std::nullopt;
     return std::move(built->png);
 }
 
 std::optional<Speed> speed(std::string const& bedrockPath) {
-    auto const* fluid = find(bedrockPath);
-    auto const  built = fluid ? build(*fluid) : std::nullopt;
+    auto const built = tryBuild(bedrockPath);
     if (!built || !built->ticks) return std::nullopt;
     return Speed{built->ticks, built->blend};
 }
