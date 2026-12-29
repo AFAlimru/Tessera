@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <imgui_internal.h>
 #include <tuple>
+#include <utility>
 
 namespace tessera::ui::menu {
 namespace col = ore::color;
@@ -114,6 +115,8 @@ void dropTarget(bool selected, size_t to, ImVec2 lineMin, ImVec2 lineMax) {
     ImGui::EndDragDropTarget();
 }
 
+constexpr ImU32 kOld = col::rgb(0x4A2020), kOldHover = col::rgb(0x662A2A), kOldText = col::rgb(0xFFB0B0);
+
 void rowBackground(Pack const& p, bool selected, size_t index, float width, bool readOnly, ImVec2 at, bool& hovered) {
     float const  h  = s(68);
     ImDrawList*  dl = ImGui::GetWindowDrawList();
@@ -131,7 +134,8 @@ void rowBackground(Pack const& p, bool selected, size_t index, float width, bool
         float const y    = after ? at.y + h + s(2) : at.y - s(2);
         dropTarget(selected, index + (after ? 1 : 0), {at.x, y - s(2)}, {at.x + width, y + s(2)});
     }
-    dl->AddRectFilled(at, {at.x + width, at.y + h}, hovered ? col::PanelLight : col::Inset);
+    bool const old = !p.oldVersion.empty(); // red, as Java shows a pack it calls incompatible
+    dl->AddRectFilled(at, {at.x + width, at.y + h}, old ? hovered ? kOldHover : kOld : hovered ? col::PanelLight : col::Inset);
     dl->AddRect(at, {at.x + width, at.y + h}, col::Outline, 0, 0, s(1));
 
     float const icon = h - s(12);
@@ -183,18 +187,38 @@ int row(Pack& p, bool selected, size_t index, size_t count, float width, bool re
     ImFont*     body = fonts::body() ? fonts::body() : ImGui::GetFont();
     dl->PushClipRect({tx, at.y}, {textMax, at.y + h}, true);
     dl->AddText(bold, bold->FontSize, {tx, at.y + s(8)}, col::Text, p.title.c_str());
-    auto const* desc = p.description.empty() ? T().noDesc : p.description.c_str();
-    dl->AddText(body, body->FontSize, {tx, at.y + s(10) + bold->FontSize}, col::TextDim, desc, nullptr,
+    std::string const oldNote = p.oldVersion.empty() ? std::string{} : filled(T().oldRow, {p.oldVersion});
+    auto const* desc = !oldNote.empty() ? oldNote.c_str() : p.description.empty() ? T().noDesc : p.description.c_str();
+    dl->AddText(body, body->FontSize, {tx, at.y + s(10) + bold->FontSize}, oldNote.empty() ? col::TextDim : kOldText, desc, nullptr,
                 textMax - tx);
     dl->PopClipRect();
-    if (hovered && !p.description.empty() && pressed == 0 && !ImGui::IsAnyItemActive()) ore::tooltip(p.description.c_str());
+    if (hovered && !(p.description.empty() && oldNote.empty()) && pressed == 0 && !ImGui::IsAnyItemActive()) // the note may be cut off in the row
+        ore::tooltip((oldNote + (oldNote.empty() || p.description.empty() ? "" : "\n\n") + p.description).c_str());
 
     ImGui::SetCursorScreenPos({at.x, at.y + h + s(4)});
     ImGui::PopID();
     return pressed;
 }
 
+// Switching an older pack on is asked first, like Java does.
+bool asks(Pack const& pack, size_t to) {
+    if (pack.oldVersion.empty()) return false;
+    view.confirm = {pack.name, to};
+    return true;
+}
+
 } // namespace
+
+void confirmEnable(bool yes) {
+    auto const ask = std::exchange(view.confirm, {});
+    auto&      page = view.local;
+    auto const it = std::ranges::find(page.off, ask.name, &Pack::name);
+    if (!yes || page.status != Status::Ready || it == page.off.end()) return;
+    Pack moved = std::move(*it);
+    page.off.erase(it);
+    page.on.insert(page.on.begin() + std::ptrdiff_t(std::min(ask.to, page.on.size())), std::move(moved));
+}
+
 void applyMove() {
     if (!gMove.active) return;
     Move const m = gMove;
@@ -211,6 +235,7 @@ void applyMove() {
         from.insert(from.begin() + std::ptrdiff_t(std::min(target, from.size())), std::move(moved));
         return;
     }
+    if (m.toSelected && asks(from[m.from], m.to)) return;
     Pack moved = std::move(from[m.from]);
     from.erase(from.begin() + std::ptrdiff_t(m.from));
     if (m.toSelected) to.insert(to.begin() + std::ptrdiff_t(std::min(m.to, to.size())), std::move(moved));
@@ -250,6 +275,7 @@ void column(char const* id, char const* title, std::vector<Pack>& list, bool sel
     ImGui::EndChild();
     if (!action) return;
     if (action == 1) {
+        if (!selected && asks(list[which], 0)) return;
         Pack moved = std::move(list[which]);
         list.erase(list.begin() + std::ptrdiff_t(which));
         if (selected) {

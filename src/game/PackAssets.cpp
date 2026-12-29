@@ -1,5 +1,6 @@
 #include "game/PackSource.h"
 
+#include "core/java/PackVersion.h"
 #include "core/java/ZipAssets.h"
 
 
@@ -121,9 +122,7 @@ private:
     std::string                      mPrefix;
 };
 
-// The resource pack format whose overlays apply: Java 1.21.11's, the version the built-in
-// vanilla files are of.
-constexpr int kJavaFormat = 75;
+using java::kJavaFormat; // the format whose overlays apply
 
 // The overlay folders a Java pack's pack.mcmeta gives this version, the topmost first. (The later
 // an entry stands in the file, the higher it lies.)

@@ -1,4 +1,5 @@
 #include "core/java/Profiles.h"
+#include "core/java/PackVersion.h"
 
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -64,46 +65,8 @@ std::string bytesOf(fs::path const& file) {
     return data;
 }
 
-int major(Json const& value) {
-    if (value.is_number_integer()) return value.get<int>();
-    if (value.is_array() && !value.empty() && value[0].is_number_integer()) return value[0].get<int>();
-    return 0;
-}
-
-// supported_formats 的数组写法是 [min, max]（例如 [1, 9999]）：上界在最后一个整数，
-// 不能沿用 major() 取首个元素的含义。
-int lastInteger(Json const& value) {
-    if (value.is_number_integer()) return value.get<int>();
-    if (value.is_array())
-        for (auto it = value.rbegin(); it != value.rend(); ++it)
-            if (it->is_number_integer()) return it->get<int>();
-    return 0;
-}
-
 int packFormat(std::optional<std::string> const& metadata) {
-    if (!metadata) return 0;
-    auto doc = Json::parse(*metadata, nullptr, false, true);
-    if (!doc.is_object() || !doc.contains("pack") || !doc["pack"].is_object()) return 0;
-    auto const& pack = doc["pack"];
-    // 资源包的可选 supported_formats/max_format 是兼容范围；选档取它能支持的最高 Java
-    // 版本。像 Cube Conception 这类旧 pack_format=15、supported_formats=[1,9999] 的包
-    // 实际包含 1.21.4+ 方块，按 15 选成 1.20.1 会让 CTM connectBlocks 找不到 pale_oak。
-    if (pack.contains("max_format")) if (int f = major(pack["max_format"]); f > 0) return f;
-    if (pack.contains("supported_formats")) {
-        auto const& range = pack["supported_formats"];
-        if (range.is_object()) {
-            for (auto key : {"max_inclusive", "max_format"})
-                if (range.contains(key)) if (int f = major(range[key]); f > 0) return f;
-        } else if (int f = lastInteger(range); f > 0) {
-            return f;
-        }
-    }
-    for (auto key : {"pack_format", "min_format"})
-        if (pack.contains(key)) if (int f = major(pack[key]); f > 0) return f;
-    if (pack.contains("supported_formats") && pack["supported_formats"].is_object()
-        && pack["supported_formats"].contains("min_inclusive"))
-        return major(pack["supported_formats"]["min_inclusive"]);
-    return 0;
+    return metadata ? java::packFormat(Json::parse(*metadata, nullptr, false, true)) : 0;
 }
 
 Version choose(std::vector<Version> const& versions, int format) {

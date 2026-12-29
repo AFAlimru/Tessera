@@ -138,18 +138,53 @@ void footer(ImDrawList* dl, ImVec2 min, ImVec2 max, bool closed, int bring) {
     else if (closed || cancel) finish(false);
 }
 
+// Over everything else, which takes no clicks meanwhile.
+void confirmBox(ImVec2 display) {
+    auto const it = std::ranges::find(view.local.off, view.confirm.name, &Pack::name);
+    if (it == view.local.off.end()) {
+        view.confirm = {};
+        return;
+    }
+    std::string const text = filled(T().oldBody, {it->title, it->oldVersion});
+    ImGui::SetNextWindowPos({0, 0});
+    ImGui::SetNextWindowSize(display);
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) return confirmEnable(false);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+    ImGui::SetNextWindowFocus();
+    ImGui::Begin("##tessera_confirm", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground);
+    ImGui::PopStyleVar();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled({0, 0}, display, col::Dim);
+    ImFont*      bold   = fonts::bold() ? fonts::bold() : ImGui::GetFont();
+    float const  pad    = s(20), width = std::min(display.x - s(48), s(560)), wrap = width - pad * 2;
+    float const  textH  = ImGui::CalcTextSize(text.c_str(), nullptr, false, wrap).y;
+    float const  height = pad + bold->FontSize + s(12) + textH + s(20) + s(42) + pad;
+    ImVec2 const min{(display.x - width) * 0.5f, (display.y - height) * 0.5f};
+    ore::panel(dl, min, {min.x + width, min.y + height}, col::Panel, true);
+    dl->AddText(bold, bold->FontSize, {min.x + pad, min.y + pad}, col::Text, T().oldTitle);
+    dl->AddText(nullptr, 0, {min.x + pad, min.y + pad + bold->FontSize + s(12)}, col::Text, text.c_str(), nullptr, wrap);
+    ImGui::SetCursorScreenPos({min.x + width - pad - s(260), min.y + height - pad - s(42)});
+    bool const no = ore::button("##no", T().cancel, ore::Variant::Secondary, {s(120), s(42)});
+    ImGui::SameLine(0, s(20));
+    bool const yes = ore::button("##yes", T().oldYes, ore::Variant::Primary, {s(120), s(42)});
+    ImGui::End();
+    if (yes || no) confirmEnable(yes);
+}
+
 } // namespace
 
 void render() {
     ImGuiIO& io = ImGui::GetIO();
     CURSORINFO ci{sizeof(ci)};
     io.MouseDrawCursor = GetCursorInfo(&ci) && !(ci.flags & CURSOR_SHOWING);
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && ImGui::GetActiveID() == 0) {
+    bool const asking = !view.confirm.name.empty(); // the keys are for the question then
+    if (!asking && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && ImGui::GetActiveID() == 0) {
         if (view.help) view.help = false;
         else return finish(false);
     }
-    if (ImGui::IsKeyPressed(ImGuiKey_Tab, false) && ImGui::GetActiveID() == 0) view.tab ^= 1;
-    if (io.KeyCtrl) {
+    if (!asking && ImGui::IsKeyPressed(ImGuiKey_Tab, false) && ImGui::GetActiveID() == 0) view.tab ^= 1;
+    if (!asking && io.KeyCtrl) {
         int const now = zoomIndex();
         if (io.MouseWheel != 0) chooseZoom(now + (io.MouseWheel > 0 ? 1 : -1));
         else if (ImGui::IsKeyPressed(ImGuiKey_Equal, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadAdd, false)) chooseZoom(now + 1);
@@ -174,5 +209,6 @@ void render() {
     bool const closed = header(dl, min, max);
     int const  bring = body(dl, min, max);
     footer(dl, min, max, closed, bring);
+    if (asking) confirmBox(display);
 }
 } // namespace tessera::ui::menu

@@ -171,7 +171,7 @@ target("sg_test")
     add_defines("NOMINMAX", "UNICODE")
     add_deps("tessera_tool_data")
     linkStructGen()
-    add_files("tools/sg_test/main.cpp", "src/core/java/Mappings.cpp", "src/core/java/Profiles.cpp")
+    add_files("tools/sg_test/main.cpp", "src/core/java/Mappings.cpp", "src/core/java/PackVersion.cpp", "src/core/java/Profiles.cpp")
     add_includedirs("src")
     add_packages("nlohmann_json", "zlib")
 
@@ -181,7 +181,7 @@ target("pack_menu_test")
     set_languages("c++20")
     add_cxflags("/utf-8", "/EHs")
     add_defines("NOMINMAX", "UNICODE")
-    add_files("tools/pack_menu_test/main.cpp", "src/core/java/Image.cpp", "src/core/java/ZipAssets.cpp",
+    add_files("tools/pack_menu_test/main.cpp", "src/core/java/Image.cpp", "src/core/java/PackVersion.cpp", "src/core/java/ZipAssets.cpp",
               "src/game/PackCatalog.cpp", "src/game/PackSource.cpp", "src/game/PackAssets.cpp",
               "src/ui/MenuWork.cpp", "src/ui/MenuMetrics.cpp", "src/ui/PackScreen.cpp", "src/ui/PackRows.cpp",
               "src/ui/PackTexts.cpp", "src/ui/PackView.cpp", "src/ui/OreTheme.cpp", "src/ui/Fonts.cpp")

@@ -17,6 +17,7 @@ namespace tessera::game::catalog {
 // 纯数据快照，可跨线程移交。stamp 同时标识包来源、说明文件和当前生效的图标。
 struct Row {
     std::string   name, title, description;
+    std::string   oldVersion; // a Java pack for an older Minecraft: the version it is for
     bool          on{}, javaEdition{};
     std::uint64_t stamp{};
 };

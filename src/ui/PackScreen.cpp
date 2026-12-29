@@ -39,7 +39,8 @@ bool matchesPreview(Page const& page, game::catalog::Snapshot const& data) {
     if (page.status != Status::Checking || page.on.size() + page.off.size() != data.rows.size()) return false;
     auto const same = [](Pack const& pack, game::catalog::Row const& row) {
         return pack.stamp == row.stamp && pack.name == row.name && pack.title == row.title
-            && pack.description == row.description && pack.javaEdition == row.javaEdition;
+            && pack.description == row.description && pack.javaEdition == row.javaEdition
+            && pack.oldVersion == row.oldVersion;
     };
     size_t onIndex = 0;
     std::vector<bool> seenOff(page.off.size(), false);
@@ -83,7 +84,8 @@ void accept(game::catalog::Snapshot data) {
         fonts::note(row.title);
         fonts::note(row.description);
         (row.on ? page.on : page.off).push_back({{}, std::move(row.name), std::move(row.title),
-                                                  std::move(row.description), row.stamp, false, false, row.javaEdition});
+                                                  std::move(row.description), row.stamp, false, false, row.javaEdition, false,
+                                                  std::move(row.oldVersion)});
     }
     std::ranges::stable_sort(page.off, {}, &Pack::name);
     fonts::note(view.skipped);
@@ -193,6 +195,7 @@ bool previewable(Page const& page) {
 void openView() {
     auto const generation = game::folderpacks::generation();
     view.help = view.requestedGlobal = false;
+    view.confirm = {};
     view.global = {};
     if (openedGeneration == generation && previewable(view.local)) {
         view.local.status = Status::Checking;

@@ -1,4 +1,5 @@
 // 运行真实的 ImGui 菜单、列表、后台 I/O、解码与会话；只替换游戏和显卡边界。
+#include "core/java/PackVersion.h"
 #include "core/java/ZipAssets.h"
 #include "game/Engine.h"
 #include "game/FolderPacks.h"
@@ -10,6 +11,7 @@
 #include "ui/Overlay.h"
 #include "ui/PackView.h"
 #include "ui/UiCommon.h"
+#include <nlohmann/json.hpp>
 #include <imgui_internal.h>
 
 #include <algorithm>
@@ -358,6 +360,42 @@ void checkClose() {
     tick();
     check(bridge::takeGraphicsFailure() && !bridge::takeGraphicsFailure(), "fallback once");
 }
+
+// Packs for an older Minecraft are named so, and switched on only after a yes.
+void checkOlder() {
+    using ui::menu::view;
+    auto const older = [](char const* text) { return java::olderVersion(nlohmann::json::parse(text)); };
+    check(older(R"({"pack":{"pack_format":15}})") == "1.20.1" && older(R"({"pack":{"pack_format":3}})") == "1.12.2"
+              && older(R"({"pack":{"min_format":[65,0],"max_format":[69,0]}})") == "1.21.10",
+          "older versions");
+    check(older(R"({"pack":{"pack_format":75}})").empty() && older(R"({"pack":{"pack_format":104}})").empty()
+              && older(R"({"pack":{"pack_format":15,"supported_formats":[15,999]}})").empty()
+              && older(R"({"pack":{"pack_format":15,"supported_formats":{"min_inclusive":15,"max_inclusive":99}}})").empty()
+              && older(R"({"pack":{}})").empty() && older(R"({"pack":{"pack_format":"x"}})").empty() && older("[]").empty(),
+          "packs that are not older");
+
+    auto const pack = game::folderpacks::folder() / "old-java";
+    fs::create_directories(pack / "assets/minecraft");
+    write(pack / "pack.mcmeta", R"({"pack":{"pack_format":15,"description":"old"}})");
+    begin(); tick();
+    until([] { return view.editable(); });
+    auto const here = [](auto const& list) { return std::ranges::find(list, "old-java", &ui::menu::Pack::name) != list.end(); };
+    auto const it = std::ranges::find(view.local.off, "old-java", &ui::menu::Pack::name);
+    check(it != view.local.off.end() && it->oldVersion == "1.20.1", "older pack marked");
+    check(std::ranges::count_if(view.local.off, [](auto const& p) { return !p.oldVersion.empty(); }) == 1, "only that one");
+    view.confirm = {"old-java", 0};
+    tick(); tick();
+    check(here(view.local.off) && !view.confirm.name.empty(), "waits for the answer");
+    ui::menu::confirmEnable(false);
+    tick();
+    check(here(view.local.off) && view.confirm.name.empty(), "no: stays off");
+    view.confirm = {"old-java", 99};
+    ui::menu::confirmEnable(true);
+    tick();
+    check(!here(view.local.off) && view.local.on.back().name == "old-java", "yes: switched on");
+    cancel();
+    std::clog << "PASS: packs for an older Minecraft\n";
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -388,7 +426,7 @@ int main(int argc, char** argv) {
         }
         begin(); tick(); until([] { return ui::menu::view.editable(); }); cancel();
         fixture(); checkCatalog(); checkVisible(2, true); checkSlotFullRetry(); checkScrolling();
-        checkGlobalBeforeFolder(); checkDiscardedDraft(); checkChangedFolder(); checkGlobal(); checkClose();
+        checkGlobalBeforeFolder(); checkDiscardedDraft(); checkChangedFolder(); checkGlobal(); checkClose(); checkOlder();
         write(root / "data/settings.json", R"({"packScreenLanguage":"ja"})");
         screen::init(root / "data/settings.json");
         check(screen::language() == 3, "Japanese saved");

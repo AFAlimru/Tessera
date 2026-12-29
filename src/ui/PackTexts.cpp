@@ -1,4 +1,5 @@
 #include "ui/PackTexts.h"
+#include "ui/PackView.h"
 #include "ui/UiCommon.h"
 #include "ui/Fonts.h"
 #include "ui/PackScreen.h"
@@ -54,6 +55,10 @@ constexpr Texts kTexts[] = {
         "載入畫面",
         "重新載入材質包時用載入畫面蓋住遊戲（關掉就直接看著它載入）",
         "介面大小（Ctrl +／Ctrl −，或 Ctrl＋滾輪；Ctrl 0 還原）",
+        "為 Minecraft {} 製作\n版本較舊，可能會出錯",
+        "確定要啟用這個材質包嗎？",
+        "「{}」是為舊版 Minecraft（{}）製作的，可能無法正常顯示。",
+        "啟用",
     },
     {
         "资源包",
@@ -94,6 +99,10 @@ constexpr Texts kTexts[] = {
         "加载画面",
         "重新加载资源包时用加载画面盖住游戏（关掉就直接看着它加载）",
         "界面大小（Ctrl +／Ctrl −，或 Ctrl＋滚轮；Ctrl 0 还原）",
+        "为 Minecraft {} 制作\n版本较旧，可能会出错",
+        "确定要启用这个资源包吗？",
+        "“{}”是为旧版 Minecraft（{}）制作的，可能无法正常显示。",
+        "启用",
     },
     {
         "Resource Packs",
@@ -134,6 +143,10 @@ constexpr Texts kTexts[] = {
         "Loading Screen",
         "Cover the game with a loading screen while resource packs reload (off: watch it reload)",
         "Interface size (Ctrl + / Ctrl -, or Ctrl + mouse wheel; Ctrl 0 resets it)",
+        "Made for Minecraft {}\nOlder version, may not work",
+        "Enable this pack?",
+        "\"{}\" was made for an older version of Minecraft ({}) and may not work correctly.",
+        "Enable",
     },
     {
         "リソースパック",
@@ -174,6 +187,10 @@ constexpr Texts kTexts[] = {
         "ロード画面",
         "リソースパックの再読み込み中、ゲームをロード画面で覆う（オフ：そのまま読み込みを見る）",
         "画面の大きさ（Ctrl +／Ctrl −、または Ctrl＋ホイール。Ctrl 0 で元に戻す）",
+        "Minecraft {} 用\n古い版のため不具合の可能性あり",
+        "このパックを有効にしますか？",
+        "「{}」は古いバージョンの Minecraft（{}）用です。正しく表示されないことがあります。",
+        "有効にする",
     },
 };
 std::atomic<int> gLang{0};
@@ -269,6 +286,19 @@ float screenScale(float width, float height) {
     return std::round(scale * 20.0f) / 20.0f;
 }
 
+std::string filled(char const* text, std::initializer_list<std::string_view> values) {
+    std::string out;
+    auto        next = values.begin();
+    for (std::string_view rest = text; !rest.empty();) {
+        auto const at = next == values.end() ? std::string_view::npos : rest.find("{}");
+        out += rest.substr(0, at);
+        if (at == std::string_view::npos) break;
+        out += *next++;
+        rest.remove_prefix(at + 2);
+    }
+    return out;
+}
+
 char const* statusText(bool failed) {
     return (failed ? kFailed : kPending)[packscreen::language()];
 }
@@ -286,7 +316,7 @@ std::vector<std::string> allStrings() {
     for (auto const& t : kTexts)
         for (char const* s : {t.title, t.available, t.selected, t.emptyFolder, t.skipped, t.noneOn, t.allOn, t.openFolder, t.cancel,
                               t.done, t.note, t.noDesc, t.tabFolder, t.tabGlobal, t.globalOff, t.globalOn, t.globalNone,
-                              t.globalRest, t.globalNote, t.badge, t.badgeIn, t.badgeJava, t.javaNote, t.copyNote, t.copy, t.move, t.copyTip, t.moveTip, t.moveWarn, t.helpTitle, t.help, t.loading, t.loadingTip, t.zoomTip})
+                              t.globalRest, t.globalNote, t.badge, t.badgeIn, t.badgeJava, t.javaNote, t.copyNote, t.copy, t.move, t.copyTip, t.moveTip, t.moveWarn, t.helpTitle, t.help, t.loading, t.loadingTip, t.zoomTip, t.oldRow, t.oldTitle, t.oldBody, t.oldYes})
             out.emplace_back(s);
     return out;
 }

@@ -37,6 +37,10 @@ struct Texts {
     char const* loading;
     char const* loadingTip;
     char const* zoomTip;
+    char const* oldRow;      // under the name of a pack for an older Minecraft; {}: its version
+    char const* oldTitle;    // asked when such a pack is switched on
+    char const* oldBody;     // {}: the pack, its version
+    char const* oldYes;
 };
 Texts const& T();
 std::array<char const*, 4> titles();

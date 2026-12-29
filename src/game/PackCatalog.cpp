@@ -1,4 +1,5 @@
 #include "game/PackCatalog.h"
+#include "core/java/PackVersion.h"
 #include "game/PackSource.h"
 #include <nlohmann/json.hpp>
 
@@ -40,6 +41,7 @@ void describe(ps::Source const& src, Row& row, std::string& uuid) {
         auto const& meta = src.javaMetadata;
         if (meta && meta->contains("pack") && (*meta)["pack"].contains("description"))
             row.description = flatten((*meta)["pack"]["description"]);
+        if (meta) row.oldVersion = java::olderVersion(*meta);
         return;
     }
     auto const text = src.assets->read("manifest.json");
@@ -103,7 +105,7 @@ Snapshot Index::refresh(std::stop_token stop) {
         // 即使说明未变，独立替换 pack.png 也必须触发缩略图失效。
         item.row.stamp = stamp(src, path, raw);
         if (!item.uuid.empty()) snapshot.ids.insert(item.uuid);
-        auto const cost = e.name.size() * 2 + item.row.title.size() + item.row.description.size() + item.uuid.size();
+        auto const cost = e.name.size() * 2 + item.row.title.size() + item.row.description.size() + item.row.oldVersion.size() + item.uuid.size();
         if (next.size() < kCacheRows && cost <= budget) {
             budget -= cost;
             next.emplace(e.name, item);
