@@ -130,7 +130,7 @@ uint64_t RuleSet::lookHash(std::string_view name, std::string_view key, int64_t 
         }
         if (r.geometry)
             for (auto const& q : *r.geometry)
-                text(q.texture), num(q.pos), num(q.uv), num(q.dir), num(q.cull), num(q.shade), num(q.tint), num(q.tintColor);
+                text(q.texture), num(q.pos), num(q.uv), num(q.dir), num(q.cull), num(q.shade), num(q.tint), num(q.tintColor), num(q.light);
     }
     return h;
 }
@@ -277,6 +277,7 @@ size_t addRules(RuleSet& set, std::string_view text) {
                 q.shade = jq.value("s", true);
                 q.tint  = int8_t(jq.value("ti", -1));
                 q.tintColor = jq.value("tc", -1);
+                q.light     = int8_t(std::clamp(jq.value("l", 0), 0, 15));
                 quads->push_back(std::move(q));
             }
             if (!quads->empty()) r.geometry = std::move(quads);

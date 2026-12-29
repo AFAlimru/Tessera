@@ -1,6 +1,7 @@
 #include "core/java/JavaPack.h"
 #include "core/java/Thumbnail.h"
 
+#include <array>
 #include <cstring>
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -55,6 +56,29 @@ std::string encodePng(Image const& image) {
         },
         &out, image.width, image.height, 4, image.pixels.data(), image.width * 4
     );
+    return out;
+}
+
+Image halved(Image const& image, bool data) {
+    Image out{image.width / 2, image.height / 2, {}};
+    if (out.empty()) return image;
+    out.pixels.resize(size_t(out.width) * size_t(out.height));
+    for (int y = 0; y < out.height; ++y)
+        for (int x = 0; x < out.width; ++x) {
+            std::array<uint32_t, 4> const from{image.at(x * 2, y * 2), image.at(x * 2 + 1, y * 2), image.at(x * 2, y * 2 + 1), image.at(x * 2 + 1, y * 2 + 1)};
+            uint32_t alpha = 0, solid = 0, clear = 0, pixel = 0;
+            for (uint32_t const p : from) alpha += p >> 24, solid += p >> 24 == 255, clear += p >> 24 == 0;
+            for (int shift = 0; shift < 24; shift += 8) {
+                uint32_t sum = 0, weight = 0;
+                for (uint32_t const p : from) {
+                    uint32_t const w = data || !alpha ? 1 : p >> 24;
+                    sum += ((p >> shift) & 0xFF) * w, weight += w;
+                }
+                pixel |= (sum + weight / 2) / weight << shift;
+            }
+            uint32_t const a = !data && solid + clear == 4 ? (solid >= 2 ? 255 : 0) : (alpha + 2) / 4;
+            out.pixels[size_t(y) * size_t(out.width) + size_t(x)] = pixel | a << 24;
+        }
     return out;
 }
 

@@ -58,6 +58,7 @@ struct Node {
     std::vector<std::pair<float, NodePtr>>               entries;   // Range: threshold -> model, ascending
     float                                               scale     = 1.f;
     bool                                                normalize = true;
+    bool                                                remaining = false; // use_duration: counted down
 };
 
 struct Definition {
@@ -92,6 +93,8 @@ struct Context {
     int               maxStack       = 64;
     bool              anyEnchantment = false;
     std::optional<float> live;                 // compass and time, 0..1 as Java has them
+    std::optional<float> drawn;                // a bow or crossbow being drawn: how far, 0..1
+    bool                 cast = false;         // a fishing rod with its line out
 };
 
 // The model set for a stack, or nullopt when the tree ends in something unsupported, or in

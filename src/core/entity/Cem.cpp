@@ -649,36 +649,6 @@ Script script(Model const& m, std::string const& prefix, std::optional<double> c
 
 // ---- pictures ------------------------------------------------------------------------------------------------------
 
-// Bedrock's few .tga files (24 or 32 bits a pixel, plain or run-length packed).
-std::optional<java::Image> decodeTga(std::string const& s) {
-    if (s.size() < 18) return std::nullopt;
-    auto     at   = [&](size_t i) { return uint32_t(uint8_t(s[i])); };
-    uint32_t type = at(2), w = at(12) | at(13) << 8, h = at(14) | at(15) << 8, bits = at(16);
-    if ((type != 2 && type != 10) || (bits != 24 && bits != 32) || !w || !h || w > 8192 || h > 8192 || at(1)) return std::nullopt;
-    java::Image img;
-    img.width = int(w), img.height = int(h);
-    img.pixels.resize(size_t(w) * h);
-    size_t const n = bits / 8;
-    size_t       p = 18 + at(0), i = 0;
-    auto         pixel = [&](size_t q) { return at(q + 2) | at(q + 1) << 8 | at(q) << 16 | (n == 4 ? at(q + 3) : 255u) << 24; };
-    while (i < img.pixels.size()) {
-        size_t run = 1;
-        bool   same = false;
-        if (type == 10) {
-            if (p >= s.size()) return std::nullopt;
-            same = at(p) & 128;
-            run  = (at(p++) & 127) + 1;
-        }
-        for (size_t k = 0; k < run && i < img.pixels.size(); ++k, ++i) {
-            if (p + n > s.size()) return std::nullopt;
-            size_t const y = (at(17) & 32) ? i / w : h - 1 - i / w;
-            img.pixels[y * w + i % w] = pixel(p);
-            if (!same || k + 1 == run) p += n;
-        }
-    }
-    return img;
-}
-
 // Bedrock draws a sheep and its wool from one picture (the wool below), and dyes it where the
 // picture is opaque; Java has a picture for each.
 std::optional<std::string> sheepTexture(Source const& source, Read const& vanilla) {
@@ -971,6 +941,53 @@ void convertMob(Mob const& mob, Source const& source, Read const& vanilla, Conve
 }
 
 } // namespace
+
+// Bedrock's few .tga files (24 or 32 bits a pixel, plain or run-length packed).
+std::optional<java::Image> decodeTga(std::string const& s) {
+    if (s.size() < 18) return std::nullopt;
+    auto     at   = [&](size_t i) { return uint32_t(uint8_t(s[i])); };
+    uint32_t type = at(2), w = at(12) | at(13) << 8, h = at(14) | at(15) << 8, bits = at(16);
+    if ((type != 2 && type != 10) || (bits != 24 && bits != 32) || !w || !h || w > 8192 || h > 8192 || at(1)) return std::nullopt;
+    java::Image img;
+    img.width = int(w), img.height = int(h);
+    img.pixels.resize(size_t(w) * h);
+    size_t const n = bits / 8;
+    size_t       p = 18 + at(0), i = 0;
+    auto         pixel = [&](size_t q) { return at(q + 2) | at(q + 1) << 8 | at(q) << 16 | (n == 4 ? at(q + 3) : 255u) << 24; };
+    while (i < img.pixels.size()) {
+        size_t run = 1;
+        bool   same = false;
+        if (type == 10) {
+            if (p >= s.size()) return std::nullopt;
+            same = at(p) & 128;
+            run  = (at(p++) & 127) + 1;
+        }
+        for (size_t k = 0; k < run && i < img.pixels.size(); ++k, ++i) {
+            if (p + n > s.size()) return std::nullopt;
+            size_t const y = (at(17) & 32) ? i / w : h - 1 - i / w;
+            img.pixels[y * w + i % w] = pixel(p);
+            if (!same || k + 1 == run) p += n;
+        }
+    }
+    return img;
+}
+
+std::vector<std::string> sheepFiles(std::string const& bedrock) {
+    std::vector<std::string> out;
+    auto const add = [&](std::initializer_list<char const*> names) {
+        for (auto const* n : names) out.push_back(std::string(kTextures) + "sheep/" + n + ".png");
+    };
+    if (bedrock == "textures/entity/sheep/sheep") add({"sheep", "sheep_wool", "sheep_fur"});
+    if (bedrock == "textures/entity/sheep/sheep_baby") add({"sheep_baby", "sheep_wool_baby"});
+    return out;
+}
+
+std::optional<std::string> sheepPicture(std::string const& bedrock, java::Assets const& packs, Read const& vanilla) {
+    bool any = false;
+    for (auto const& file : sheepFiles(bedrock)) any |= packs.read(file).has_value();
+    if (!any) return std::nullopt;
+    return bedrock.ends_with("_baby") ? babySheepTexture(Source(packs), vanilla) : sheepTexture(Source(packs), vanilla);
+}
 
 bool hasModels(java::Assets const& packs) {
     for (auto f : kFolders)

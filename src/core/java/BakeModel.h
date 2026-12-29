@@ -30,15 +30,16 @@ struct Face {
 };
 
 struct Turn {
-    double angle   = 0;
-    char   axis    = 'y';
+    double x = 0, y = 0, z = 0; // degrees
     bool   rescale = false;
+    bool   turns() const { return x != 0 || y != 0 || z != 0; }
     P3     origin{8, 8, 8}; // Java 模型中心，像素单位
 };
 
 struct Element {
     P3                                        from, to;
     bool                                      shade = true;
+    int                                       light = 0; // "light_emission": drawn at least this bright
     std::optional<Turn>                       turn;
     std::vector<std::pair<std::string, Face>> faces; // 文件顺序
 };
@@ -55,6 +56,7 @@ struct Model {
     std::string                                  guiLight;
     // 每种展示场景分别继承旋转、位移和缩放。
     std::map<std::string, std::array<double, 9>> display;
+    bool                                         packShape = false; // the elements are from a pack's file, not Java's own
 };
 
 struct MissingModel {
@@ -64,7 +66,10 @@ struct MissingModel {
 using ModelPtr = std::shared_ptr<Model const>;
 using ParentLookup = std::function<ModelPtr(std::string const&)>;
 
+// A model's or texture's name without "minecraft:" (a pack's own namespace stays: "mypack:block/x").
 std::string stripNs(std::string_view name);
+// The file such a name means: assetFile("textures", "block/x", ".png").
+std::string assetFile(std::string_view folder, std::string_view name, std::string_view extension);
 std::optional<std::string> resolveRef(Model const& model, std::string ref);
 
 // 按名加载允许原版及内置回退；CIT 指定的文件只能来自当前包。

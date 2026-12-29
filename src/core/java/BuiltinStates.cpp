@@ -202,6 +202,15 @@ bool wornArmour(View item) { // what can have a trim
     return false;
 }
 
+// A bow or crossbow: at rest, and drawn in three steps.
+std::string drawnText(View item, View property, View scale, View second, View third) {
+    return std::format(R"({{"type":"condition","property":"using_item","on_false":{{"type":"model","model":"item/{0}"}},)"
+                       R"("on_true":{{"type":"range_dispatch","property":"{1}","scale":{2},"entries":[)"
+                       R"({{"threshold":{3},"model":{{"type":"model","model":"item/{0}_pulling_1"}}}},)"
+                       R"({{"threshold":{4},"model":{{"type":"model","model":"item/{0}_pulling_2"}}}}],)"
+                       R"("fallback":{{"type":"model","model":"item/{0}_pulling_0"}}}}}})", item, property, scale, second, third);
+}
+
 std::string itemText(View item, View rule) {
     for (View prefix : {View("waxed_"), View("infested_")})
         if (item.starts_with(prefix)) item.remove_prefix(prefix.size());
@@ -210,7 +219,11 @@ std::string itemText(View item, View rule) {
         return R"({"model":{"type":"select","property":"charge_type","cases":[)"
                R"({"when":"arrow","model":{"type":"model","model":"item/crossbow_arrow"}},)"
                R"({"when":"rocket","model":{"type":"model","model":"item/crossbow_firework"}}],)"
-               R"("fallback":{"type":"model","model":"item/crossbow"}}})";
+               R"("fallback":)" + drawnText("crossbow", "crossbow/pull", "1", "0.58", "1") + "}}";
+    if (item == "bow") return "{\"model\":" + drawnText("bow", "use_duration", "0.05", "0.65", "0.9") + "}";
+    if (item == "fishing_rod")
+        return R"({"model":{"type":"condition","property":"fishing_rod/cast",)"
+               R"("on_true":{"type":"model","model":"item/fishing_rod_cast"},"on_false":{"type":"model","model":"item/fishing_rod"}}})";
     if (item == "wolf_armor")
         return R"({"model":{"type":"condition","property":"has_component","component":"dyed_color",)"
                R"("on_true":{"type":"model","model":"item/wolf_armor_dyed","tints":[{"type":"constant","value":16777215},{"type":"dye","default":0}]},)"

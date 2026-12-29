@@ -118,6 +118,25 @@ UvRect rectOf(std::string const& name) {
 // The atlas's "missing texture" rect, so unknown names are not taken as real.
 UvRect missingRect() { return rectOf("tessera_definitely_not_a_texture"); }
 
+// Calls back with each "key=value" of a table text; false stops it.
+template <class F>
+bool eachPair(std::string_view text, F&& f) {
+    while (!text.empty()) {
+        auto const end = std::min(text.find(','), text.size());
+        auto const one = text.substr(0, end);
+        text.remove_prefix(std::min(end + 1, text.size()));
+        if (auto const eq = one.find('='); eq != one.npos && !f(one.substr(0, eq), one.substr(eq + 1))) return false;
+    }
+    return true;
+}
+
+// Does a table row's Java state satisfy the match's properties? Ones the row does not mention do.
+bool rowAllows(std::string_view props, core::BlockMatch const& m) {
+    return eachPair(props, [&](std::string_view key, std::string_view value) {
+        return std::ranges::all_of(m.props, [&](auto const& p) { return p.first != key || std::ranges::find(p.second, value) != p.second.end(); });
+    });
+}
+
 std::vector<std::string> bedrockNamesOf(core::BlockMatch const& m) {
     std::set<std::string> out;
     auto const            snapshot = java::mappings();
@@ -126,17 +145,7 @@ std::vector<std::string> bedrockNamesOf(core::BlockMatch const& m) {
     if (it == table.end()) return {};
     for (auto const& [props, row] : it->second) {
         // Keep rows whose Java properties satisfy the match's property filters.
-        bool ok = true;
-        for (auto const& [key, values] : m.props) {
-            std::string const needle = key + "=";
-            auto              at     = props.find(needle);
-            if (at != std::string::npos && at != 0 && props[at - 1] != ',') at = std::string::npos;
-            if (at == std::string::npos) continue; // the table row does not mention it
-            auto const end   = props.find(',', at);
-            auto const value = props.substr(at + needle.size(), end == std::string::npos ? std::string::npos : end - at - needle.size());
-            if (std::find(values.begin(), values.end(), value) == values.end()) ok = false;
-        }
-        if (ok && !row.name.empty()) out.insert(row.name);
+        if (!row.name.empty() && rowAllows(props, m)) out.insert(row.name);
     }
     return {out.begin(), out.end()};
 }
@@ -183,6 +192,7 @@ struct BlockNames {
     std::uint64_t blocksGeneration{};
     unsigned depth{};
     std::unordered_map<Block const*, std::string> names;
+    std::map<std::pair<core::BlockMatch const*, Block const*>, bool> states; // stateAllows()
 };
 thread_local BlockNames tCache;
 std::atomic<uint64_t> gBlocksGeneration{1}; // 方块可能整批换代时递增（名字缓存按地址记）
@@ -192,7 +202,7 @@ struct NameScope {
     NameScope() {
         auto const blocks = gBlocksGeneration.load(std::memory_order_acquire);
         if (tCache.depth++ == 0 && (tCache.revision != tCache.reader.revision || tCache.blocksGeneration != blocks)) {
-            tCache.names.clear();
+            tCache.names.clear(), tCache.states.clear();
             tCache.revision = tCache.reader.revision;
             tCache.blocksGeneration = blocks;
         }
@@ -204,7 +214,7 @@ struct NameScope {
 void forgetOldBlocks() {
     if (tCache.depth != 0) return; // 嵌套查询由外层 NameScope 负责，别让外层还引用着的名字失效
     if (auto const now = gBlocksGeneration.load(std::memory_order_acquire); tCache.blocksGeneration != now) {
-        tCache.names.clear();
+        tCache.names.clear(), tCache.states.clear();
         tCache.blocksGeneration = now;
     }
 }
@@ -218,6 +228,36 @@ std::string const& nameOf(Block const& block) {
             if (it->second.starts_with("minecraft:")) it->second = it->second.substr(10);
         } catch (...) {}
     }
+    return it->second;
+}
+
+// Can this block be one of the Java states the match names ("oak_stairs:half=top")? As the block
+// table pairs them; what Bedrock has no state for does not decide (snowy: javaStatesMatch).
+bool stateAllows(core::BlockMatch const& m, Block const& block) {
+    auto [it, inserted] = tCache.states.try_emplace({&m, &block}, true);
+    if (!inserted) return it->second;
+    try {
+        std::map<std::string, std::string, std::less<>> have;
+        auto const& nbt = block.mSerializationId.get();
+        if (nbt.contains("states") && nbt.at("states").hold(Tag::Compound))
+            for (auto const& [key, value] : nbt.at("states").get<CompoundTag>()) switch (value.getId()) {
+                case Tag::Byte: have[key] = value.get<ByteTag>().data ? "true" : "false"; break;
+                case Tag::Int: have[key] = std::to_string(value.get<IntTag>().data); break;
+                case Tag::String: have[key] = value.get<StringTag>(); break;
+                default: break;
+                }
+        auto const table = java::mappings();
+        auto const rows  = table->find(m.name);
+        if (rows == table->end()) return true;
+        std::string const& name = nameOf(block);
+        it->second = std::ranges::any_of(rows->second, [&](auto const& row) {
+            return (!row.first.empty() || rows->second.size() == 1) && row.second.name == name && rowAllows(row.first, m)
+                && eachPair(row.second.states, [&](std::string_view key, std::string_view value) {
+                       auto const at = have.find(key);
+                       return at == have.end() || at->second == value;
+                   });
+        });
+    } catch (...) {}
     return it->second;
 }
 
@@ -457,7 +497,8 @@ void writeQuads(Tessellator& tess, size_t q, V3 const& origin, Side facing, std:
 
 // Java states a Bedrock block has no counterpart for, worked out from the world.
 // Unknown ones are taken as matching.
-bool javaStatesMatch(core::BlockMatch const& m, BlockSource& region, BlockPos const& p) {
+bool javaStatesMatch(core::BlockMatch const& m, Block const& block, BlockSource& region, BlockPos const& p) {
+    if (!stateAllows(m, block)) return false;
     for (auto const& [key, values] : m.props) {
         std::string actual;
         if (key == "snowy") { // grass, podzol, mycelium: snow (or a snow layer) right above
@@ -472,12 +513,12 @@ bool javaStatesMatch(core::BlockMatch const& m, BlockSource& region, BlockPos co
 }
 
 bool statesOk(std::set<std::string> const& any, std::map<std::string, std::vector<core::BlockMatch const*>> const& states,
-              std::string const& name, BlockSource& region, BlockPos const& p) {
+              std::string const& name, Block const& block, BlockSource& region, BlockPos const& p) {
     if (any.contains(name)) return true;
     auto it = states.find(name);
     if (it == states.end()) return true; // matched another way (e.g. by texture)
     for (auto const* m : it->second)
-        if (javaStatesMatch(*m, region, p)) return true;
+        if (javaStatesMatch(*m, block, region, p)) return true;
     return false;
 }
 
@@ -486,7 +527,7 @@ uint8_t overlayNeighbours(Live const& live, Block const& self, BlockSource& regi
     for (size_t i = 0; i < 8; ++i) {
         if (&around.block(i) == &self) continue;
         std::string const& name = around.name(i);
-        bool hit = live.connectBlocks.contains(name) && statesOk(live.connectAny, live.connectStates, name, region, around.at(i));
+        bool hit = live.connectBlocks.contains(name) && statesOk(live.connectAny, live.connectStates, name, around.block(i), region, around.at(i));
         if (!hit && !live.connectTiles.empty())
             hit = std::ranges::any_of(live.connectTiles, [&, &t = around.texture(i)](UvRect const& r) { return sameRect(r, t); });
         // Any other block joins only when the rule names no neighbours at all. Names that are
@@ -842,6 +883,13 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
         return *biome;
     };
 
+    // The block's own rules, less those for another of its states.
+    static thread_local std::vector<Live const*> own;
+    own.clear();
+    if (byName != snap->byBlock.end())
+        for (int i : byName->second)
+            if (auto const& l = snap->live[size_t(i)]; statesOk(l.matchAny, l.matchStates, name, block, region, pos)) own.push_back(&l);
+
     std::vector<std::pair<Live const*, UvRect>> overlays;
     for (size_t q = begin; q + 4 <= end; q += 4) {
         V3 p[4];
@@ -897,14 +945,9 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
             if (!best || l.rule->weight > best->rule->weight) best = &l, source = src;
         };
         snap->byTile.visit(cu, cv, [&](size_t i, UvRect const& r) { consider(snap->live[i], r); });
-        if (byName != snap->byBlock.end()) {
-            std::optional<UvRect> faceSource;
-            for (int i : byName->second) {
-                auto const& l = snap->live[size_t(i)];
-                if (!statesOk(l.matchAny, l.matchStates, name, region, pos)) continue;
-                if (!faceSource) faceSource = faceTexture(block, int(face));
-                consider(l, *faceSource);
-            }
+        if (!own.empty()) {
+            UvRect const faceSource = faceTexture(block, int(face));
+            for (auto const* l : own) consider(*l, faceSource);
         }
         // Overlays first: they copy the quad as it is now (before a split moves it).
         // Not on grass blocks: their alpha is a tint mask, so an overlay's see-through
@@ -1079,8 +1122,8 @@ std::string queryFace(Block const& block, int face, std::uint8_t neighbours, int
                 // As statesOk, without a world: snow above is taken as not there.
                 auto const states = live.matchStates.find(name);
                 bool const ok     = live.matchAny.contains(name) || states == live.matchStates.end()
-                             || std::ranges::any_of(states->second, [](core::BlockMatch const* m) {
-                                    return std::ranges::all_of(m->props, [](auto const& p) {
+                             || std::ranges::any_of(states->second, [&](core::BlockMatch const* m) {
+                                    return stateAllows(*m, block) && std::ranges::all_of(m->props, [](auto const& p) {
                                         return p.first != "snowy" || std::ranges::find(p.second, "false") != p.second.end();
                                     });
                                 });

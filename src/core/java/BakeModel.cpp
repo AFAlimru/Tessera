@@ -3,6 +3,7 @@
 #include "core/java/BakeJson.h"
 #include "core/java/JavaPack.h"
 
+#include <algorithm>
 #include <format>
 
 namespace tessera::java::baking {
@@ -61,11 +62,16 @@ std::vector<Element> parseElements(Json const& list) {
         el.from  = vec(e.value("from", Json::array()));
         el.to    = vec(e.value("to", Json::array()));
         el.shade = e.value("shade", true);
+        el.light = std::clamp(e.value("light_emission", 0), 0, 15);
         if (auto r = e.find("rotation"); r != e.end() && r->is_object()) {
             Turn t;
-            t.angle   = r->value("angle", 0.0);
-            auto ax   = r->value("axis", std::string("y"));
-            t.axis    = ax.empty() ? 'y' : ax[0];
+            if (r->contains("axis") || r->contains("angle")) {
+                double const angle = r->value("angle", 0.0);
+                auto const   ax    = r->value("axis", std::string("y"));
+                (ax == "x" ? t.x : ax == "z" ? t.z : t.y) = angle;
+            } else { // since 1.21.11: about several axes
+                t.x = r->value("x", 0.0), t.y = r->value("y", 0.0), t.z = r->value("z", 0.0);
+            }
             t.rescale = r->value("rescale", false);
             if (auto o = r->find("origin"); o != r->end()) t.origin = vec(*o);
             el.turn = t;
@@ -98,8 +104,18 @@ std::string parentOf(Json const& j) {
 } // namespace
 
 std::string stripNs(std::string_view name) {
-    auto const colon = name.find(':');
-    return std::string(colon == std::string_view::npos ? name : name.substr(colon + 1));
+    if (name.starts_with("minecraft:")) name.remove_prefix(10);
+    else if (name.starts_with(":")) name.remove_prefix(1);
+    return std::string(name);
+}
+
+std::string assetFile(std::string_view folder, std::string_view name, std::string_view extension) {
+    std::string_view space = "minecraft";
+    if (auto const colon = name.find(':'); colon != name.npos) {
+        if (colon) space = name.substr(0, colon);
+        name.remove_prefix(colon + 1);
+    }
+    return std::format("assets/{}/{}/{}{}", space, folder, name, extension);
 }
 
 std::optional<std::string> resolveRef(Model const& m, std::string ref) {
@@ -117,8 +133,9 @@ std::optional<std::string> resolveRef(Model const& m, std::string ref) {
 ModelPtr readNamedModel(Assets const& pack, Assets const* vanilla, std::string const& name,
                         ParentLookup const& parent, std::vector<std::string>& problems) {
     try {
-        auto const path = "assets/minecraft/models/" + name + ".json";
+        auto const path = assetFile("models", name, ".json");
         auto j = parseJson(pack.read(path));
+        bool const own = j && j->is_object() && j->contains("elements");
         if (!j && vanilla) j = parseJson(vanilla->read(path));
         if (!j || !j->is_object()) j = parseJson(builtinModel(name));
         if (!j || !j->is_object()) throw MissingModel{name};
@@ -132,7 +149,11 @@ ModelPtr readNamedModel(Assets const& pack, Assets const* vanilla, std::string c
                 problems.push_back(std::format("{}: parent {} not found (ignored)", name, stripNs(ref)));
             }
         }
-        return inherit(*j, base);
+        auto model = inherit(*j, base);
+        if (!own) return model;
+        auto shaped       = std::make_shared<Model>(*model);
+        shaped->packShape = true;
+        return shaped;
     } catch (Json::exception const& e) { // 类型不对的字段只让这个模型不可用
         problems.push_back(std::format("{}: cannot be read ({})", name, e.what()));
         throw MissingModel{name};

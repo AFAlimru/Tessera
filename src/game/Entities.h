@@ -16,6 +16,9 @@ class ResourcePackManager;
 
 namespace tessera::game::entities {
 
+// The game's own resource packs: data/resource_packs, beside its program.
+std::filesystem::path gamePacks();
+
 // Call in load(), after folderpacks::init and before the game looks for packs.
 void init(ll::io::Logger& logger, std::filesystem::path const& modDir);
 // Makes the files again when the packs' mob files changed. Main thread, after

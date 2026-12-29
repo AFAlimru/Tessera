@@ -77,13 +77,6 @@ bool write(fs::path const& p, std::string const& text) {
     return bool(out.flush());
 }
 
-// data/resource_packs, beside the game's program.
-fs::path gamePacks() {
-    std::wstring path(32768, L'\0');
-    path.resize(GetModuleFileNameW(nullptr, path.data(), DWORD(path.size())));
-    return fs::path(path).parent_path() / "data" / "resource_packs";
-}
-
 // What the files depend on; nothing when a file may still be being written.
 std::optional<uint64_t> stampOf(java::Assets const& packs) {
     uint64_t h = java::stampMix(1469598103934665603ull, &kVersion, sizeof kVersion);
@@ -164,6 +157,12 @@ void listAgain(ResourcePackManager& packs) {
 }
 
 } // namespace
+
+fs::path gamePacks() {
+    std::wstring path(32768, L'\0');
+    path.resize(GetModuleFileNameW(nullptr, path.data(), DWORD(path.size())));
+    return fs::path(path).parent_path() / "data" / "resource_packs";
+}
 
 void update(ResourcePackManager* packs) {
     if (!gLog || gPack.empty()) return;

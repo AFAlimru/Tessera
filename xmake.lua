@@ -207,7 +207,7 @@ target("bake_assert")
     set_languages("c++20")
     add_cxflags("/utf-8", "/EHs")
     add_defines("NOMINMAX", "UNICODE")
-    add_files("tools/bake_assert/main.cpp", "src/core/Rules.cpp", "src/core/java/*.cpp", "src/core/item/*.cpp")
+    add_files("tools/bake_assert/main.cpp", "src/core/Rules.cpp", "src/core/java/*.cpp", "src/core/item/*.cpp", "src/core/entity/*.cpp")
     add_includedirs("src")
     add_packages("nlohmann_json", "stb", "zlib")
 

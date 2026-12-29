@@ -3,6 +3,7 @@
 #include "core/Parallel.h"
 #include "game/JavaPacks.h"
 #include "game/JavaPacksFluid.h"
+#include "game/JavaPacksPlain.h"
 #include "game/JavaPacksFont.h"
 #include "game/PackCatalog.h"
 #include "game/JavaPacksSource.h"
@@ -82,6 +83,7 @@ using source::kBlockstates;
 // Where the baked images live, as far as the atlas is concerned: no pack holds
 // them, the load hooks below hand them out.
 constexpr std::string_view kSpriteDir = "textures/tessera_java/";
+constexpr std::string_view kJavaPrefix = "tessera_java_"; // baked images: this, 16 hex digits, a kind
 
 std::mutex                                   gMutex;
 std::unordered_map<std::string, std::string> gPng;   // sprite path (no extension) -> PNG bytes
@@ -125,6 +127,9 @@ uint64_t fnv(void const* data, size_t size, uint64_t h = 1469598103934665603ull)
     }
     return h;
 }
+
+// See java::kLargeFace.
+bool isLargeFace(std::string_view name) { return name.ends_with(java::kLargeFace); }
 
 uint64_t hashOf(std::optional<std::string> const& bytes) { return bytes ? fnv(bytes->data(), bytes->size()) | 1 : 0; }
 uint64_t hashOf(std::vector<std::string> const& list) {
@@ -331,7 +336,7 @@ Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(fl
     std::vector<java::BakeUnit> reused;
     options.pack               = &recorder;
     options.vanilla            = gVanilla.get();
-    options.texturePrefix      = "tessera_java_";
+    options.texturePrefix      = kJavaPrefix;
     options.packBedrockTexture = [&](std::string const& name) { return recorder.userTexture(name); };
     std::mutex callbackMutex; // the bake calls these from several threads
     options.fallbackTexture = [&](std::string const& name) {
@@ -344,6 +349,7 @@ Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(fl
     };
     options.threads    = gBakeThreads;
     options.trackUnits = true;
+    options.maxScale   = 8;
     if (progress)
         options.progress = [&](size_t done, size_t total) { progress(0.9f * (total ? float(done) / float(total) : 0.f)); }; // images last
     if (useStore)
@@ -474,6 +480,117 @@ Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(fl
     return baked;
 }
 
+// "<image>_a<ticks><b|f>": the frames of an image (JavaPack.h, pbrTextures).
+std::optional<Moving> movingName(std::string const& name) {
+    auto const at = name.rfind("_a");
+    if (at == std::string::npos || at + 3 >= name.size() || (name.back() != 'b' && name.back() != 'f')) return std::nullopt;
+    Moving      m;
+    auto const* end = name.data() + name.size() - 1;
+    auto const  got = std::from_chars(name.data() + at + 2, end, m.ticks);
+    if (got.ec != std::errc{} || got.ptr != end || m.ticks < 1) return std::nullopt;
+    m.tile  = name.substr(0, at);
+    m.blend = name.back() == 'b';
+    return m;
+}
+
+// Pixels a PNG holds, from its header.
+uint64_t areaOf(std::string const& png) {
+    if (png.size() < 24) return 0;
+    auto const word = [&](size_t at) {
+        uint32_t v = 0;
+        for (size_t i = 0; i < 4; ++i) v = v << 8 | uint8_t(png[at + i]);
+        return uint64_t(v);
+    };
+    return word(16) * word(20);
+}
+
+std::atomic<uint64_t> gTilePixels{0}; // of the connected-texture tiles in the atlas
+
+// The block atlas grows by doubling: 8192 x 8192 pixels is 256 MB of graphics memory, the next size
+// 512. Whole blocks of packs with 128 pixel pictures are drawn at that size where this does not
+// make the atlas grow; else they are halved, and when a little is still missing, a few of the
+// other large pictures too. A halved picture gets a name of its own (an h after the number): the
+// game keeps pictures by their paths. taken: what else goes into the atlas, in pixels.
+void fitLargeFaces(Baked& baked, uint64_t taken) {
+    constexpr uint64_t kAtlas = 8192ull * 8192ull, kVanilla = 4'500'000; // the game's own pictures
+    struct Item {
+        std::string_view name;
+        uint64_t         area; // with its shader maps: the game gives each a place of its own
+        bool             large;
+    };
+    std::unordered_set<std::string_view> names;
+    std::unordered_set<std::string>      moving;
+    for (auto const& one : baked.pngs) {
+        names.insert(one.first);
+        if (auto const m = movingName(one.first)) moving.insert(m->tile);
+    }
+    auto const isMap = [](std::string_view name) { return name.ends_with("_n") || name.ends_with("_s"); };
+    auto const saved = [](Item const& it) { return it.area - it.area / 4; };
+    std::vector<Item> items;
+    uint64_t          full = taken + kVanilla, most = 0; // most: what halving the whole blocks saves
+    for (auto const& [name, png] : baked.pngs) {
+        if (isMap(name) || movingName(name)) continue;
+        Item it{name, areaOf(png), isLargeFace(name)};
+        bool const big = it.area >= 128 * 128;
+        if (names.contains(name + "_n")) it.area *= 3;
+        full += it.area;
+        if (it.large) most += saved(it);
+        if ((it.large || big) && !moving.contains(name)) items.push_back(it);
+    }
+    uint64_t goal = 0; // pixels; 0: leave all as they are
+    if (full > kAtlas) {
+        if (full - most <= kAtlas + kAtlas / 20) goal = kAtlas;
+        else if (full > 2 * kAtlas) goal = 2 * kAtlas;
+    }
+    std::unordered_set<std::string> small; // to be halved
+    uint64_t                        area = full;
+    if (goal) {
+        for (auto const& it : items)
+            if (it.large) small.emplace(it.name), area -= saved(it);
+        for (auto const& it : items) {
+            if (area <= goal) break;
+            if (!it.large) small.emplace(it.name), area -= saved(it);
+        }
+    }
+    if (gLog)
+        gLog->info("Java packs: atlas pictures {:.1f} million pixels{}", full / 1e6,
+                   small.empty() ? std::string{} : std::format(", {} of them halved: {:.1f}", small.size(), area / 1e6));
+    if (small.empty()) return;
+
+    constexpr size_t kNumberEnd = kJavaPrefix.size() + 16;
+    auto const       renamed    = [&](std::string const& name) { return name.substr(0, kNumberEnd) + "h" + name.substr(kNumberEnd); };
+    std::vector<std::pair<std::string, std::string>*> todo;
+    for (auto& one : baked.pngs)
+        if (small.contains(isMap(one.first) ? one.first.substr(0, one.first.size() - 2) : one.first)) todo.push_back(&one);
+    core::parallelFor(todo.size(), bakeThreads(), [&](size_t k, unsigned) {
+        auto& [name, png] = *todo[k];
+        bool const data   = isMap(name);
+        name              = renamed(name);
+        {
+            std::lock_guard lock(gMutex); // in use now: the names say what is in them
+            if (auto const it = gPng.find(std::string(kSpriteDir) + name); it != gPng.end()) return void(png = it->second);
+        }
+        if (auto const image = java::decodePng(png)) png = java::encodePng(java::halved(*image, data));
+    });
+    for (auto& one : baked.sources)
+        if (small.contains(one.first)) one.first = renamed(one.first);
+    std::string rules;
+    rules.reserve(baked.rules.size() + baked.rules.size() / 50);
+    size_t from = 0;
+    for (size_t at = 0; (at = baked.rules.find(kJavaPrefix, at)) != std::string::npos;) {
+        size_t end = at;
+        while (end < baked.rules.size() && (std::isalnum(uint8_t(baked.rules[end])) || baked.rules[end] == '_')) ++end;
+        if (small.contains(baked.rules.substr(at, end - at))) {
+            rules.append(baked.rules, from, at + kNumberEnd - from);
+            rules += 'h';
+            from = at + kNumberEnd;
+        }
+        at = end;
+    }
+    rules.append(baked.rules, from);
+    baked.rules = std::move(rules);
+}
+
 Baked bakeWithStore(StackAssets const& assets, std::function<void(float)> const& progress = {}) {
     std::lock_guard lock(gStoreMutex);
     Baked out = bakeLocked(assets, true, progress);
@@ -500,22 +617,9 @@ std::optional<Baked> takePrebaked(std::string const& key) {
     return std::move(pre.second);
 }
 
-// "<image>_a<ticks><b|f>": the frames of an image (JavaPack.h, pbrTextures).
-std::optional<Moving> movingName(std::string const& name) {
-    auto const at = name.rfind("_a");
-    if (at == std::string::npos || at + 3 >= name.size() || (name.back() != 'b' && name.back() != 'f')) return std::nullopt;
-    Moving      m;
-    auto const* end = name.data() + name.size() - 1;
-    auto const  got = std::from_chars(name.data() + at + 2, end, m.ticks);
-    if (got.ec != std::errc{} || got.ptr != end || m.ticks < 1) return std::nullopt;
-    m.tile  = name.substr(0, at);
-    m.blend = name.back() == 'b';
-    return m;
-}
-
 // Bakes the stack's Java assets (or reuses the cached bake); returns the atlas
 // entries to add (texture name -> sprite path).
-std::vector<std::pair<std::string, std::string>> bakeStack(ResourcePackManager& packs) {
+std::vector<std::pair<std::string, std::string>> bakeStack(ResourcePackManager& packs, uint64_t taken) {
     StackAssets assets(packs);
     if (assets.list(std::string(kBlockstates)).empty()
         && assets.list("assets/minecraft/models/").empty() && assets.list("assets/minecraft/textures/").empty()) {
@@ -531,6 +635,8 @@ std::vector<std::pair<std::string, std::string>> bakeStack(ResourcePackManager& 
         for (char const* n : {"block/grass_side", "block/grass_carried", "block/grass_top"}) (void)assets.bedrockTexture(n);
     std::optional<Baked> baked = takePrebaked(assets.key());
     if (!baked) baked = bakeWithStore(assets);
+    gTilePixels = taken;
+    fitLargeFaces(*baked, taken);
 
     std::unordered_map<std::string, std::string>      png;
     std::vector<std::pair<std::string, std::string>> entries;
@@ -694,7 +800,11 @@ LL_TYPE_INSTANCE_HOOK(
     Json::Value copy(root);
     try {
         Json::Value const grassSide = root["texture_data"]["grass_side"]["textures"];
-        for (auto const& [name, path] : bakeStack(packs)) {
+        auto     sprites = ctm::collect();
+        uint64_t taken   = 0; // pixels
+        for (auto const& s : sprites)
+            if (!s.name.ends_with("_n") && !s.name.ends_with("_s")) taken += areaOf(s.png);
+        for (auto const& [name, path] : bakeStack(packs, taken)) {
             // Grass block sides: Bedrock tints them in the atlas, one variant per biome colour.
             if (name.ends_with("_grass") && grassSide.isArray() && grassSide.size() > 1) {
                 Json::Value list(Json::ValueType::ArrayValue);
@@ -714,7 +824,6 @@ LL_TYPE_INSTANCE_HOOK(
             } else copy["texture_data"][name]["textures"] = Json::Value(path);
         }
         // Connected-texture tiles go in as they are (no baking).
-        auto sprites = ctm::collect();
         std::unordered_map<std::string, std::string> fresh;
         for (auto& s : sprites) {
             bool const map = s.name.ends_with("_n") || s.name.ends_with("_s"); // shader maps: served only
@@ -837,6 +946,9 @@ bool serveOwn(ResourceLocationPair const& pair, std::string& stream, gsl::span<s
                 stream = std::move(*png);
                 return true;
             }
+        } else if (auto png = plain::texture(path)) {
+            stream = std::move(*png);
+            return true;
         }
     }
     return false;
@@ -881,6 +993,11 @@ bool locationLoad(ResourceLoader const* self, ResourceLocation const& location, 
                     stream = std::move(*png);
                     return true;
                 }
+        } else if (full.ends_with(".png") || pngIn(extensions)) {
+            if (auto png = plain::texture(full)) {
+                stream = std::move(*png);
+                return true;
+            }
         }
     } catch (...) {}
     bool ok = gLocationLoadOrigin(self, location, stream, extensions);
@@ -1064,6 +1181,7 @@ std::optional<FreshBake> bakeFresh(ResourcePackManager& packs) {
     StackAssets assets(packs);
     std::optional<Baked> baked = bakeWithStore(assets);
     if (baked->rules.empty()) return std::nullopt;
+    fitLargeFaces(*baked, gTilePixels.load());
     FreshBake out;
     out.rules = std::move(baked->rules);
     for (auto& [name, bytes] : baked->pngs) out.pngs.emplace(name, std::move(bytes));
@@ -1080,6 +1198,7 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& cacheDir) {
     gLog         = &logger;
     source::setLog(&logger);
     fluid::setLog(&logger);
+    plain::setLog(&logger);
     font::setLog(&logger);
     gStoreDir    = cacheDir.empty() ? std::filesystem::path{} : cacheDir / "bake";
     if (!cacheDir.empty()) {

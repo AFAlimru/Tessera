@@ -287,21 +287,23 @@ bool insideOut(std::string const& face, P3 const& f, P3 const& t) {
     return rx != rz; // up, down
 }
 
-P3 rotPoint(P3 p, int rx, int ry) {
+P3 rotPoint(P3 p, int rx, int ry, int rz) {
     for (int i = 0; i < ((rx / 90) % 4 + 4) % 4; ++i) p = {p.x, p.z, 16 - p.y};
     for (int i = 0; i < ((ry / 90) % 4 + 4) % 4; ++i) p = {16 - p.z, p.y, p.x};
+    for (int i = 0; i < ((rz / 90) % 4 + 4) % 4; ++i) p = {p.y, 16 - p.x, p.z};
     return p;
 }
 
-std::array<int, 3> rotDir(std::array<int, 3> d, int rx, int ry) {
+std::array<int, 3> rotDir(std::array<int, 3> d, int rx, int ry, int rz) {
     for (int i = 0; i < ((rx / 90) % 4 + 4) % 4; ++i) d = {d[0], d[2], -d[1]};
     for (int i = 0; i < ((ry / 90) % 4 + 4) % 4; ++i) d = {-d[2], d[1], d[0]};
+    for (int i = 0; i < ((rz / 90) % 4 + 4) % 4; ++i) d = {d[1], -d[0], d[2]};
     return d;
 }
 
 } // namespace
 
-std::pair<double, double> lockedUv(int face, int rx, int ry, double u, double v) {
+std::pair<double, double> lockedUv(int face, int rx, int ry, int rz, double u, double v) {
     if (face < 0 || face > 5) return {u, v};
     std::string const from = kFaces[face];
     // The point of the block's face where the picture has (u, v) when it is laid over the whole face...
@@ -312,25 +314,44 @@ std::pair<double, double> lockedUv(int face, int rx, int ry, double u, double v)
                : from == "west"  ? P3{0, 16 - v, u}
                                  : P3{16, 16 - v, 16 - u};
     // ...goes with the turn to another face: what that face shows there is what is wanted.
-    P3 const at = faceCoords(faceOfDir(rotDir(*dirOf(from), rx, ry)), rotPoint(p, rx, ry));
+    P3 const at = faceCoords(faceOfDir(rotDir(*dirOf(from), rx, ry, rz)), rotPoint(p, rx, ry, rz));
     return {at.x, at.y};
 }
 
 namespace {
 
+// An element's turn, as Java does it: scaled first ("rescale": each axis until the turned element
+// fills the block again), then about x, y and z in this order.
 P3 turnPoint(P3 const& p, Turn const& t) {
-    double x = p.x - t.origin.x, y = p.y - t.origin.y, z = p.z - t.origin.z;
-    double const r = t.angle * 3.14159265358979323846 / 180.0, c = std::cos(r), s = std::sin(r);
-    if (t.axis == 'y') std::tie(x, z) = std::pair{x * c + z * s, -x * s + z * c};
-    else if (t.axis == 'x') std::tie(y, z) = std::pair{y * c - z * s, y * s + z * c};
-    else std::tie(x, y) = std::pair{x * c - y * s, x * s + y * c};
-    return {x + t.origin.x, y + t.origin.y, z + t.origin.z};
+    constexpr double kRad = 3.14159265358979323846 / 180.0;
+    auto const spin = [&](P3 v) {
+        auto const about = [](double& a, double& b, double degrees) {
+            if (degrees == 0) return;
+            double const c = std::cos(degrees * kRad), s = std::sin(degrees * kRad);
+            std::tie(a, b) = std::pair{a * c - b * s, a * s + b * c};
+        };
+        about(v.y, v.z, t.x);
+        about(v.z, v.x, t.y);
+        about(v.x, v.y, t.z);
+        return v;
+    };
+    P3 v{p.x - t.origin.x, p.y - t.origin.y, p.z - t.origin.z};
+    if (t.rescale) {
+        auto const fill = [&](P3 const& axis) {
+            P3 const to = spin(axis);
+            return 1.0 / std::max({std::abs(to.x), std::abs(to.y), std::abs(to.z)});
+        };
+        v = {v.x * fill({1, 0, 0}), v.y * fill({0, 1, 0}), v.z * fill({0, 0, 1})};
+    }
+    v = spin(v);
+    return {v.x + t.origin.x, v.y + t.origin.y, v.z + t.origin.z};
 }
 
-bool alongAxis(std::string const& fdir, char axis) {
-    if (axis == 'x') return fdir == "east" || fdir == "west";
-    if (axis == 'y') return fdir == "up" || fdir == "down";
-    return fdir == "north" || fdir == "south";
+// Does a face stay in its plane when its element turns?
+bool alongAxis(std::string const& fdir, Turn const& t) {
+    if (fdir == "east" || fdir == "west") return t.y == 0 && t.z == 0;
+    if (fdir == "up" || fdir == "down") return t.x == 0 && t.z == 0;
+    return t.x == 0 && t.y == 0;
 }
 
 // Output pixel -> input pixel, from three point pairs (PIL's AFFINE coefficients).
@@ -354,19 +375,19 @@ std::array<double, 6> affineFrom(std::array<std::pair<double, double>, 3> const&
 
 struct Part {
     std::string model;
-    int         rx = 0, ry = 0;
+    int         rx = 0, ry = 0, rz = 0; // x first, z last
     bool        uvlock = false; // Java's "uvlock": textures keep their place in the world as the model turns
     bool        operator<(Part const& o) const {
-        return std::tie(model, rx, ry, uvlock) < std::tie(o.model, o.rx, o.ry, o.uvlock);
+        return std::tie(model, rx, ry, rz, uvlock) < std::tie(o.model, o.rx, o.ry, o.rz, o.uvlock);
     }
 };
 
 // Java's uvlock for the UVs of a face of a part turned by quarter turns (the face's own `rotation`
 // already applied): see lockedUv.
-void lockUvs(std::string const& fdir, int rx, int ry, std::array<std::pair<double, double>, 4>& uvs) {
+void lockUvs(std::string const& fdir, int rx, int ry, int rz, std::array<std::pair<double, double>, 4>& uvs) {
     for (int i = 0; i < 6; ++i)
         if (fdir == kFaces[i])
-            for (auto& uv : uvs) uv = lockedUv(i, rx, ry, uv.first, uv.second);
+            for (auto& uv : uvs) uv = lockedUv(i, rx, ry, rz, uv.first, uv.second);
 }
 
 using Tints = std::map<int, std::array<int, 3>>;
@@ -518,9 +539,8 @@ public:
 
     static std::optional<std::string> skipReason(std::string const& block) {
         if (kSkipBlocks.contains(block)) return "drawn by the game itself (fire, fluids, moving pistons)";
-        if (connectionShaped(block))
-            return "shape comes from neighbours Bedrock keeps no state for (fences, walls, bars, chorus plants): "
-                   "Bedrock's own mesh is kept, connected textures still apply";
+        if (block == "chorus_plant")
+            return "keeps Bedrock's own shape; connected textures still apply";
         return std::nullopt;
     }
 
@@ -535,7 +555,42 @@ public:
             mInputs.rewind(from); // (the listings themselves are not what the unit depends on)
         }
         if (mOpt.trackUnits) mInputs.note('e', path);
+        if (!path.starts_with("assets/minecraft/")) { // a namespace of the pack's own
+            auto const stamp = mOpt.pack->stamp(path);
+            return stamp ? *stamp != 0 : mOpt.pack->read(path).has_value();
+        }
         return mPackFiles->contains(path);
+    }
+
+    // OptiFine's emissive textures: with "suffix.emissive=_e" in emissive.properties, x_e.png is
+    // drawn at full brightness over whatever shows x.png. The name of x's, or empty.
+    std::string emissiveOf(std::string const& texture) {
+        if (!mEmissive) {
+            size_t const from = mInputs.mark();
+            mEmissive.emplace();
+            if (auto const text = mOpt.pack->read("assets/minecraft/optifine/emissive.properties")) {
+                constexpr std::string_view key = "suffix.emissive=";
+                for (size_t at = 0; at < text->size();) {
+                    auto const  end  = std::min(text->find('\n', at), text->size());
+                    std::string line = text->substr(at, end - at);
+                    at               = end + 1;
+                    std::erase_if(line, [](char c) { return c == ' ' || c == '\t' || c == '\r'; });
+                    if (line.starts_with(key)) *mEmissive = line.substr(key.size());
+                }
+            }
+            if (mOpt.trackUnits) mEmissiveDeps = mInputs.since(from);
+        } else if (mOpt.trackUnits) mInputs.replay(mEmissiveDeps);
+        if (mEmissive->empty() || texture.ends_with(*mEmissive)) return {};
+        std::string const name = texture + *mEmissive;
+        return packHas(assetFile("textures", name, ".png")) ? name : std::string{};
+    }
+
+    // Does some face of the element take one of those?
+    bool glows(Model const& m, Element const& el) {
+        return std::ranges::any_of(el.faces, [&](auto const& face) {
+            auto const ref = resolveRef(m, face.second.texture);
+            return ref && !ref->empty() && !emissiveOf(stripNs(*ref)).empty();
+        });
     }
 
     // Is the model the pack's own, or does it draw a texture of the pack's?
@@ -550,11 +605,11 @@ public:
         std::string const name = stripNs(ref);
         info.found    = true;
         info.flat     = !m->elements || m->elements->empty();
-        info.ownModel = packHas("assets/minecraft/models/" + name + ".json");
+        info.ownModel = packHas(assetFile("models", name, ".json"));
         info.touched  = info.ownModel;
         auto has = [&](std::string const& tex) {
             auto r = resolveRef(*m, tex);
-            return r && !r->empty() && packHas("assets/minecraft/textures/" + stripNs(*r) + ".png");
+            return r && !r->empty() && packHas(assetFile("textures", stripNs(*r), ".png"));
         };
         if (info.flat) {
             for (int i = 0; !info.touched; ++i) {
@@ -606,7 +661,7 @@ public:
         };
         std::vector<Tri> tris;
         for (auto const& el : *m.elements) {
-            bool const turned = el.turn && el.turn->angle != 0;
+            bool const turned = el.turn && el.turn->turns();
             for (auto const& [fdir, fc] : el.faces) {
                 auto const d = dirOf(fdir);
                 if (!d) continue;
@@ -633,16 +688,7 @@ public:
                 std::array<P3, 4> own; // the corners in the model, its element turned
                 for (size_t i = 0; i < 4; ++i) {
                     P3 c = oc->corners[i];
-                    if (turned) {
-                        c = turnPoint(c, *el.turn);
-                        if (el.turn->rescale) {
-                            double const k = 1.0 / std::cos(el.turn->angle * kPi / 180.0);
-                            auto const&  o = el.turn->origin;
-                            if (el.turn->axis != 'x') c.x = o.x + (c.x - o.x) * k;
-                            if (el.turn->axis != 'y') c.y = o.y + (c.y - o.y) * k;
-                            if (el.turn->axis != 'z') c.z = o.z + (c.z - o.z) * k;
-                        }
-                    }
+                    if (turned) c = turnPoint(c, *el.turn);
                     own[i] = c;
                     s[i]   = place(c);
                 }
@@ -814,18 +860,9 @@ public:
         };
         std::vector<HandQuad> out;
         for (auto const& el : *m->elements) {
-            bool const turned = el.turn && el.turn->angle != 0;
+            bool const turned = el.turn && el.turn->turns();
             auto turnP = [&](P3 c) {
-                if (!turned) return c;
-                c = turnPoint(c, *el.turn);
-                if (el.turn->rescale) {
-                    double const k = 1.0 / std::cos(el.turn->angle * kPi / 180.0);
-                    auto const&  o = el.turn->origin;
-                    if (el.turn->axis != 'x') c.x = o.x + (c.x - o.x) * k;
-                    if (el.turn->axis != 'y') c.y = o.y + (c.y - o.y) * k;
-                    if (el.turn->axis != 'z') c.z = o.z + (c.z - o.z) * k;
-                }
-                return c;
+                return turned ? turnPoint(c, *el.turn) : c;
             };
             auto placeP = [&](P3 const& p) {
                 P3 const t = turnP(p);
@@ -1100,7 +1137,7 @@ public:
 
     std::optional<Maps> readPbr(std::string const& texName, Image const& colour) {
         auto load = [&](char const* suffix) -> std::optional<Image> {
-            auto data = mOpt.pack->read("assets/minecraft/textures/" + texName + suffix + ".png");
+            auto data = mOpt.pack->read(assetFile("textures", texName + suffix, ".png"));
             if (!data) return std::nullopt;
             auto img = decodePng(*data);
             if (!img || img->width <= 0) return std::nullopt;
@@ -1309,6 +1346,8 @@ private:
     std::unordered_map<std::string, std::optional<Maps>>     mPbr;    // Java texture -> its labPBR maps
     std::map<std::pair<Image const*, int>, std::optional<Image>> mMasked; // see maskedMap
     std::optional<std::set<std::string>>                     mPackFiles; // itemInfo: the pack's models and textures
+    std::optional<std::string>                               mEmissive;  // emissiveOf: the suffix, "" for none
+    Deps                                                     mEmissiveDeps;
     std::set<std::string>                                    mShapedBlocks; // Java blocks baked with their own shape
     std::unordered_map<std::string, std::map<std::string, std::string>> mFaceCache;
     std::unordered_map<uint64_t, std::string>                mEmitted;
@@ -1339,7 +1378,7 @@ private:
 
     std::optional<Image> readJavaTex(std::string const& name) {
         std::optional<Image> img;
-        std::string const    path = "assets/minecraft/textures/" + name + ".png";
+        std::string const    path = assetFile("textures", name, ".png");
         // The pack's Java texture, else its Bedrock one, else the vanilla Java texture.
         auto data = mOpt.pack->read(path);
         if (!data && mOpt.packBedrockTexture) {
@@ -1354,7 +1393,7 @@ private:
             img = decodePng(*data);
             if (img && img->height > img->width) {
                 // Only a texture with an animation .mcmeta is a strip of frames (the image is the first shown).
-                auto meta = readAny("assets/minecraft/textures/" + name + ".png.mcmeta");
+                auto meta = readAny(path + ".mcmeta");
                 if (meta && meta->find("\"animation\"") != std::string::npos) {
                     auto anim = readAnimation(*img, *meta);
                     if (anim) img->pixels = anim->frames[size_t(anim->order.front().first)].pixels;
@@ -1450,7 +1489,7 @@ private:
         std::erase_if(mParts, [&](auto const& p) { return std::memcmp(p.first.data(), &tex, sizeof(tex)) == 0; });
     }
     int bakeScale(std::vector<Part> const& parts) {
-        int need = 1;
+        int need = 1, most = mOpt.maxScale;
         for (auto const& part : parts) {
             auto m = mModels.load(part.model);
             if (!m->elements) continue;
@@ -1468,11 +1507,14 @@ private:
                 for (auto const& [dir, fc] : el.faces) {
                     auto ref = resolveRef(*m, fc.texture);
                     if (!ref || ref->empty()) continue;
-                    if (auto const* t = javaTex(*ref)) need = std::max(need, std::min(4, std::max(t->width, t->height) / 16));
+                    if (auto const* t = javaTex(*ref)) {
+                        need = std::max(need, std::max(t->width, t->height) / 16);
+                        if (t->anim) most = std::min(most, 4); // its frames lie under each other in one picture
+                    }
                 }
             }
         }
-        return std::min(4, need);
+        return std::min(most, need);
     }
 
     std::vector<Layer> collectLayers(std::vector<Part> const& parts, std::string const& face, Tints const& tints) {
@@ -1481,13 +1523,13 @@ private:
             auto m = mModels.load(part.model);
             if (!m->elements) continue;
             for (auto const& el : *m->elements) {
-                bool const turned = el.turn && el.turn->angle != 0;
+                bool const turned = el.turn && el.turn->turns();
                 for (auto const& [fdir, fc] : el.faces) {
                     auto const d = dirOf(fdir);
-                    if (!d || faceOfDir(rotDir(*d, part.rx, part.ry)) != face) continue;
+                    if (!d || faceOfDir(rotDir(*d, part.rx, part.ry, part.rz)) != face) continue;
                     // A turned part's faces along its axis stay flat (a curved rail's ties,
                     // turned about y, seen from above); its other faces are tilted: left out.
-                    if (turned && !alongAxis(fdir, el.turn->axis)) continue;
+                    if (turned && !alongAxis(fdir, *el.turn)) continue;
                     auto oc = orderedCorners(fdir, planePoints(fdir, el.from, el.to));
                     if (!oc) continue;
                     double const u0 = fc.hasUv ? fc.uv[0] : oc->rect[0], v0 = fc.hasUv ? fc.uv[1] : oc->rect[1];
@@ -1495,7 +1537,7 @@ private:
                     std::array<std::pair<double, double>, 4> uvs{{{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}}};
                     int const r = ((fc.rotation / 90) % 4 + 4) % 4;
                     if (r) std::rotate(uvs.begin(), uvs.end() - r, uvs.end());
-                    if (part.uvlock) lockUvs(fdir, part.rx, part.ry, uvs); // a turned element's too, as in Java
+                    if (part.uvlock) lockUvs(fdir, part.rx, part.ry, part.rz, uvs); // a turned element's too, as in Java
                     auto ref = resolveRef(*m, fc.texture);
                     if (!ref || ref->empty()) continue;
                     Image const* tex = javaTex(*ref);
@@ -1503,12 +1545,12 @@ private:
                     Layer layer;
                     std::array<P3, 4> rotated;
                     for (size_t i = 0; i < 4; ++i) {
-                        rotated[i]     = rotPoint(turned ? turnPoint(oc->corners[i], *el.turn) : oc->corners[i], part.rx, part.ry);
+                        rotated[i]     = rotPoint(turned ? turnPoint(oc->corners[i], *el.turn) : oc->corners[i], part.rx, part.ry, part.rz);
                         layer.world[i] = faceCoords(face, rotated[i]);
                     }
                     if (turned) {
                         std::array<P3, 4> flat;
-                        for (size_t i = 0; i < 4; ++i) flat[i] = faceCoords(face, rotPoint(oc->corners[i], part.rx, part.ry));
+                        for (size_t i = 0; i < 4; ++i) flat[i] = faceCoords(face, rotPoint(oc->corners[i], part.rx, part.ry, part.rz));
                         layer.flat = flat;
                     }
                     layer.depth = layer.world[0].z;
@@ -1595,7 +1637,7 @@ private:
             auto m = mModels.load(part.model);
             if (!m->elements) continue;
             for (auto const& el : *m->elements) {
-                if (el.turn && el.turn->angle != 0) return true;
+                if ((el.turn && el.turn->turns()) || el.light || glows(*m, el)) return true;
                 if (el.from.x != 0 || el.from.y != 0 || el.from.z != 0 || el.to.x != 16 || el.to.y != 16 || el.to.z != 16)
                     return true;
             }
@@ -1612,7 +1654,7 @@ private:
             auto m = mModels.load(part.model);
             if (!m->elements) continue;
             for (auto const& el : *m->elements) {
-                if (el.turn && el.turn->angle != 0) return true;
+                if ((el.turn && el.turn->turns()) || el.light || glows(*m, el)) return true;
                 for (auto const& p : {el.from, el.to})
                     if (!plane(p.x) || !plane(p.y) || !plane(p.z)) return true;
             }
@@ -1644,7 +1686,7 @@ private:
             auto m = mModels.load(part.model);
             if (!m->elements) continue;
             for (auto const& el : *m->elements) {
-                bool const turned = el.turn && el.turn->angle != 0;
+                bool const turned = el.turn && el.turn->turns();
                 // A flat lying element (string, dust) has its two faces in one plane. Bedrock
                 // draws such shapes two-sided and, in see-through layers, re-sorts them by
                 // distance as the camera moves: the pair flickers. Java culls the one facing
@@ -1666,7 +1708,7 @@ private:
                     std::array<std::pair<double, double>, 4> uvs{{{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}}};
                     int const r = ((fc.rotation / 90) % 4 + 4) % 4;
                     if (r) std::rotate(uvs.begin(), uvs.end() - r, uvs.end());
-                    if (part.uvlock) lockUvs(fdir, part.rx, part.ry, uvs); // a turned element's too, as in Java
+                    if (part.uvlock) lockUvs(fdir, part.rx, part.ry, part.rz, uvs); // a turned element's too, as in Java
                     if (insideOut(fdir, el.from, el.to)) { // wound the other way: its other side shows
                         std::swap(oc->corners[1], oc->corners[3]);
                         std::swap(uvs[1], uvs[3]);
@@ -1680,17 +1722,8 @@ private:
                     for (size_t i = 0; i < 4; ++i) {
                         P3 c = oc->corners[i];
                         c.x += (*d)[0] * lift, c.y += (*d)[1] * lift, c.z += (*d)[2] * lift;
-                        if (turned) {
-                            c = turnPoint(c, *el.turn);
-                            if (el.turn->rescale) {
-                                double const k = 1.0 / std::cos(el.turn->angle * 3.14159265358979323846 / 180.0);
-                                auto const&  o = el.turn->origin;
-                                if (el.turn->axis != 'x') c.x = o.x + (c.x - o.x) * k;
-                                if (el.turn->axis != 'y') c.y = o.y + (c.y - o.y) * k;
-                                if (el.turn->axis != 'z') c.z = o.z + (c.z - o.z) * k;
-                            }
-                        }
-                        c = rotPoint(c, part.rx, part.ry);
+                        if (turned) c = turnPoint(c, *el.turn);
+                        c = rotPoint(c, part.rx, part.ry, part.rz);
                         p.push_back(c.x / 16.0), p.push_back(c.y / 16.0), p.push_back(c.z / 16.0);
                         uv.push_back(uvs[i].first / 16.0), uv.push_back(uvs[i].second / 16.0);
                     }
@@ -1724,15 +1757,28 @@ private:
                     emitPbr(q["t"].get<std::string>(), stripNs(*ref), *tex);
                     q["p"]    = std::move(p);
                     q["uv"]   = std::move(uv);
-                    q["d"]    = dirIndex(rotDir(*d, part.rx, part.ry));
+                    q["d"]    = dirIndex(rotDir(*d, part.rx, part.ry, part.rz));
                     auto cd   = fc.cullface.empty() ? std::nullopt : dirOf(fc.cullface);
-                    q["c"]    = cd ? dirIndex(rotDir(*cd, part.rx, part.ry)) : -1;
+                    q["c"]    = cd ? dirIndex(rotDir(*cd, part.rx, part.ry, part.rz)) : -1;
                     q["s"]    = el.shade;
+                    if (el.light) q["l"] = el.light;
                     if (turned) q["tilt"] = true;
                     if (fc.tintindex >= 0) q["ti"] = fc.tintindex;
                     if (!bakeTints && tint != tints.end())
                         q["tc"] = (tint->second[0] << 16) | (tint->second[1] << 8) | tint->second[2];
+                    std::string const glow = emissiveOf(stripNs(*ref));
+                    Image const*      lit  = glow.empty() ? nullptr : javaTex(glow);
+                    Json              over = lit ? q : Json{};
                     out.push_back(std::move(q));
+                    if (lit) { // the same face again, showing that picture in full light
+                        for (char const* key : {"ti", "tc"}) over.erase(key);
+                        over["t"] = emit(*lit, {}, animationHash({lit}));
+                        emitAnimation(over["t"].get<std::string>(), {lit}, [&](int tick) { return frameAt(*lit->anim, tick); });
+                        over["s"]       = false;
+                        over["l"]       = 15;
+                        mGeometryCutout = true;
+                        out.push_back(std::move(over));
+                    }
                 }
             }
         }
@@ -1986,11 +2032,34 @@ private:
         }
     }
 
-    // (Glass panes are baked: Tessera works out their connections, tessera:pane_<side>.)
+    // Fences, walls and bars: their sides are block states (minecraft:connection_<side>,
+    // wall_connection_type_<side>). (Glass panes: Tessera works theirs out, tessera:pane_<side>.)
     static bool connectionShaped(std::string const& block) {
         for (char const* end : {"_fence", "_wall", "_bars"})
             if (block.ends_with(end)) return true;
-        return block == "iron_bars" || block == "chorus_plant";
+        return false;
+    }
+
+    // The one texture a fence, wall or bars show in every state, when their shapes are Java's own:
+    // Bedrock's mesh is the same shape, so only its picture changes. Empty when they need their models.
+    std::string connectedTexture(std::vector<Json> const& defs, std::map<std::string, BedrockState> const& rows) {
+        std::string one;
+        for (auto const& [jprops, row] : rows)
+            for (auto const& choice : blockstateChoices(defs, parseProps(jprops)))
+                for (auto const& part : choice.parts) {
+                    auto m = mModels.load(part.model);
+                    if (!m->elements) continue;
+                    if (m->packShape) return {};
+                    for (auto const& el : *m->elements)
+                        for (auto const& [dir, fc] : el.faces) {
+                            auto ref = resolveRef(*m, fc.texture);
+                            if (!ref || ref->empty()) continue;
+                            std::string name = stripNs(*ref);
+                            if (one.empty()) one = std::move(name);
+                            else if (one != name) return {};
+                        }
+                }
+        return one;
     }
 
     // Blocks Java's BlockColors tints: only their faces with a tintindex take a colour.
@@ -2006,9 +2075,7 @@ private:
     static bool geometryExcluded(std::string const& block) {
         // Shapes made from neighbour connections Bedrock does not keep as states.
         // (Glass panes have theirs worked out by Tessera: tessera:pane_<side>.)
-        for (char const* end : {"_fence", "_wall", "_bars"})
-            if (block.ends_with(end)) return true;
-        static std::set<std::string> const names = {"iron_bars", "chorus_plant", "vine", "glow_lichen", "sculk_vein", "scaffolding", "resin_clump"};
+        static std::set<std::string> const names = {"chorus_plant", "vine", "glow_lichen", "sculk_vein", "scaffolding", "resin_clump"};
         return names.contains(block);
     }
 
@@ -2037,7 +2104,7 @@ private:
 
     std::map<std::string, std::string> const& facesFor(std::vector<Part> const& parts, Tints const& tints) {
         std::string key;
-        for (auto const& p : parts) key += std::format("{}|{}|{}{};", p.model, p.rx, p.ry, p.uvlock ? "|u" : "");
+        for (auto const& p : parts) key += std::format("{}|{}|{}|{}{};", p.model, p.rx, p.ry, p.rz, p.uvlock ? "|u" : "");
         for (auto const& [i, c] : tints) key += std::format("t{}={},{},{};", i, c[0], c[1], c[2]);
         if (mSideTintMask) key += "mask;";
         if (auto it = mFaceCache.find(key); it != mFaceCache.end()) {
@@ -2050,6 +2117,7 @@ private:
         }
         size_t const                       from  = mInputs.mark();
         int const                          scale = bakeScale(parts);
+        std::string_view const             large = scale > 4 ? kLargeFace : std::string_view{};
         std::map<std::string, std::string> rep;
         for (auto const* face : kFaces) {
             auto const layers = collectLayers(parts, face, tints);
@@ -2073,7 +2141,7 @@ private:
                     masked = true;
                 }
             }
-            rep[std::string("*:") + face] = emit(img, all, masked ? "_grass" : "", pbrKey(all));
+            rep[std::string("*:") + face] = emit(img, all, masked ? "_grass" : large, pbrKey(all));
             emitPbr(rep[std::string("*:") + face], all, scale);
             if (!masked) emitAnimation(rep[std::string("*:") + face], all, scale);
             // Group layers whose planes are within 0.03 of each other (overlays hug their face).
@@ -2091,7 +2159,7 @@ private:
                     Image const sub = render(ls, scale);
                     if (sub.anyOpaque()) {
                         auto const& name =
-                            rep[std::format("*:{}@{:.4f}", face, (lo + hi) / 2)] = emit(sub, ls, "", pbrKey(ls));
+                            rep[std::format("*:{}@{:.4f}", face, (lo + hi) / 2)] = emit(sub, ls, large, pbrKey(ls));
                         emitPbr(name, ls, scale);
                         emitAnimation(name, ls, scale);
                     }
@@ -2113,6 +2181,7 @@ private:
         if (auto const m = e.find("model"); m != e.end() && m->is_string()) p.model = m->get<std::string>();
         p.rx = intOf(e, "x", 0);
         p.ry = intOf(e, "y", 0);
+        p.rz = intOf(e, "z", 0); // since 1.21.11
         if (auto const u = e.find("uvlock"); u != e.end() && u->is_boolean()) p.uvlock = u->get<bool>();
         return p;
     }
@@ -2123,6 +2192,7 @@ private:
         std::vector<Part> parts;
         int               weight = 1;
     };
+    static constexpr size_t kMaxChoices = 32;
     static std::vector<Choice> blockstateChoices(std::vector<Json> const& defs, StateMap const& state) {
         for (auto const& bs : defs) {
             auto variants = bs.find("variants");
@@ -2147,7 +2217,7 @@ private:
                             c.weight += w;
                             return;
                         }
-                    if (out.size() < 8) out.push_back(Choice{{p}, w});
+                    if (out.size() < kMaxChoices) out.push_back(Choice{{p}, w});
                 };
                 if (v.is_array()) {
                     for (auto const& e : v) add(e);
@@ -2269,7 +2339,10 @@ private:
         for (auto const& n : names(mOpt.pack->list(kStatesDir), kStatesDir, ".json"))
             if (n.find('/') == std::string::npos) touched.insert(n);
         auto const packModels   = names(mOpt.pack->list("assets/minecraft/models/"), "assets/minecraft/models/", ".json");
-        auto const packTextures = names(mOpt.pack->list("assets/minecraft/textures/"), "assets/minecraft/textures/", ".png");
+        auto       packTextures = names(mOpt.pack->list("assets/minecraft/textures/"), "assets/minecraft/textures/", ".png");
+        if (emissiveOf("x"); !mEmissive->empty()) // x_e.png changes what shows x.png
+            for (auto const& n : std::vector<std::string>(packTextures.begin(), packTextures.end()))
+                if (n.ends_with(*mEmissive)) packTextures.insert(n.substr(0, n.size() - mEmissive->size()));
         auto       modelTouched = [&](std::string const& ref) {
             std::string const name = stripNs(ref);
             if (packModels.contains(name)) return true;
@@ -2356,10 +2429,7 @@ std::vector<std::string> Baker::blockList() {
     std::vector<std::string> out;
     for (auto const& block : touchedBlocks()) {
         if (kSkipBlocks.contains(block)) continue;
-        // Bars, fences, walls: their shape comes from neighbours Bedrock keeps no state
-        // for, so a baked face can only guess it; and connected-texture packs draw them by their
-        // own texture. They keep Bedrock's mesh and texture.
-        if (connectionShaped(block)) continue;
+        if (skipReason(block)) continue;
         out.push_back(block);
     }
     return out;
@@ -2407,6 +2477,25 @@ Baker::UnitRules Baker::blockUnit(std::string const& block) {
             }
             rows = std::move(all);
         }
+        // Fences, walls and bars in Java's own shapes: Bedrock's shape with the pack's picture.
+        bool const linked = connectionShaped(block);
+        if (linked) try {
+                std::string const name = connectedTexture(defs, rows);
+                Image const*      tex  = name.empty() ? nullptr : javaTex(name);
+                if (!name.empty() && !tex) return; // no such picture: Bedrock's stays
+                if (tex) {
+                    std::string const image = emit(*tex, {}, animationHash({tex}) ^ pbrKey(name, *tex));
+                    emitAnimation(image, {tex}, [&](int tick) { return frameAt(*tex->anim, tick); });
+                    addSource(image, name);
+                    unitSources(image);
+                    emitPbr(image, name, *tex);
+                    std::set<std::string> blocks;
+                    for (auto const& [jprops, row] : rows) blocks.insert(row.name);
+                    for (auto const& b : blocks) rules.push_back(Json{{"block", b}, {"replace", {{"~", image}}}});
+                    mResult.rulesPerBlock[block] = int(blocks.size());
+                    return;
+                }
+            } catch (MissingModel const&) {} // reported below, for the state that wants it
         std::set<std::string> used;
         for (auto const& d : defs) used.merge(blockstateProps(d));
         bool const leaves = block.ends_with("_leaves");
@@ -2445,12 +2534,10 @@ Baker::UnitRules Baker::blockUnit(std::string const& block) {
         std::stable_partition(ordered.begin(), ordered.end(), [&](auto const& r) { return propertyNames(r.first) == today; });
         for (auto const& [jprops, row] : ordered) {
             StateMap state = parseProps(jprops);
-            // Panes, bars, fences and walls: Bedrock keeps no connection states, so the table's
-            // rows leave them out. Their faces are baked as if joined on every side (the full
-            // pane / fence texture); Bedrock's own mesh then shows the right parts of it.
+            // A side the table's row leaves out: baked as if joined.
             if (geometryExcluded(block))
                 for (char const* side : {"north", "east", "south", "west"})
-                    if (used.contains(side) && !state.contains(side)) state[side] = block.ends_with("_wall") ? "low" : "true";
+                    if (used.contains(side) && !state.contains(side)) state[side] = "true";
             std::map<std::string, Json> when;
             for (auto const& [k, v] : parseProps(row.states))
                 // Leaves: update_bit only says a decay check is pending (it is set on the very
@@ -2506,7 +2593,7 @@ Baker::UnitRules Baker::blockUnit(std::string const& block) {
                     auto p   = state.find("power");
                     tints[0] = dustRgb(p == state.end() ? 0 : std::stoi(p->second));
                 }
-                bool const own = block.ends_with("_stairs") ? stairNeedsGeometry(parts) : !geometryExcluded(block) && needsGeometry(parts);
+                bool const own = block.ends_with("_stairs") ? stairNeedsGeometry(parts) : linked || (!geometryExcluded(block) && needsGeometry(parts));
                 if (own) {
                     geometry = geometryFor(parts, tints);
                     cutout   = mGeometryCutout;
@@ -2517,7 +2604,7 @@ Baker::UnitRules Baker::blockUnit(std::string const& block) {
                 mSideTintMask = block == "grass_block";
                 if (geometry.is_array() && !geometry.empty()) {
                     // P5: drawn as its own shape; no face images needed
-                } else if (parts.size() == 1 && !(parts[0].uvlock && (parts[0].rx || parts[0].ry))) {
+                } else if (parts.size() == 1 && !parts[0].rz && !(parts[0].uvlock && (parts[0].rx || parts[0].ry))) {
                     // one model: bake it unrotated, let Tessera turn it (with uvlock the textures
                     // must not turn with it, so that one is baked turned, below)
                     rx  = parts[0].rx;
@@ -2608,7 +2695,7 @@ Baker::UnitRules Baker::itemUnit(std::string const& path, bool vanilla, std::str
             // item model, the textures that model draws) or the block has its own shape in the
             // world (else the world shape of Bedrock's default state would stand in: a rod
             // pointing down, a button lying on the floor).
-            if (vanilla && !packHas("assets/minecraft/models/" + model + ".json") && !itemInfo(model).touched
+            if (vanilla && !packHas(assetFile("models", model, ".json")) && !itemInfo(model).touched
                 && !mShapedBlocks.contains(def->item))
                 return;
             Json geometry;

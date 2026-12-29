@@ -179,6 +179,7 @@ NodePtr parseNode(json const& j, std::vector<std::string>& warnings, int depth =
         n->property  = stripNs(j.value("property", std::string{}));
         n->scale     = j.value("scale", 1.f);
         n->normalize = j.value("normalize", true);
+        n->remaining = j.value("remaining", false);
         n->fallback  = child("fallback");
         if (auto it = j.find("entries"); it != j.end() && it->is_array())
             for (auto const& e : *it)
@@ -195,7 +196,7 @@ NodePtr parseNode(json const& j, std::vector<std::string>& warnings, int depth =
 
 bool conditionKnown(Node const& n) {
     auto const& p = n.property;
-    if (p == "damaged" || p == "broken") return true;
+    if (p == "damaged" || p == "broken" || p == "using_item" || p == "fishing_rod/cast") return true;
     if (p == "has_component") {
         for (char const* c : {"custom_name", "enchantments", "stored_enchantments", "damage", "dyed_color", "trim", "charged_projectiles",
                               "bundle_contents", "unbreakable", "lore", "map_id"})
@@ -217,6 +218,9 @@ bool selectKnown(Node const& n) {
 
 // The needle of a compass, the hour of a clock.
 bool isLive(Node const& n) { return n.kind == Node::Kind::Range && (n.property == "compass" || n.property == "time"); }
+
+// How far a bow or crossbow is drawn.
+bool isDrawn(Node const& n) { return n.kind == Node::Kind::Range && (n.property == "use_duration" || n.property == "crossbow/pull"); }
 
 // Whether a tint takes a colour of the stack's.
 bool ofStack(std::string const& type) { return type == "potion" || type == "dye" || type == "firework"; }
@@ -278,7 +282,7 @@ void collect(NodePtr const& n, std::set<ModelSet>& out) {
         collect(n->fallback, out);
         break;
     case Node::Kind::Range:
-        if (isLive(*n) || n->property == "count" || n->property == "damage") {
+        if (isLive(*n) || isDrawn(*n) || n->property == "count" || n->property == "damage") {
             for (auto const& [t, m] : n->entries) collect(m, out);
             collect(n->fallback, out);
         } else {
@@ -326,6 +330,8 @@ bool condition(Node const& n, Context const& ctx) {
     auto const& p = n.property;
     if (p == "damaged") return f.maxDamage > 0 && f.damage > 0;
     if (p == "broken") return f.maxDamage > 0 && f.damage >= f.maxDamage - 1;
+    if (p == "using_item") return ctx.drawn.has_value();
+    if (p == "fishing_rod/cast") return ctx.cast;
     if (p == "has_component") {
         auto const& c = n.component;
         if (c == "custom_name") return f.name.has_value();
@@ -349,7 +355,7 @@ bool condition(Node const& n, Context const& ctx) {
         }
         return true;
     }
-    return false; // using_item, selected, carried, keybind_down, fishing_rod/cast, custom_model_data, ...
+    return false; // selected, carried, keybind_down, custom_model_data, ...
 }
 
 std::optional<std::string> selectValue(Node const& n, Context const& ctx) {
@@ -382,7 +388,9 @@ float rangeValue(Node const& n, Context const& ctx) {
         return n.normalize ? float(f.damage) / float(f.maxDamage) : float(f.damage);
     }
     if (isLive(n) && ctx.live) return *ctx.live;
-    return 0.f; // custom_model_data, cooldown, use_duration, crossbow/pull, ...
+    if (p == "crossbow/pull") return ctx.drawn.value_or(0.f);
+    if (p == "use_duration" && ctx.drawn) return n.remaining ? 72000.f - *ctx.drawn * 20.f : *ctx.drawn * 20.f; // ticks; a bow's
+    return 0.f; // custom_model_data, cooldown, ...
 }
 
 std::optional<ModelSet> eval(NodePtr const& n, Context const& ctx, int depth = 0) {

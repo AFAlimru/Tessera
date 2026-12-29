@@ -80,7 +80,7 @@ bool StackAssets::listed(std::string const& path) const {
     std::string prefix;
     for (std::string_view dir : {std::string_view("assets/minecraft/models/"), std::string_view("assets/minecraft/textures/")})
         if (path.starts_with(dir)) prefix = dir;
-    if (prefix.empty()) return false;
+    if (prefix.empty()) return readStamp(path).has_value(); // a namespace of the pack's own
     (void)mayHave(prefix + "x.json");
     std::lock_guard lock(mListMutex);
     auto it = mKnown.find(prefix);

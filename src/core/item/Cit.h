@@ -5,6 +5,7 @@
 // from the item stack and swaps the icon.
 #pragma once
 
+#include <map>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -49,6 +50,8 @@ struct Rule {
     std::vector<std::string> items;  // Java ids, no "minecraft:"
     std::string              texture; // pack path of a PNG, or empty
     std::string              model;   // item model reference ("item/x") or pack path of a .json, or empty
+    // The same for the forms of an item in use, by Java's name of the form ("bow_pulling_0").
+    std::map<std::string, std::pair<std::string, std::string>> forms; // texture, model
     std::vector<Range>       damage, stackSize, enchantmentLevels;
     long                     damageMask = 0;  // 0 = none
     std::vector<std::string> enchantmentIds;  // Java ids, no "minecraft:"; empty with levels = any enchantment

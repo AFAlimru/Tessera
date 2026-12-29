@@ -66,6 +66,7 @@ struct GeoQuad {
     bool                  shade = true;
     int8_t                tint  = -1; // tintindex: coloured by the biome / block tint
     int32_t               tintColor = -1; // ... or by this fixed colour (0xRRGGBB), when >= 0
+    int8_t                light = 0;  // drawn at least this bright (0..15), whatever the light there
 };
 
 struct Rule {

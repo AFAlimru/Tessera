@@ -262,6 +262,7 @@ struct GeoDraw {
     // tiny gaps packs leave between parts (0.01 px) keep their order.
     std::array<float, 3>  nudge{};
     std::string           texture;
+    int8_t                light = 0; // at least this bright
 };
 
 struct BlockEntry {
@@ -367,8 +368,21 @@ uint8_t parseFacing(std::string_view f) {
     return kAllSides;
 }
 
+// Where the pictures of the block's own mesh are in the atlas (a source written "~").
+std::vector<UvRect> ownRects(Block const& block) {
+    std::vector<UvRect> out;
+    auto const* const   graphics = BlockGraphics::getForBlock(block);
+    if (!graphics) return out;
+    for (uint64_t slot = 0; slot < 6; ++slot) {
+        auto const&  t = graphics->getTexture(slot, 0);
+        UvRect const r{t._u0, t._v0, t._u1, t._v1};
+        if (r.valid() && std::find(out.begin(), out.end(), r) == out.end()) out.push_back(r);
+    }
+    return out;
+}
+
 std::shared_ptr<BlockEntry const>
-compileEntry(BlockInfo const& info, StateMap const& states, RuleSet const& rules, uint64_t generation, bool itemForm, uint32_t pick) {
+compileEntry(Block const& block, BlockInfo const& info, StateMap const& states, RuleSet const& rules, uint64_t generation, bool itemForm, uint32_t pick) {
     auto const& name  = info.name;
     auto        entry = std::make_shared<BlockEntry>();
     entry->name       = name;
@@ -397,6 +411,7 @@ compileEntry(BlockInfo const& info, StateMap const& states, RuleSet const& rules
                 if (!t.ok) continue;
                 GeoDraw draw{q.pos, q.uv, t.rect, q.dir, q.cull, q.shade, q.tint, q.tintColor};
                 draw.texture = q.texture;
+                draw.light   = q.light;
                 draw.pbr = t.pbr;
                 entry->geometry.push_back(draw);
             }
@@ -428,10 +443,11 @@ compileEntry(BlockInfo const& info, StateMap const& states, RuleSet const& rules
                 if (auto colon = spec.find(':'); colon != std::string_view::npos)
                     r.facingMask = parseFacing(spec.substr(colon + 1));
             }
+            bool const      ownPicture = src.name == "~";
             ResolvedTexture s;
-            if (!r.anySource) s = resolveTexture(src, generation);
+            if (!r.anySource && !ownPicture) s = resolveTexture(src, generation);
             auto d = resolveTexture(parseTextureRef(dstName), generation);
-            if ((!r.anySource && !s.ok) || !d.ok) continue;
+            if ((!r.anySource && !ownPicture && !s.ok) || !d.ok) continue;
             r.src       = s.rect;
             r.dst       = d.rect;
             r.srcName   = src.name;
@@ -443,6 +459,13 @@ compileEntry(BlockInfo const& info, StateMap const& states, RuleSet const& rules
             r.tintRgba  = rule.tintRgba;
             r.pbrHandle = d.pbr;
             r.hasPbr    = d.pbr != 0; // the target's own shader maps (Vibrant Visuals, shader mods)
+            if (ownPicture) { // whatever pictures the block's own mesh shows
+                for (auto const& rect : ownRects(block)) {
+                    r.src = rect;
+                    ruleReplacements.push_back(r);
+                }
+                continue;
+            }
             // Held (item form): Bedrock draws a grass block with its pre-coloured "carried"
             // images and no tint; Java tints the item with its plains grass colour (#7CBD6B).
             bool const grassItem = itemForm && name == "minecraft:grass_block";
@@ -876,11 +899,11 @@ BlockEntry const* entryFor(Block const& block, BlockPos const& pos, BlockSource*
     }
     auto [it, inserted] = tCache.entries.try_emplace(EntryKey{&block, packed});
     if (inserted) {
-        if (virt.empty()) it->second = compileEntry(info, info.states, *tCache.rules, generation, itemForm, pick);
+        if (virt.empty()) it->second = compileEntry(block, info, info.states, *tCache.rules, generation, itemForm, pick);
         else {
             StateMap all = info.states;
             for (auto& [k, v] : virt) all.insert_or_assign(k, v);
-            it->second = compileEntry(info, all, *tCache.rules, generation, itemForm, pick);
+            it->second = compileEntry(block, info, all, *tCache.rules, generation, itemForm, pick);
         }
     }
     auto const* e = it->second.get();
@@ -1007,6 +1030,25 @@ std::filesystem::path gDataDir;
 void applyGeometry(Tessellator& tess, size_t begin, size_t end, BlockEntry const& entry, Block const& block,
                    BlockPos const& pos, BlockSource* region, bool inSlot = false);
 
+// The light of a chunk mesh's vertex: block light and sky light (0..15 each) in one byte, that byte
+// twice in the second coordinate. Taken apart to work out a mean: that of the bytes themselves is
+// another light (between block light 9 and 10 under the open sky, one of sky 7). Meshes drawn as
+// items hold something else there: no light then.
+struct Light {
+    float block = 0, sky = 0;
+};
+constexpr float kLightUnit = 65537.f / 4294967296.f; // one step of the byte
+std::optional<Light> lightOf(glm::vec2 const& uv) {
+    float const byte = uv.y / kLightUnit;
+    if (uv.x != 0 || byte < 0 || byte > 255.5f) return std::nullopt;
+    int const v = int(byte + 0.5f);
+    return Light{float(v >> 4), float(v & 15)};
+}
+glm::vec2 lightUv(Light const& light) {
+    auto const step = [](float v) { return std::clamp(int(v + 0.5f), 0, 15); };
+    return {0.f, float(step(light.block) << 4 | step(light.sky)) * kLightUnit};
+}
+
 void applyGeometry(Tessellator& tess, size_t begin, size_t end, BlockEntry const& entry, Block const& block,
                    BlockPos const& pos, BlockSource* region, bool inSlot) {
     auto const& shapes = inSlot && !entry.guiGeometry.empty() ? entry.guiGeometry : entry.geometry;
@@ -1021,8 +1063,8 @@ void applyGeometry(Tessellator& tess, size_t begin, size_t end, BlockEntry const
 
     // Light and colour of the block's own faces, per direction (and overall).
     struct Acc {
-        double r = 0, g = 0, b = 0, a = 0, l0 = 0, l1 = 0;
-        int    n = 0;
+        double r = 0, g = 0, b = 0, a = 0, l0 = 0, l1 = 0, block = 0, sky = 0;
+        int    n = 0, lit = 0; // lit: vertices with a chunk mesh's light
         glm::vec4 normal{};
     } acc[7];
     // In an inventory slot the tessellator turns every vertex into the slot's view (its
@@ -1051,7 +1093,10 @@ void applyGeometry(Tessellator& tess, size_t begin, size_t end, BlockEntry const
                     uint32_t const c = colors[q + k];
                     a.r += c & 0xFF, a.g += (c >> 8) & 0xFF, a.b += (c >> 16) & 0xFF, a.a += c >> 24;
                 }
-                if (uv1.size() > q + k) a.l0 += uv1[q + k].x, a.l1 += uv1[q + k].y;
+                if (uv1.size() > q + k) {
+                    a.l0 += uv1[q + k].x, a.l1 += uv1[q + k].y;
+                    if (auto const l = region ? lightOf(uv1[q + k]) : std::nullopt) a.block += l->block, a.sky += l->sky, ++a.lit;
+                }
                 ++a.n;
                 if (normals.size() > q) a.normal = normals[q];
                 if (slot == 6) break;
@@ -1145,6 +1190,9 @@ void applyGeometry(Tessellator& tess, size_t begin, size_t end, BlockEntry const
         // own): the mesh's last vertex.
         glm::vec2 light = a.n ? glm::vec2{float(a.l0 / a.n), float(a.l1 / a.n)}
                         : !uv1.empty() ? uv1.back() : glm::vec2{1, 1};
+        if (a.n && a.lit == a.n) light = lightUv({float(a.block / a.n), float(a.sky / a.n)});
+        if (g.light && region)
+            if (auto const l = lightOf(light)) light = lightUv({std::max(l->block, float(g.light)), std::max(l->sky, float(g.light))});
         glm::vec4 normal = a.normal;
         if (slot == 6 && g.dir >= 0 && g.dir < 6) normal = {float(kDir[g.dir][0]), float(kDir[g.dir][1]), float(kDir[g.dir][2]), 0.f};
         for (int k : {0, 3, 2, 1}) { // Bedrock's front faces wind the other way round

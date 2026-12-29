@@ -45,6 +45,9 @@ std::string encodePng(Image const& image);
 // Gives fully transparent pixels the colour of their nearest opaque neighbours (alpha stays 0),
 // so mipmaps and filtering do not pull a stray colour (often white) into cut-out edges.
 void bleedTransparent(Image& image, int passes = 16);
+// Half as wide and high, each pixel the mean of four. data: the channels are numbers of their own
+// (a shader map); else a colour counts by its alpha, and edges stay cut out.
+Image halved(Image const& image, bool data);
 
 // Where pack files come from. Paths are relative to the pack root, "/"-separated,
 // e.g. "assets/minecraft/models/block/lever.json".
@@ -98,6 +101,8 @@ struct BakeUnit {
     std::vector<std::string> problems;
 };
 
+inline constexpr std::string_view kLargeFace = "_hd";
+
 struct BakeOptions {
     // The pack itself (always read first).
     Assets const* pack = nullptr;
@@ -118,6 +123,9 @@ struct BakeOptions {
     // BakeUnit) and returns that earlier output when the caller has one whose inputs are all as
     // they are now; its images are the caller's to supply (they are not in BakeResult::textures).
     bool trackUnits = false;
+    // Face images are drawn at most this many times 16 pixels wide. Those of more than 4 times (64
+    // pixels) have names ending in kLargeFace: the first to be halved when the atlas has no room.
+    int maxScale = 4;
     // Called as the bake goes: units done of all (reused ones count too). May be called on the
     // baking thread; keep it cheap.
     std::function<void(size_t done, size_t total)> progress;
@@ -153,7 +161,7 @@ BakeResult bake(BakeOptions const& options);
 // Java's "uvlock": where a UV (0..16) of a face (0 down 1 up 2 north 3 south 4 west 5 east) goes when
 // its model is turned by the blockstate's x, then y (degrees), so the picture keeps its place in the
 // world. Java moves every corner's UV this way, explicit ones and those of turned elements included.
-std::pair<double, double> lockedUv(int face, int rx, int ry, double u, double v);
+std::pair<double, double> lockedUv(int face, int rx, int ry, int rz, double u, double v);
 // Why the baker leaves a Java block (no namespace) to the game on purpose, or nullopt.
 std::optional<std::string> blockSkipReason(std::string const& javaBlock);
 

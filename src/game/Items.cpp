@@ -98,6 +98,8 @@ std::atomic<bool>           gRampSprite{false}; // the sprite is in the atlas
 
 struct Snapshot {
     CitIndex              rules;
+    // CIT rules with pictures of the item in use: rule's sprite -> Java's name of the form -> sprite.
+    std::map<std::string, std::map<std::string, std::string>> forms;
     std::set<std::string> items; // Java ids, as in the packs
     // Java 1.21.4+ item model definitions (items/<id>.json) and the sprite of each model set.
     std::unordered_map<std::string, itemdef::Definition> defs;
@@ -171,11 +173,23 @@ std::optional<float> liveValue(std::string_view bedrock, int frame) {
     return float(clock ? frame : (frame + 16) % 32) / float(n); // compass_16 is the needle straight up
 }
 
+// Java's name of the form a bow, crossbow or fishing rod in use has, by the game's picture of it
+// (0: at rest); empty for other items.
+std::string formOf(std::string_view id, int frame, ItemStackBase const& stack) {
+    if (frame <= 0) return {};
+    if (id == "fishing_rod") return "fishing_rod_cast";
+    if (id != "bow" && id != "crossbow") return {};
+    if (frame <= 3) return std::format("{}_pulling_{}", id, frame - 1);
+    if (id == "bow") return {};
+    auto const shot = itemfacts::component(stack, "charged_projectiles.0.id");
+    return shot && !shot->empty() && shot->front() == "firework_rocket" ? "crossbow_firework" : "crossbow_arrow";
+}
+
 // The CIT sprite (item atlas texture name) for a stack, or empty when no rule matches.
 // nativeBlock: the game draws this item as a block; pictures of 3D models are then left out
 // (the block's own shape, with its item-form rules, is the real thing).
 std::string matchSprite(ItemStackBase const& stack, std::shared_ptr<Snapshot const> const& snap,
-                        std::string* facts = nullptr, bool gui = true, bool nativeBlock = false, int frame = -1) {
+                        std::string* facts = nullptr, bool gui = true, bool nativeBlock = false, int frame = -1, int useFrame = 0) {
     if (!snap || !stack.mItem) return {};
     std::string const id = javaId(stack);
     if (!snap->items.contains(id)) return {};
@@ -197,7 +211,12 @@ std::string matchSprite(ItemStackBase const& stack, std::shared_ptr<Snapshot con
     else if (id == "tipped_arrow") f.potion = [aux] { return itemfacts::javaTippedArrowPotion(aux); };
     else if (id == "suspicious_stew") f.stewEffect = itemfacts::javaStewEffect(aux);
     f.component = [&](std::string const& path) { return itemfacts::component(stack, path); };
-    if (auto const* sprite = snap->rules.match(f)) return *sprite;
+    std::string const form = formOf(id, useFrame, stack);
+    if (auto const* sprite = snap->rules.match(f)) {
+        if (auto const own = snap->forms.find(*sprite); !form.empty() && own != snap->forms.end())
+            if (auto const one = own->second.find(form); one != own->second.end()) return one->second;
+        return *sprite;
+    }
     // No CIT rule: the item's 1.21.4 definition, if the pack has one.
     if (auto d = snap->defs.find(id); d != snap->defs.end()) {
         itemdef::Context ctx;
@@ -206,6 +225,8 @@ std::string matchSprite(ItemStackBase const& stack, std::shared_ptr<Snapshot con
         ctx.maxStack       = std::max(1, int(stack.getMaxStackSize()));
         ctx.anyEnchantment = stack.isEnchanted();
         ctx.live           = liveValue(stack.getTypeName(), frame);
+        ctx.cast           = form == "fishing_rod_cast";
+        if (useFrame <= 3 && form.find("_pulling_") != std::string::npos) ctx.drawn = useFrame == 1 ? 0.25f : useFrame == 2 ? 0.75f : 1.f;
         if (auto set = itemdef::pick(d->second, ctx))
             if (auto sp = snap->defSprites.find(*set); sp != snap->defSprites.end())
                 if (!(nativeBlock && snap->solidSprites.contains(sp->second))) return sp->second;
@@ -257,7 +278,7 @@ void apply(Item const&, ItemStackBase const& stack, ResolvedItemIconInfo& icon, 
     std::string facts;
     bool const trace = gDiagBudget.load(std::memory_order_relaxed) > 0;
     auto const snap   = snapshot();
-    auto const sprite = matchSprite(stack, snap, trace ? &facts : nullptr, pane, false, pane ? -1 : frame);
+    auto const sprite = matchSprite(stack, snap, trace ? &facts : nullptr, pane, false, pane ? -1 : frame, frame);
     if (trace && facts.empty()) return;
     // In a slot a block item's icon is drawn from the block atlas (see blockItemSprite): one left
     // without a stand-in keeps its own.
@@ -842,10 +863,10 @@ thread_local bool                  tFirstPerson = false;
 
 // The held mesh for a stack (render thread: reads the snapshot only).
 std::shared_ptr<java::HandMesh const> handMeshFor(ItemStack const& item, std::shared_ptr<Snapshot const> const& snap,
-                                                  uint32_t* iconSize = nullptr) {
+                                                  uint32_t* iconSize = nullptr, int useFrame = 0) {
     if (!snap || snap->handMeshes.empty()) return nullptr;
     try {
-        if (auto sprite = matchSprite(item, snap, nullptr, false); !sprite.empty())
+        if (auto sprite = matchSprite(item, snap, nullptr, false, false, -1, useFrame); !sprite.empty())
             if (auto it = snap->handMeshes.find(sprite); it != snap->handMeshes.end()) {
                 if (iconSize) {
                     auto const size = snap->handIconSize.find(sprite);
@@ -859,7 +880,7 @@ std::shared_ptr<java::HandMesh const> handMeshFor(ItemStack const& item, std::sh
 
 void texItemDetour(BaseActorRenderContext& ctx, TextureTessellator& tt, Mob* mob, ItemStack const& item, int frame, ushort& h, ushort& w) {
     uint32_t   iconSize = 16;
-    auto const mesh     = handMeshFor(item, snapshot(), &iconSize);
+    auto const mesh     = handMeshFor(item, snapshot(), &iconSize, frame);
     tHandMesh           = mesh.get();
     tRampIcon           = mesh != nullptr && gRampSprite.load();
     if (tRampIcon) tRampName = std::format("{}_{}", kAlphaSprite, iconSize);
@@ -1352,6 +1373,7 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
     };
     std::vector<std::pair<std::string, cit::Rule>> rules; // with their files
     std::vector<size_t>                            iconOf;
+    std::vector<std::map<std::string, size_t>>     formsOf; // Java's name of the form -> icon
     std::vector<Icon>                              icons;
     std::map<std::string, size_t>                  iconAt;
     for (auto const& path : files) {
@@ -1364,10 +1386,20 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
             if (gLog && skipped <= 10) gLog->warn("CIT: {}: {}", path, error);
             continue;
         }
-        std::string const source = rule->model.empty() ? "tex:" + rule->texture : "model:" + rule->model;
-        auto const [it, added]   = iconAt.emplace(source, icons.size());
-        if (added) icons.push_back({source, rule->model, rule->texture, {}, {}});
-        iconOf.push_back(it->second);
+        auto const icon = [&](std::string const& texture, std::string const& model, std::string const& more = {}) {
+            std::string const source = (model.empty() ? "tex:" + texture : "model:" + model) + more;
+            auto const [it, added]   = iconAt.emplace(source, icons.size());
+            if (added) icons.push_back({source, model, texture, {}, {}});
+            return it->second;
+        };
+        std::map<std::string, size_t> forms;
+        std::string                   more; // a rule's sprite stands for its forms too: it is not shared with others
+        for (auto const& [name, form] : rule->forms) {
+            forms.emplace(name, icon(form.first, form.second));
+            more += "|" + name + "=" + form.first + form.second;
+        }
+        iconOf.push_back(icon(rule->texture, rule->model, more));
+        formsOf.push_back(std::move(forms));
         rules.emplace_back(path, std::move(*rule));
     }
     core::parallelFor(icons.size(), sessions.count(), [&](size_t k, unsigned worker) {
@@ -1381,6 +1413,15 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
         if (!icon.model.empty())
             if (auto mesh = models.handMesh(icon.model, {})) icon.drawn.mesh = std::make_shared<java::HandMesh const>(std::move(*mesh));
     });
+    auto const placed = [&](Icon& icon) { // among the sprites
+        if (!icon.name.empty()) return;
+        icon.name = std::format("tessera_cit_{:016x}", fnv(icon.source));
+        sprites.push_back({icon.name, std::string(kSpriteDir) + icon.name, std::move(icon.drawn.icon)});
+        if (icon.drawn.mesh) {
+            snap->handMeshes.emplace(icon.name, std::move(icon.drawn.mesh));
+            snap->handIconSize.emplace(icon.name, icon.drawn.size);
+        }
+    };
     for (size_t k = 0; k < rules.size(); ++k) {
         auto& [path, rule] = rules[k];
         auto& icon         = icons[iconOf[k]];
@@ -1388,14 +1429,12 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
             if (gLog) gLog->warn("CIT: {}: icon {} could not be drawn", path, rule.model.empty() ? rule.texture : rule.model);
             continue;
         }
-        if (icon.name.empty()) {
-            icon.name = std::format("tessera_cit_{:016x}", fnv(icon.source));
-            sprites.push_back({icon.name, std::string(kSpriteDir) + icon.name, std::move(icon.drawn.icon)});
-            if (icon.drawn.mesh) {
-                snap->handMeshes.emplace(icon.name, std::move(icon.drawn.mesh));
-                snap->handIconSize.emplace(icon.name, icon.drawn.size);
+        placed(icon);
+        for (auto const& [name, at] : formsOf[k])
+            if (auto& form = icons[at]; form.drawn.ok) {
+                placed(form);
+                snap->forms[icon.name].emplace(name, form.name);
             }
-        }
         for (auto const& w : rule.warnings)
             if (gLog) gLog->warn("CIT: {}: {}", path, w);
         for (auto& item : rule.items) snap->items.insert(item = canonical(item));

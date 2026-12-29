@@ -749,12 +749,26 @@ std::optional<Rule> parse(std::string const& path, std::string const& text, std:
     if (!texture) texture = resting("tile");
     auto const* model = get({"model"});
     if (!model && !texture) model = resting("model");
-    if (texture) r.texture = assetPath(*texture, dir, "textures", ".png", exists);
-    if (model) {
-        r.model = assetPath(*model, dir, "models", ".json", exists);
+    auto const modelRef = [&](std::string const& text) {
+        std::string ref = assetPath(text, dir, "models", ".json", exists);
         // Models of the pack's or the game's models folder go by name.
-        if (constexpr std::string_view models = "assets/minecraft/models/"; r.model.starts_with(models))
-            r.model = r.model.substr(models.size(), r.model.size() - models.size() - 5);
+        if (constexpr std::string_view models = "assets/minecraft/models/"; ref.starts_with(models))
+            ref = ref.substr(models.size(), ref.size() - models.size() - 5);
+        return ref;
+    };
+    if (texture) r.texture = assetPath(*texture, dir, "textures", ".png", exists);
+    if (model) r.model = modelRef(*model);
+    for (auto const& item : r.items) {
+        std::vector<std::string> names;
+        if (item == "bow" || item == "crossbow")
+            for (char const* end : {"_pulling_0", "_pulling_1", "_pulling_2"}) names.push_back(item + end);
+        if (item == "crossbow") names.insert(names.end(), {"crossbow_arrow", "crossbow_firework"});
+        if (item == "fishing_rod") names.push_back("fishing_rod_cast");
+        for (auto const& name : names) {
+            auto const* t = get({("texture." + name).c_str(), ("tile." + name).c_str()});
+            auto const* m = get({("model." + name).c_str()});
+            if (t || m) r.forms[name] = {t && !m ? assetPath(*t, dir, "textures", ".png", exists) : std::string{}, m ? modelRef(*m) : std::string{}};
+        }
     }
     if (r.model.empty() && r.texture.empty()) { // named like the file
         if (exists && exists(dir + base + ".json")) r.model = dir + base + ".json";
