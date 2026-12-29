@@ -93,18 +93,24 @@ void addTechnical(MappingTable& table, int dataVersion) {
 
 // Adds a version's rows; what the table has already stays.
 void add(MappingTable& table, sg::ReleaseBlockMap const& map, int dataVersion) {
-    for (std::size_t i = 0; i < map.size(); ++i) {
-        auto const key = map.keyAt(i);
-        auto const row = map.lookup(key);
-        if (row.status != sg::ReleaseStatus::Candidate && row.status != sg::ReleaseStatus::Rail) continue;
-        std::string name, props;
-        if (!sourceKey(key, name, props)) continue;
-        BedrockState out;
-        out.dataVersion = dataVersion;
-        if (!targetState(row.primary, out)) continue;
-        out.states = spelled(out.states);
-        table[std::move(name)].try_emplace(std::move(props), std::move(out));
-    }
+    struct Into {
+        MappingTable& table;
+        int           dataVersion;
+    } into{table, dataVersion};
+    map.forEachRow(
+        [](void* context, sg::ReleaseRowView const& view) {
+            auto&       to  = *static_cast<Into*>(context);
+            auto const& row = view.translation;
+            if (row.status != sg::ReleaseStatus::Candidate && row.status != sg::ReleaseStatus::Rail) return;
+            std::string name, props;
+            if (!sourceKey(view.key, name, props)) return;
+            BedrockState out;
+            out.dataVersion = to.dataVersion;
+            if (!targetState(row.primary, out)) return;
+            out.states = spelled(out.states);
+            to.table[std::move(name)].try_emplace(std::move(props), std::move(out));
+        },
+        &into);
 }
 } // namespace
 

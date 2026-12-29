@@ -3,9 +3,9 @@
 #   powershell -ExecutionPolicy Bypass -File tools/fetch_structgen.ps1
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$tag    = 'v1.1.0-pre.1'
-$file   = 'StructGen-v1.1.0-pre.1-windows-x64-bd27e07.zip'
-$sha256 = '91242a7b547602fa993b92350c093755173070880c33c20060d95c6dda6b2288'
+$tag    = 'v1.1.0-pre.2'
+$file   = 'StructGen-v1.1.0-pre.2-windows-x64-62fc849.zip'
+$sha256 = 'eddc93bbed56175c660d1ed436da4050269cdc7aa901f1a8a79eaecd6b5bad4c'
 
 $root  = Join-Path (Split-Path $PSScriptRoot) 'third_party\StructGen'
 $stamp = Join-Path $root 'sdk.sha256'
