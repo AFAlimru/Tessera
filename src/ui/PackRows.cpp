@@ -6,6 +6,7 @@
 #include "ui/MenuMetrics.h"
 #include "ui/MenuWork.h"
 #include <algorithm>
+#include <cmath>
 #include <imgui_internal.h>
 #include <tuple>
 #include <utility>
@@ -115,7 +116,25 @@ void dropTarget(bool selected, size_t to, ImVec2 lineMin, ImVec2 lineMax) {
     ImGui::EndDragDropTarget();
 }
 
-constexpr ImU32 kOld = col::rgb(0x4A2020), kOldHover = col::rgb(0x662A2A), kOldText = col::rgb(0xFFB0B0);
+constexpr ImU32 kBad = col::rgb(0x4A2020), kBadHover = col::rgb(0x662A2A), kBadText = col::rgb(0xFFB0B0);
+
+// The button that opens a pack's options: a gear drawn on it (the font may lack one).
+bool gearButton(float size) {
+    bool const   pressed = ore::iconButton("##options", "", ore::Variant::Dark, size);
+    ImVec2 const a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    ImVec2 const c{(a.x + b.x) * 0.5f, (a.y + b.y - s(4)) * 0.5f};
+    float const  r  = size * 0.19f;
+    auto*        dl = ImGui::GetWindowDrawList();
+    for (int i = 0; i < 4; ++i) {
+        float const  angle = float(i) * IM_PI * 0.25f;
+        ImVec2 const d{std::cos(angle) * r * 1.45f, std::sin(angle) * r * 1.45f};
+        dl->AddLine({c.x - d.x, c.y - d.y}, {c.x + d.x, c.y + d.y}, col::Text, r * 0.55f);
+    }
+    dl->AddCircle(c, r * 0.8f, col::Text, 0, r * 0.65f);
+    dl->AddCircleFilled(c, r * 0.45f, col::Inset);
+    if (ImGui::IsItemHovered()) ore::tooltip(T().options);
+    return pressed;
+}
 
 void rowBackground(Pack const& p, bool selected, size_t index, float width, bool readOnly, ImVec2 at, bool& hovered) {
     float const  h  = s(68);
@@ -134,8 +153,8 @@ void rowBackground(Pack const& p, bool selected, size_t index, float width, bool
         float const y    = after ? at.y + h + s(2) : at.y - s(2);
         dropTarget(selected, index + (after ? 1 : 0), {at.x, y - s(2)}, {at.x + width, y + s(2)});
     }
-    bool const old = !p.oldVersion.empty(); // red, as Java shows a pack it calls incompatible
-    dl->AddRectFilled(at, {at.x + width, at.y + h}, old ? hovered ? kOldHover : kOld : hovered ? col::PanelLight : col::Inset);
+    bool const bad = p.faulty(); // red, as Java shows a pack it calls incompatible
+    dl->AddRectFilled(at, {at.x + width, at.y + h}, bad ? hovered ? kBadHover : kBad : hovered ? col::PanelLight : col::Inset);
     dl->AddRect(at, {at.x + width, at.y + h}, col::Outline, 0, 0, s(1));
 
     float const icon = h - s(12);
@@ -158,7 +177,8 @@ int row(Pack& p, bool selected, size_t index, size_t count, float width, bool re
     ImGui::PushID((view.tab ? p.id : p.name).c_str());
     rowBackground(p, selected, index, width, readOnly, at, hovered);
     float const btn     = s(30);
-    int const   buttons = readOnly ? 0 : selected ? 3 : 1;
+    int const   arrows  = readOnly ? 0 : selected ? 3 : 1;
+    int const   buttons = arrows + (!readOnly && p.subpacks.size() > 1);
     float const right   = at.x + width - s(8);
     float       textMax = right - buttons * (btn + s(4)) - s(6);
     int         pressed = 0;
@@ -182,32 +202,67 @@ int row(Pack& p, bool selected, size_t index, size_t count, float width, bool re
         if (arrowButton("##down", Arrow::Down, ore::Variant::Dark, btn, index + 1 >= count)) pressed = 3;
     }
 
+    if (buttons > arrows) {
+        place(arrows);
+        if (gearButton(btn)) view.options = {p.id, p.subpack};
+    }
+
     float const tx = at.x + s(6) + h - s(12) + s(10);
     ImFont*     bold = fonts::bold() ? fonts::bold() : ImGui::GetFont();
     ImFont*     body = fonts::body() ? fonts::body() : ImGui::GetFont();
     dl->PushClipRect({tx, at.y}, {textMax, at.y + h}, true);
     dl->AddText(bold, bold->FontSize, {tx, at.y + s(8)}, col::Text, p.title.c_str());
-    std::string const oldNote = p.oldVersion.empty() ? std::string{} : filled(T().oldRow, {p.oldVersion});
-    auto const* desc = !oldNote.empty() ? oldNote.c_str() : p.description.empty() ? T().noDesc : p.description.c_str();
-    dl->AddText(body, body->FontSize, {tx, at.y + s(10) + bold->FontSize}, oldNote.empty() ? col::TextDim : kOldText, desc, nullptr,
+    std::string note, more; // what is wrong with it, instead of its description
+    if (p.faulty()) {
+        more = faults(p);
+        note = p.check->oldLayout ? T().badLayoutRow : filled(T().badRow, {std::to_string(p.check->count())});
+        if (!p.check->oldLayout) note += '\n' + (p.oldVersion.empty() ? more.substr(0, more.find('\n')) : filled(T().badOld, {p.oldVersion}));
+    }
+    auto const* desc = !note.empty() ? note.c_str() : p.description.empty() ? T().noDesc : p.description.c_str();
+    dl->AddText(body, body->FontSize, {tx, at.y + s(10) + bold->FontSize}, note.empty() ? col::TextDim : kBadText, desc, nullptr,
                 textMax - tx);
     dl->PopClipRect();
-    if (hovered && !(p.description.empty() && oldNote.empty()) && pressed == 0 && !ImGui::IsAnyItemActive()) // the note may be cut off in the row
-        ore::tooltip((oldNote + (oldNote.empty() || p.description.empty() ? "" : "\n\n") + p.description).c_str());
+    if (hovered && !(p.description.empty() && more.empty()) && pressed == 0 && !ImGui::IsAnyItemActive())
+        ore::tooltip((more + (more.empty() || p.description.empty() ? "" : "\n\n") + p.description).c_str());
 
     ImGui::SetCursorScreenPos({at.x, at.y + h + s(4)});
     ImGui::PopID();
     return pressed;
 }
 
-// Switching an older pack on is asked first, like Java does.
+// Switching a pack with errors on is asked first, like Java does with an incompatible one.
 bool asks(Pack const& pack, size_t to) {
-    if (pack.oldVersion.empty()) return false;
+    if (!pack.faulty()) return false;
     view.confirm = {pack.name, to};
     return true;
 }
 
 } // namespace
+
+std::string faults(Pack const& pack) {
+    if (!pack.faulty()) return {};
+    std::string out;
+    auto const line = [&](std::string const& text) { out += (out.empty() ? "" : "\n") + text; };
+    auto const list = [&](char const* text, std::set<std::string> const& names) {
+        if (names.empty()) return;
+        constexpr size_t kNames = 3;
+        std::string some;
+        size_t n = 0;
+        for (auto const& name : names) {
+            if (n++ == kNames) break;
+            some += (some.empty() ? "" : ", ") + name;
+        }
+        if (names.size() > kNames) some += "...";
+        line(filled(text, {std::to_string(names.size()), some}));
+    };
+    auto const& found = *pack.check;
+    if (found.oldLayout) line(T().badLayout);
+    list(T().badTextures, found.textures);
+    list(T().badModels, found.models);
+    list(T().badFiles, found.unreadable);
+    if (!pack.oldVersion.empty()) line(filled(T().badOld, {pack.oldVersion}));
+    return out;
+}
 
 void confirmEnable(bool yes) {
     auto const ask = std::exchange(view.confirm, {});

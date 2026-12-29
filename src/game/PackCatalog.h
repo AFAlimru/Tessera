@@ -1,8 +1,11 @@
 #pragma once
 
+#include "core/java/PackCheck.h"
+
 #include <nlohmann/json_fwd.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -42,6 +45,17 @@ private:
         std::shared_ptr<java::Assets> preview;
     };
     std::map<std::string, Metadata> previous;
+};
+
+// Looks for errors in one pack; the game sets how (nothing is checked until then). Any thread.
+using Checker = std::function<std::optional<java::PackCheck>(java::Assets const&, std::stop_token)>;
+void setChecker(Checker checker);
+class Checks {
+public:
+    // Null when it could not be checked. A pack file is checked once; a folder each time, as its files may be edited.
+    std::shared_ptr<java::PackCheck const> get(std::string const& name, std::stop_token stop);
+private:
+    std::map<std::string, std::pair<std::uint64_t, std::shared_ptr<java::PackCheck const>>> mDone;
 };
 
 // 只枚举一次，不读取图标。取消或目录不可读时 ok 为 false，不能据此保存空列表。

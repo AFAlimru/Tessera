@@ -8,6 +8,11 @@
 
 namespace tessera::ui::packscreen {
 
+// One of the forms a global pack comes in (its manifest's "subpacks").
+struct SubPack {
+    std::string folder, name;
+};
+
 // 全局页的轻量元数据。图标等到行可见再从主线程请求。
 struct GlobalPack {
     std::string id;             // pack UUID
@@ -16,6 +21,8 @@ struct GlobalPack {
     bool        java = false;   // has Java-format files (assets/minecraft), which Tessera reads only from its own folder
     bool        inFolder = false; // Tessera's folder has the pack too
     bool        onlyJava = false; // nothing else in it: the game itself has no use for it
+    std::vector<SubPack> subpacks;
+    std::string subpack;        // the one in use, by its folder; empty: the game picks
 };
 // Loads the language and size picked in the window ("packScreenLanguage", "packScreenScale" in
 // settings.json), if they were.

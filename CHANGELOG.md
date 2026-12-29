@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Java blocks are matched to Bedrock blocks with [StructGen](https://github.com/Cascatelle/StructGen)'s index of the Java releases (1.13 to 26.4.1) instead of one fixed table. Where versions disagree, the newest among the switched-on packs counts (`pack.mcmeta`); names and states only other versions have still work. (By Ieckseyr, like the pack screen, lookup and PBR work below.)
-- Java packs made for an older Minecraft are marked red in the pack window, with the version they are for, and switching one on asks first, like Java Edition does. Other packs look as before.
+- The pack window looks through every pack in Tessera's folder in the background. One with errors (missing models or pictures, files that cannot be read, a layout from Minecraft 1.12 or older) is marked red with what was found, and switching it on asks first, like Java Edition does with an incompatible pack.
+- A gear in the window's Global Resources tab picks which version of a pack the game uses, for packs that come in several (subpacks).
 
 ### Changed
 
@@ -27,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Locked repeaters look locked. The pack's `locked=true` model was never used, and Bedrock's own bar was replaced along with the rest.
 - Grass, podzol and mycelium under snow use the pack's `snowy=true` model. Grass showed grey, uncoloured grass on its sides.
 - Leaves with a `distance` in their blockstate no longer make the world rebuild over and over. They are worked out once and again when a log or leaves near them change, and the chunk is only rebuilt when the pack draws the new distance differently. Comparators and jukeboxes shared the same queue and are up to date sooner.
+- Changing packs on a fast PC no longer leaves the world with scrambled block textures when the packs take long to load. The wait was counted in frames, so at a high frame rate Tessera gave up after a few seconds.
+- A model or blockstate file with something after its last brace is read, as Java does.
 - A value of the wrong type in a pack (`state_textures.json`, `flow_sides` in a fluid's `.mcmeta`) could crash the game. That rule or option is now left out, with a line in the log.
 
 ### For building

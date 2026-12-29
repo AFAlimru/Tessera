@@ -145,7 +145,7 @@ void confirmBox(ImVec2 display) {
         view.confirm = {};
         return;
     }
-    std::string const text = filled(T().oldBody, {it->title, it->oldVersion});
+    std::string const text = filled(T().badBody, {it->title}) + "\n\n" + faults(*it);
     ImGui::SetNextWindowPos({0, 0});
     ImGui::SetNextWindowSize(display);
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) return confirmEnable(false);
@@ -162,14 +162,80 @@ void confirmBox(ImVec2 display) {
     float const  height = pad + bold->FontSize + s(12) + textH + s(20) + s(42) + pad;
     ImVec2 const min{(display.x - width) * 0.5f, (display.y - height) * 0.5f};
     ore::panel(dl, min, {min.x + width, min.y + height}, col::Panel, true);
-    dl->AddText(bold, bold->FontSize, {min.x + pad, min.y + pad}, col::Text, T().oldTitle);
+    dl->AddText(bold, bold->FontSize, {min.x + pad, min.y + pad}, col::Text, T().badTitle);
     dl->AddText(nullptr, 0, {min.x + pad, min.y + pad + bold->FontSize + s(12)}, col::Text, text.c_str(), nullptr, wrap);
     ImGui::SetCursorScreenPos({min.x + width - pad - s(260), min.y + height - pad - s(42)});
     bool const no = ore::button("##no", T().cancel, ore::Variant::Secondary, {s(120), s(42)});
     ImGui::SameLine(0, s(20));
-    bool const yes = ore::button("##yes", T().oldYes, ore::Variant::Primary, {s(120), s(42)});
+    bool const yes = ore::button("##yes", T().badYes, ore::Variant::Primary, {s(120), s(42)});
     ImGui::End();
     if (yes || no) confirmEnable(yes);
+}
+
+// Which form of a global pack the game should use, over everything else like confirmBox.
+void optionsBox(ImVec2 display) {
+    Pack* pack = nullptr;
+    for (auto* list : {&view.global.on, &view.global.off})
+        for (auto& p : *list)
+            if (p.id == view.options.id) pack = &p;
+    if (!pack || view.tab != 1 || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        view.options = {};
+        return;
+    }
+    ImGui::SetNextWindowPos({0, 0});
+    ImGui::SetNextWindowSize(display);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+    ImGui::SetNextWindowFocus();
+    ImGui::Begin("##tessera_options", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground);
+    ImGui::PopStyleVar();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled({0, 0}, display, col::Dim);
+    ImFont*     bold = fonts::bold() ? fonts::bold() : ImGui::GetFont();
+    float const pad = s(20), gap = s(6), width = std::min(display.x - s(48), s(680));
+    float const inner = width - pad * 2, wrap = inner - s(28);
+    std::vector<float> heights;
+    float              all = 0;
+    for (auto const& one : pack->subpacks) {
+        heights.push_back(ImGui::CalcTextSize(one.name.c_str(), nullptr, false, wrap).y + s(20));
+        all += heights.back() + gap;
+    }
+    float const head = pad + bold->FontSize + s(14), foot = s(18) + s(42) + pad;
+    float const listH = std::min(all, display.y - s(48) - head - foot);
+    float const height = head + listH + foot;
+    ImVec2 const min{(display.x - width) * 0.5f, (display.y - height) * 0.5f};
+    ore::panel(dl, min, {min.x + width, min.y + height}, col::Panel, true);
+    dl->PushClipRect(min, {min.x + width - pad, min.y + height}, true);
+    dl->AddText(bold, bold->FontSize, {min.x + pad, min.y + pad}, col::Text, pack->title.c_str());
+    dl->PopClipRect();
+    ImGui::SetCursorScreenPos({min.x + pad, min.y + head});
+    ImGui::BeginChild("##forms", {inner, listH}, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+    auto*       rows  = ImGui::GetWindowDrawList();
+    float const rowW  = ImGui::GetContentRegionAvail().x;
+    ImVec2      at    = ImGui::GetCursorScreenPos();
+    for (size_t i = 0; i < pack->subpacks.size(); ++i) {
+        auto const& one = pack->subpacks[i];
+        ImGui::PushID(int(i));
+        ImGui::SetCursorScreenPos(at);
+        if (ImGui::InvisibleButton("##form", {rowW, heights[i]})) view.options.folder = one.folder;
+        bool const hovered = ImGui::IsItemHovered(), picked = view.options.folder == one.folder;
+        ImVec2 const end{at.x + rowW, at.y + heights[i]};
+        rows->AddRectFilled(at, end, hovered ? col::PanelLight : col::Inset);
+        rows->AddRect(at, end, picked ? col::Selection : col::Outline, 0, 0, s(picked ? 3 : 1));
+        rows->AddText(nullptr, 0, {at.x + s(14), at.y + s(10)}, col::Text, one.name.c_str(), nullptr, wrap);
+        at.y = end.y + gap;
+        ImGui::PopID();
+    }
+    ImGui::SetCursorScreenPos(at);
+    ImGui::Dummy({0, 0});
+    ImGui::EndChild();
+    ImGui::SetCursorScreenPos({min.x + width - pad - s(260), min.y + height - pad - s(42)});
+    bool const no = ore::button("##no", T().cancel, ore::Variant::Secondary, {s(120), s(42)});
+    ImGui::SameLine(0, s(20));
+    bool const yes = ore::button("##yes", T().pick, ore::Variant::Primary, {s(120), s(42)});
+    ImGui::End();
+    if (yes) pack->subpack = view.options.folder;
+    if (yes || no) view.options = {};
 }
 
 } // namespace
@@ -178,7 +244,8 @@ void render() {
     ImGuiIO& io = ImGui::GetIO();
     CURSORINFO ci{sizeof(ci)};
     io.MouseDrawCursor = GetCursorInfo(&ci) && !(ci.flags & CURSOR_SHOWING);
-    bool const asking = !view.confirm.name.empty(); // the keys are for the question then
+    bool const choosing = !view.options.id.empty();
+    bool const asking = choosing || !view.confirm.name.empty(); // the keys are for the question then
     if (!asking && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && ImGui::GetActiveID() == 0) {
         if (view.help) view.help = false;
         else return finish(false);
@@ -209,6 +276,7 @@ void render() {
     bool const closed = header(dl, min, max);
     int const  bring = body(dl, min, max);
     footer(dl, min, max, closed, bring);
-    if (asking) confirmBox(display);
+    if (choosing) optionsBox(display);
+    else if (asking) confirmBox(display);
 }
 } // namespace tessera::ui::menu

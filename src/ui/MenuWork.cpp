@@ -47,6 +47,8 @@ struct Work {
     std::optional<Apply> apply;
     std::deque<Job> jobs;
     std::deque<std::string> icons;
+    std::deque<Checked> checks; // still to look through, after everything the window waits for
+    std::vector<Checked> checked;
     size_t bytes{};
     std::map<Key, Entry> results;
     std::jthread worker;
@@ -94,19 +96,25 @@ void scanFolder(game::catalog::Index& index, Id session, std::stop_token token) 
     try { snapshot = index.refresh(token); }
     catch (std::exception const& e) { log::warn("读取材质包目录失败：{}", e.what()); }
     auto ids = std::make_shared<Ids const>(std::move(snapshot.ids));
+    std::deque<Checked> checks;
+    for (auto const& row : snapshot.rows) checks.push_back({row.name, row.stamp, {}});
     std::lock_guard lock(work.lock);
     if (token.stop_requested() || work.session != session) return;
     work.ids = std::move(ids);
     work.idsRequested = false;
-    if (session) work.local = std::move(snapshot);
+    if (session) {
+        work.local = std::move(snapshot);
+        work.checks = std::move(checks);
+    }
 }
 
 void run(std::stop_token stop) {
     Thumbnails cache;
     game::catalog::Index index;
+    game::catalog::Checks checks;
     for (;;) {
         std::unique_lock lock(work.lock);
-        work.wake.wait(lock, stop, [] { return work.scan || work.explorer || !work.jobs.empty(); });
+        work.wake.wait(lock, stop, [] { return work.scan || work.explorer || !work.jobs.empty() || !work.checks.empty(); });
         if (stop.stop_requested()) return;
         if (std::exchange(work.explorer, false)) {
             lock.unlock();
@@ -119,6 +127,18 @@ void run(std::stop_token stop) {
             auto token = work.cancel.get_token();
             lock.unlock();
             scanFolder(index, id, token);
+            continue;
+        }
+        if (work.jobs.empty()) {
+            auto check = std::move(work.checks.front());
+            work.checks.pop_front();
+            auto const id = work.session;
+            auto token = work.cancel.get_token();
+            lock.unlock();
+            try { check.found = checks.get(check.name, token); }
+            catch (std::exception const& e) { log::warn("检查材质包 {} 失败：{}", check.name, e.what()); }
+            lock.lock();
+            if (check.found && id == work.session) work.checked.push_back(std::move(check));
             continue;
         }
         auto job = std::move(work.jobs.front());
@@ -144,6 +164,8 @@ void reset() {
     work.scan = false;
     work.jobs.clear();
     work.icons.clear();
+    work.checks.clear();
+    work.checked.clear();
     work.results.clear();
     work.bytes = 0;
 }
@@ -216,6 +238,11 @@ std::optional<game::catalog::Snapshot> takeLocal() {
     return std::exchange(work.local, std::nullopt);
 }
 
+std::vector<Checked> takeChecks() {
+    std::lock_guard lock(work.lock);
+    return std::exchange(work.checked, {});
+}
+
 Image image(std::string const& name, Id stamp, bool global) {
     std::lock_guard lock(work.lock);
     Key key{global, name, stamp};
@@ -276,13 +303,15 @@ void publishApply(Apply transaction) {
     std::lock_guard lock(work.lock);
     work.apply = std::move(transaction);
 }
-bool takeApply(std::vector<std::string>& order, bool& changed, std::vector<std::string>& copy, bool& move) {
+bool takeApply(std::vector<std::string>& order, bool& changed, std::vector<std::string>& copy, bool& move,
+               std::map<std::string, std::string>& subpacks) {
     std::lock_guard lock(work.lock);
     if (!work.apply) return false;
     order = std::move(work.apply->order);
     changed = work.apply->changed;
     copy = std::move(work.apply->copy);
     move = work.apply->move;
+    subpacks = std::move(work.apply->subpacks);
     work.apply.reset();
     return true;
 }

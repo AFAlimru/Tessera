@@ -59,7 +59,7 @@ void startAtlas(MinecraftGame& game) {
         auto& packs = game.getResourcePackManager();
         gLog->info("热重载：请求更新资源包，游戏中={}", game.isInGame());
         chat("Tessera: reloading resource packs...");
-        gState.beginAtlas();
+        gState.beginAtlas(Clock::now());
         loading::setProgress(kAtlasBegin);
         // 世界内普通监听器会直接返回，必须调用它背后的重载入口。
         game._onActiveResourcePacksChanged(packs, true);
@@ -70,12 +70,12 @@ void startAtlas(MinecraftGame& game) {
 }
 
 void pollAtlas(MinecraftGame& game, EngineOps const& ops) {
-    auto const result = gState.pollAtlas();
+    auto const result = gState.pollAtlas(Clock::now());
     if (result == ReloadState::AtlasResult::Waiting) return;
-    if (result == ReloadState::AtlasResult::TimedOut) {
-        gLog->warn("热重载：等待地形图集超时，已放弃本次重载");
-        chat("Tessera: reload did not finish");
-        finishWithoutWorld();
+    if (result == ReloadState::AtlasResult::Late) {
+        gLog->warn("热重载：等待地形图集较久，先收起加载画面，图集完成后再收尾");
+        chat("Tessera: the packs take long to load, please wait...");
+        loading::hide();
         return;
     }
     try {
@@ -212,7 +212,7 @@ void frame(MinecraftGame& game, EngineOps const& ops) {
     studiolink::tick(game.isInGame());
     bool const pressed = pollKeys(ops);
     pollStudio(game, ops, phase == Phase::Idle || phase == Phase::Settling);
-    if (phase == Phase::Atlas) return;
+    if (phase == Phase::Atlas && !gState.late()) return;
     if (phase == Phase::Baking) return pollBake(game);
     if (phase == Phase::Cover) {
         if (loading::drawn()) startBake(game);

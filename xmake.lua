@@ -182,6 +182,7 @@ target("pack_menu_test")
     add_cxflags("/utf-8", "/EHs")
     add_defines("NOMINMAX", "UNICODE")
     add_files("tools/pack_menu_test/main.cpp", "src/core/java/Image.cpp", "src/core/java/PackVersion.cpp", "src/core/java/ZipAssets.cpp",
+              "src/core/java/PackCheck.cpp", "src/core/java/BakeModel.cpp", "src/core/java/BedrockNames.cpp", "src/core/java/Builtin*.cpp",
               "src/game/PackCatalog.cpp", "src/game/PackSource.cpp", "src/game/PackAssets.cpp",
               "src/ui/MenuWork.cpp", "src/ui/MenuMetrics.cpp", "src/ui/PackScreen.cpp", "src/ui/PackRows.cpp",
               "src/ui/PackTexts.cpp", "src/ui/PackView.cpp", "src/ui/OreTheme.cpp", "src/ui/Fonts.cpp")

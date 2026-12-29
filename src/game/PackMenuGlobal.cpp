@@ -1,6 +1,7 @@
 #include "game/PackMenuInternal.h"
 #include "game/Engine.h"
 #include "game/FolderPacks.h"
+#include "game/PackCatalog.h"
 #include "ui/MenuBridge.h"
 #include "ui/MenuMetrics.h"
 #include "ui/UiCommon.h"
@@ -26,7 +27,9 @@
 #include <chrono>
 #include <exception>
 #include <fstream>
+#include <map>
 #include <optional>
+#include <sstream>
 #include <utility>
 
 namespace tessera::game::packmenu::detail {
@@ -164,6 +167,50 @@ JavaInfo javaInfoCached(std::shared_ptr<ResourcePack> const& pack, PackManifest 
     return {found, onlyJava};
 }
 
+std::string packFile(ResourcePack const& pack, std::string const& path) {
+    std::string bytes;
+    return pack.getResource(Core::PathView{path}, bytes, 0) ? bytes : std::string{};
+}
+
+// The pack's text for a key such as "pack.form1", in the window's language or else English.
+std::string packText(ResourcePack const& pack, std::string const& key) {
+    constexpr char const* codes[] = {"zh_TW", "zh_CN", "en_US", "ja_JP"};
+    for (std::string const code : {codes[std::clamp(ui::packscreen::language(), 0, 3)], "en_US"}) {
+        std::istringstream lines(packFile(pack, "texts/" + code + ".lang"));
+        for (std::string line; std::getline(lines, line);) {
+            if (!line.starts_with(key + "=")) continue;
+            line.erase(0, key.size() + 1);
+            return line.substr(0, line.find_first_of("\t\r"));
+        }
+    }
+    return key;
+}
+
+// The forms (subpacks) a pack comes in, as its manifest lists them.
+std::vector<ui::packscreen::SubPack> subpacksOf(ResourcePack const& pack) {
+    std::vector<ui::packscreen::SubPack> out;
+    auto const doc = nlohmann::json::parse(packFile(pack, "manifest.json"), nullptr, false, true);
+    if (!doc.is_object() || !doc.contains("subpacks") || !doc["subpacks"].is_array()) return out;
+    for (auto const& one : doc["subpacks"]) {
+        if (!one.is_object() || !one.contains("folder_name") || !one["folder_name"].is_string()) continue;
+        auto const folder = one["folder_name"].get<std::string>();
+        auto name = one.contains("name") && one["name"].is_string() ? one["name"].get<std::string>() : folder;
+        if (!name.empty() && name.find_first_of(" \n") == std::string::npos) name = packText(pack, name);
+        name = catalog::flatten(name);
+        out.push_back({folder, name.empty() ? folder : name});
+    }
+    return out;
+}
+
+// Which form the game shows when the saved list names none.
+int subpackInUse(IMinecraftGame& game, ResourcePack const& pack) {
+    auto const& stack = game.getResourcePackManager().mGlobalStack;
+    if (stack)
+        for (auto const& instance : *stack->mStack)
+            if (&*instance.mPack.get() == &pack) return instance.mSubpackIndex;
+    return -1;
+}
+
 // 保留原有顺序、版本、子包，以及已启用但暂时无法从仓库解析的 UUID。
 bool readActive(Scan& scan) {
     std::ifstream in(scan.data.file, std::ios::binary);
@@ -202,7 +249,7 @@ bool start(Scan& scan, IMinecraftGame& game) {
     return true;
 }
 
-void collect(Scan& scan, std::shared_ptr<ResourcePack> const& pack) {
+void collect(Scan& scan, IMinecraftGame& game, std::shared_ptr<ResourcePack> const& pack) {
     if (!pack) return;
     auto const* m = visibleManifest(*pack);
     if (!m) return;
@@ -234,6 +281,10 @@ void collect(Scan& scan, std::shared_ptr<ResourcePack> const& pack) {
         auto const info = javaInfoCached(pack, *m, row.id, scan.generation, true);
         row.java = info.found;
         row.onlyJava = info.onlyJava;
+        row.subpacks = subpacksOf(*pack);
+        row.subpack = entry.subpack;
+        if (row.subpack.empty() && active)
+            if (int const at = subpackInUse(game, *pack); at >= 0 && size_t(at) < row.subpacks.size()) row.subpack = row.subpacks[size_t(at)].folder;
     }
 }
 
@@ -271,7 +322,7 @@ void batch() {
     auto& repo = game.getResourcePackRepository();
     for (unsigned n = 0; n < kEntriesPerFrame && scan.next < scan.keys.size(); ++n) {
         if (Clock::now() >= deadline) return;
-        collect(scan, repo.getResourcePackForPackId(scan.keys[scan.next++]));
+        collect(scan, game, repo.getResourcePackForPackId(scan.keys[scan.next++]));
     }
     if (scan.next == scan.keys.size()) finish(true);
 }
@@ -357,7 +408,10 @@ void pollGlobal() {
     if (copying()) return;
     Ids order, copy;
     bool changed = false, move = false;
-    if (bridge::takeApply(order, changed, copy, move)) {
+    std::map<std::string, std::string> subpacks;
+    if (bridge::takeApply(order, changed, copy, move, subpacks)) {
+        for (auto const& [id, folder] : subpacks)
+            if (auto const it = gPublished.byId.find(id); it != gPublished.byId.end()) it->second.subpack = folder;
         apply(gPublished, order, changed, copy, move);
         gPublished = {};
         gPublishedSession = 0;

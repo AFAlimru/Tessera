@@ -104,6 +104,9 @@ void accept(menubridge::GlobalPage data) {
         pack.java = row.java;
         pack.inFolder = ids && ids->contains(row.id);
         pack.onlyJava = row.onlyJava;
+        pack.subpacks = std::move(row.subpacks);
+        pack.subpack = pack.subpackBefore = std::move(row.subpack);
+        for (auto const& one : pack.subpacks) fonts::note(one.name);
         pack.id = std::move(row.id);
         pack.name = std::move(row.name);
         fonts::note(pack.title);
@@ -119,6 +122,13 @@ void collect() {
         menubridge::requestGlobal();
     }
     if (auto data = menubridge::takeLocal()) accept(std::move(*data));
+    for (auto& result : menubridge::takeChecks())
+        for (auto* list : {&view.local.on, &view.local.off})
+            for (auto& pack : *list)
+                if (pack.name == result.name && pack.stamp == result.stamp) {
+                    pack.check = result.found;
+                    fonts::note(faults(pack)); // file names may hold any letter
+                }
     // 两份快照同一会话；目录未核验，不能把“未知”视作“不存在”并放开复制。
     if (view.local.status == Status::Ready || view.local.status == Status::Failed)
         if (auto data = menubridge::takeGlobal()) accept(std::move(*data));
@@ -132,7 +142,11 @@ bool commit(bool copy, bool move) {
             changes.order.push_back(p.id);
             if ((copy || move) && p.java && !p.inFolder) changes.copy.push_back(p.id);
         }
-        changes.changed = changes.order != view.global.before;
+        for (auto const* list : {&view.global.on, &view.global.off})
+            for (auto const& p : *list)
+                if (p.subpack != p.subpackBefore) changes.subpacks[p.id] = p.subpack;
+        changes.changed = changes.order != view.global.before
+            || std::ranges::any_of(view.global.on, [](Pack const& p) { return p.subpack != p.subpackBefore; });
         changes.move = move;
     }
     if (view.local.status == Status::Ready) {
@@ -196,6 +210,7 @@ void openView() {
     auto const generation = game::folderpacks::generation();
     view.help = view.requestedGlobal = false;
     view.confirm = {};
+    view.options = {};
     view.global = {};
     if (openedGeneration == generation && previewable(view.local)) {
         view.local.status = Status::Checking;

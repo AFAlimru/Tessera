@@ -1,10 +1,13 @@
 // 运行真实的 ImGui 菜单、列表、后台 I/O、解码与会话；只替换游戏和显卡边界。
+#include "core/java/PackCheck.h"
 #include "core/java/PackVersion.h"
 #include "core/java/ZipAssets.h"
 #include "game/Engine.h"
 #include "game/FolderPacks.h"
 #include "game/LoadingScreen.h"
 #include "game/PackCatalog.h"
+#include "game/PackSource.h"
+#include "game/ReloadState.h"
 #include "core/java/Thumbnail.h"
 #include "ui/MenuMetrics.h"
 #include "ui/MenuWork.h"
@@ -307,11 +310,12 @@ void checkGlobal() {
     ui::menu::finish(true, true);
     bool changed{}, move{};
     std::vector<std::string> order, copy;
-    check(!bridge::takeApply(order, changed, copy, move), "applied before graphics release");
+    std::map<std::string, std::string> subpacks;
+    check(!bridge::takeApply(order, changed, copy, move, subpacks), "applied before graphics release");
     tick();
-    check(bridge::takeApply(order, changed, copy, move) && changed && order.size() == 2 && copy == std::vector<std::string>{"xx"} && !move,
+    check(bridge::takeApply(order, changed, copy, move, subpacks) && changed && order.size() == 2 && copy == std::vector<std::string>{"xx"} && !move,
           "transaction");
-    check(!bridge::takeApply(order, changed, copy, move) && !reloads, "duplicate reload");
+    check(!bridge::takeApply(order, changed, copy, move, subpacks) && !reloads, "duplicate reload");
     begin(); tick();
     bridge::publishGlobal(session, {{"old", "late", "", true}}, true);
     tick();
@@ -363,7 +367,6 @@ void checkClose() {
 
 // Packs for an older Minecraft are named so, and switched on only after a yes.
 void checkOlder() {
-    using ui::menu::view;
     auto const older = [](char const* text) { return java::olderVersion(nlohmann::json::parse(text)); };
     check(older(R"({"pack":{"pack_format":15}})") == "1.20.1" && older(R"({"pack":{"pack_format":3}})") == "1.12.2"
               && older(R"({"pack":{"min_format":[65,0],"max_format":[69,0]}})") == "1.21.10",
@@ -374,31 +377,131 @@ void checkOlder() {
               && older(R"({"pack":{}})").empty() && older(R"({"pack":{"pack_format":"x"}})").empty() && older("[]").empty(),
           "packs that are not older");
 
-    auto const pack = game::folderpacks::folder() / "old-java";
-    fs::create_directories(pack / "assets/minecraft");
-    write(pack / "pack.mcmeta", R"({"pack":{"pack_format":15,"description":"old"}})");
+    std::clog << "PASS: versions packs are for\n";
+}
+
+// The window looks through each pack in the background; only one with errors is marked and asked about.
+void checkFaults() {
+    using ui::menu::view;
+    auto const folder = game::folderpacks::folder();
+    auto const add = [&](std::string const& name, char const* path, char const* text) { write(folder / name / "assets/minecraft" / path, text); };
+    for (std::string const name : {"old-good", "old-bad", "old-layout"})
+        write(folder / name / "pack.mcmeta", R"({"pack":{"pack_format":15,"description":"old"}})");
+    add("old-good", "blockstates/stone.json", R"({"variants":{"":{"model":"minecraft:block/fine"}}})");
+    add("old-good", "blockstates/spare.json", R"({"variants":{"":{"model":"block/nowhere"}}})"); // no such block
+    add("old-good", "models/block/fine.json", R"({"parent":"block/cube_all","textures":{"all":"block/mine"}}})"); // a brace too many: Java reads it
+    add("old-good", "textures/block/mine.png", "x");
+    add("old-bad", "blockstates/stone.json", R"({"variants":{"":[{"model":"block/a"},{"model":"block/gone"}]}})");
+    add("old-bad", "blockstates/dirt.json", R"({"multipart":[{"apply":{"model":"block/broken"}}]})");
+    add("old-bad", "models/block/a.json", R"({"parent":"block/cube_all","textures":{"all":"block/lost"}})");
+    add("old-bad", "models/block/broken.json", R"({"parent":"block/cube_all")");
+    add("old-layout", "textures/blocks/stone.png", "x");
+    game::catalog::setChecker([](java::Assets const& pack, std::stop_token stop) {
+        java::PackCheckOptions options;
+        options.usesBlock  = [](std::string const& name) { return name != "spare"; };
+        options.hasTexture = [](std::string const& name) { return name == "block/stone"; };
+        return java::checkPack(pack, options, stop);
+    });
+    auto const row = [&](std::string const& name) {
+        auto const it = std::ranges::find(view.local.off, name, &ui::menu::Pack::name);
+        return it == view.local.off.end() ? nullptr : &*it;
+    };
     begin(); tick();
-    until([] { return view.editable(); });
-    auto const here = [](auto const& list) { return std::ranges::find(list, "old-java", &ui::menu::Pack::name) != list.end(); };
-    auto const it = std::ranges::find(view.local.off, "old-java", &ui::menu::Pack::name);
-    check(it != view.local.off.end() && it->oldVersion == "1.20.1", "older pack marked");
-    check(std::ranges::count_if(view.local.off, [](auto const& p) { return !p.oldVersion.empty(); }) == 1, "only that one");
-    view.confirm = {"old-java", 0};
+    until([&] { return view.editable() && row("old-good") && row("old-good")->check && row("old-bad")->check && row("old-layout")->check; });
+    check(row("old-good")->oldVersion == "1.20.1" && !row("old-good")->faulty(), "an older pack without errors is not marked");
+    auto const& bad = *row("old-bad")->check;
+    check(bad.models == std::set<std::string>{"block/gone"} && bad.textures == std::set<std::string>{"block/lost"}
+              && bad.unreadable == std::set<std::string>{"models/block/broken.json"} && bad.count() == 3, "errors found");
+    check(ui::menu::faults(*row("old-bad")).find("block/lost") != std::string::npos, "errors told");
+    check(row("old-layout")->check->oldLayout && row("old-layout")->check->count() == 1, "old layout");
+    auto const here = [](auto const& list) { return std::ranges::find(list, "old-bad", &ui::menu::Pack::name) != list.end(); };
+    view.confirm = {"old-bad", 0};
     tick(); tick();
     check(here(view.local.off) && !view.confirm.name.empty(), "waits for the answer");
     ui::menu::confirmEnable(false);
     tick();
     check(here(view.local.off) && view.confirm.name.empty(), "no: stays off");
-    view.confirm = {"old-java", 99};
+    view.confirm = {"old-bad", 99};
     ui::menu::confirmEnable(true);
     tick();
-    check(!here(view.local.off) && view.local.on.back().name == "old-java", "yes: switched on");
+    check(!here(view.local.off) && view.local.on.back().name == "old-bad", "yes: switched on");
     cancel();
-    std::clog << "PASS: packs for an older Minecraft\n";
+    game::catalog::setChecker({});
+    std::clog << "PASS: pack check\n";
+}
+
+// A reload waits by the clock, not by frames, and still finishes when the atlas comes late.
+void checkReloadWait() {
+    using State = game::reload::ReloadState;
+    using Result = State::AtlasResult;
+    State state;
+    auto now = State::Clock::now();
+    state.beginAtlas(now);
+    auto const ticket = state.atlasTicket();
+    for (int i = 0; i < 10000; ++i) check(state.pollAtlas(now += 5ms) == Result::Waiting && !state.takeRequest(true), "gave up by frames");
+    check(state.pollAtlas(now += 60s) == Result::Late && state.pollAtlas(now += 1s) == Result::Waiting, "late once");
+    state.atlasFinished(ticket);
+    check(state.pollAtlas(now += 1s) == Result::Ready, "a late atlas still counts");
+    state.beginAtlas(now);
+    for (int i = 0; i < 4; ++i) (void)state.pollAtlas(now);
+    (void)state.pollAtlas(now += 61s);
+    check(state.takeRequest(true), "a new reload may start then");
+    std::clog << "PASS: reload wait\n";
+}
+
+// A global pack that comes in several forms: the one picked is handed over, for that pack only.
+void checkSubpacks() {
+    using ui::menu::view;
+    begin(); tick();
+    screen::testShowTab(1);
+    std::uint64_t session{};
+    until([&] { session = bridge::takeGlobalRequest(); return session != 0; });
+    ui::packscreen::GlobalPack forms, plain;
+    forms.id = "aa"; forms.name = "forms"; forms.on = true; forms.subpack = "one";
+    forms.subpacks = {{"one", "First\nwith more"}, {"two", "Second"}};
+    plain.id = "bb"; plain.name = "plain"; plain.on = true;
+    bridge::publishGlobal(session, {forms, plain}, true);
+    until([] { return view.tab == 1 && view.editable() && view.local.status == ui::menu::Status::Ready; });
+    view.options = {"aa", "one"};
+    tick(); tick();
+    check(!view.options.id.empty(), "options stay open");
+    view.options = {};
+    view.global.on.front().subpack = "two";
+    ui::menu::finish(true);
+    tick();
+    std::vector<std::string> order, copy;
+    std::map<std::string, std::string> subpacks;
+    bool changed{}, move{};
+    check(bridge::takeApply(order, changed, copy, move, subpacks) && changed && order == std::vector<std::string>{"aa", "bb"}
+              && subpacks.size() == 1 && subpacks["aa"] == "two", "picked form handed over");
+    std::clog << "PASS: forms of a pack\n";
+}
+
+// pack_menu_test --check <file with a pack's path in each line>: what the window finds wrong in real packs (they are only read).
+int checkPacks(char const* listFile) {
+    std::unique_ptr<java::ZipAssets> vanilla;
+    if (char const* appdata = std::getenv("APPDATA"))
+        if (auto const jar = java::findJavaClientJar(fs::path(appdata) / ".minecraft"); !jar.empty()) vanilla = std::make_unique<java::ZipAssets>(jar);
+    std::ifstream list(listFile);
+    for (std::string line; std::getline(list, line);) {
+        auto const source = game::packsource::locate(game::packsource::fromUtf8(line), game::packsource::Mode::Game);
+        if (!source) { std::cout << line << ": not a pack\n"; continue; }
+        java::PackCheckOptions options;
+        options.vanilla    = vanilla.get();
+        options.hasTexture = [](std::string const&) { return false; }; // no game here: only the pack and the jar
+        auto const start = std::chrono::steady_clock::now();
+        auto const found = java::checkPack(*source->assets, options);
+        std::cout << line << ": " << found->count() << " in " << (std::chrono::steady_clock::now() - start) / 1ms << " ms"
+                  << (found->oldLayout ? ", old layout" : "") << '\n';
+        for (auto const& [what, list] : {std::pair{"unreadable", &found->unreadable}, {"model", &found->models}, {"texture", &found->textures}})
+            for (auto const& one : *list) std::cout << "  " << what << ' ' << one << '\n';
+    }
+    return 0;
 }
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string_view(argv[1]) == "--check") return checkPacks(argv[2]);
     try {
         bool const benchmark = argc == 3 && std::string_view(argv[1]) == "--bench";
         check(argc == 2 || benchmark, "usage: pack_menu_test <new directory> | --bench <existing 301-pack fixture>");
@@ -426,7 +529,7 @@ int main(int argc, char** argv) {
         }
         begin(); tick(); until([] { return ui::menu::view.editable(); }); cancel();
         fixture(); checkCatalog(); checkVisible(2, true); checkSlotFullRetry(); checkScrolling();
-        checkGlobalBeforeFolder(); checkDiscardedDraft(); checkChangedFolder(); checkGlobal(); checkClose(); checkOlder();
+        checkGlobalBeforeFolder(); checkDiscardedDraft(); checkChangedFolder(); checkGlobal(); checkClose(); checkOlder(); checkFaults(); checkSubpacks(); checkReloadWait();
         write(root / "data/settings.json", R"({"packScreenLanguage":"ja"})");
         screen::init(root / "data/settings.json");
         check(screen::language() == 3, "Japanese saved");

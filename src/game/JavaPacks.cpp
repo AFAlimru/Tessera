@@ -3,8 +3,10 @@
 #include "game/JavaPacks.h"
 #include "game/JavaPacksFluid.h"
 #include "game/JavaPacksFont.h"
+#include "game/PackCatalog.h"
 #include "game/JavaPacksSource.h"
 #include "core/java/ZipAssets.h"
+#include "core/java/PackCheck.h"
 #include "core/java/Profiles.h"
 
 #include "core/java/JavaPack.h"
@@ -216,6 +218,30 @@ cache::Store          gStore;
 std::unique_ptr<java::ZipAssets> gVanilla;
 std::filesystem::path            gVanillaPath;
 uint64_t                         gVanillaStamp = 0; // size and write time: part of the bake's inputs
+
+std::atomic<ResourcePackManager*> gGamePacks{nullptr}; // the game's, as the last terrain atlas was built from
+
+// What the pack window's check (PackCatalog) asks the game; on the window's own thread.
+std::optional<java::PackCheck> checkPack(java::Assets const& pack, std::stop_token stop) {
+    auto* const packs = gGamePacks.load();
+    auto const  table = java::mappings();
+    if (!packs || table->empty()) return std::nullopt;
+    StackAssets const stack(*packs);
+    // Pictures the game has or has not, for as long as its packs stay the same.
+    static std::mutex                            mutex;
+    static std::string                           key;
+    static std::unordered_map<std::string, bool> known;
+    std::lock_guard                              lock(mutex);
+    if (auto now = stack.key(); now != key) key = std::move(now), known.clear();
+    java::PackCheckOptions options;
+    options.vanilla    = gVanilla.get();
+    options.usesBlock  = [&](std::string const& block) { return table->contains(block) && !java::blockSkipReason(block); };
+    options.hasTexture = [&](std::string const& name) {
+        auto const it = known.find(name);
+        return it != known.end() ? it->second : known[name] = stack.bedrockTexture(name).has_value();
+    };
+    return java::checkPack(pack, options, stop);
+}
 
 uint64_t vanillaHash() {
     if (!gVanilla) return 0;
@@ -576,6 +602,7 @@ LL_TYPE_INSTANCE_HOOK(
         terrain         = name == "atlas.terrain";
         items           = name == "atlas.items";
     } catch (...) {}
+    if (terrain) gGamePacks = &packs;
     if (items || terrain) studiolink::work();
     if (items) { // custom item textures (CIT)
         Json::Value copy(root);
@@ -1066,12 +1093,15 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& cacheDir) {
     failures += ManagerLoadHook::hook() != 0;
     failures += SetStackHook::hook() != 0;
     if (failures) logger.error("Java packs: {} hook(s) failed to install", failures);
+    catalog::setChecker(checkPack);
     gInstalled = true;
     return failures == 0;
 }
 
 void uninstall() {
     if (!gInstalled) return;
+    catalog::setChecker({});
+    gGamePacks = nullptr;
     if (gLocationLoadTarget) ll::memory::unhook(gLocationLoadTarget, reinterpret_cast<void*>(&locationLoad)), gLocationLoadTarget = nullptr;
     SetStackHook::unhook();
     ManagerLoadHook::unhook();

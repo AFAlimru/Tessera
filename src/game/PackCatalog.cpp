@@ -3,11 +3,16 @@
 #include "game/PackSource.h"
 #include <nlohmann/json.hpp>
 
+#include <mutex>
+#include <utility>
+
 namespace tessera::game::catalog {
 namespace ps = packsource;
 namespace {
 using Json = nlohmann::json;
 constexpr unsigned kMaxTextDepth = 24;
+std::mutex gCheckerMutex;
+Checker    gChecker;
 void appendText(Json const& value, std::string& text, unsigned depth) {
     if (depth > kMaxTextDepth) return;
     if (value.is_string()) text += value.get_ref<std::string const&>();
@@ -66,6 +71,7 @@ std::string flatten(Json const& value) {
         if (text.compare(i, 2, "\xC2\xA7") == 0 && i + 2 < text.size()) i += 2;
         else clean += text[i];
     }
+    for (size_t at = 0; (at = clean.find("\n ", at)) != std::string::npos;) clean.erase(at + 1, 1); // "\n§7 text"
     return clean;
 }
 
@@ -116,6 +122,28 @@ Snapshot Index::refresh(std::stop_token stop) {
     previous.swap(next);
     snapshot.ok = true;
     return snapshot;
+}
+
+void setChecker(Checker checker) {
+    std::lock_guard lock(gCheckerMutex);
+    gChecker = std::move(checker);
+}
+
+std::shared_ptr<java::PackCheck const> Checks::get(std::string const& name, std::stop_token stop) {
+    Checker checker;
+    {
+        std::lock_guard lock(gCheckerMutex);
+        checker = gChecker;
+    }
+    if (!checker) return {};
+    auto const source = ps::locate(folderpacks::folder() / ps::fromUtf8(name), ps::Mode::Game);
+    if (!source || !source->assets) return {};
+    if (auto const it = mDone.find(name); source->revision && it != mDone.end() && it->second.first == source->revision) return it->second.second;
+    auto found = checker(*source->assets, stop);
+    if (!found) return {};
+    auto result = std::make_shared<java::PackCheck const>(std::move(*found));
+    if (source->revision) mDone.insert_or_assign(name, std::pair{source->revision, result});
+    return result;
 }
 
 Snapshot scan(std::stop_token stop) { return Index{}.refresh(stop); }

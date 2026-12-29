@@ -15,10 +15,12 @@ public:
     using Clock = std::chrono::steady_clock;
     using Ticket = std::uint64_t;
     enum class Phase { Idle, Cover, Baking, Atlas, Settling };
-    enum class AtlasResult { Waiting, Ready, TimedOut };
+    enum class AtlasResult { Waiting, Ready, Late };
 
-    // 沿用原帧数门槛：按 60 帧/秒估计等图集 30 秒，发出请求后至少过 3 帧。
-    static constexpr int kTimeoutFrames = 60 * 30;
+    // A big pack can keep the game busy for minutes. After this long the player gets the game back (the
+    // loading screen goes), but the atlas is still waited for: without what follows it, the world would
+    // stay drawn with the old atlas's places. By the clock: counted in frames, a fast PC gave up early.
+    static constexpr auto kPatience = std::chrono::seconds(60);
     static constexpr int kWarmupFrames = 3;
 
     Phase phase() const { return mPhase; }
@@ -26,16 +28,20 @@ public:
 
     // 菜单和 Studio 可合并排队；快捷键仅在空闲时受理。
     bool takeRequest(bool pressed) {
-        if (mPhase != Phase::Idle) return false;
+        if (mPhase != Phase::Idle && !late()) return false;
         return mRequested.exchange(false) || pressed;
     }
 
     void waitForCover() { mPhase = Phase::Cover; }
     void beginBake() { mPhase = Phase::Baking; }
 
-    void beginAtlas() {
+    bool late() const { return mPhase == Phase::Atlas && mLate; }
+
+    void beginAtlas(Clock::time_point now) {
         mPhase = Phase::Atlas;
         mFrames = 0;
+        mAtlasStart = now;
+        mLate = false;
         mAtlas.store(++mSerial, std::memory_order_release);
     }
 
@@ -45,16 +51,17 @@ public:
         if (ticket) mAtlas.compare_exchange_strong(ticket, 0, std::memory_order_acq_rel);
     }
 
-    AtlasResult pollAtlas() {
+    // Late: once, when the wait gets long.
+    AtlasResult pollAtlas(Clock::time_point now) {
         if (mPhase != Phase::Atlas) return AtlasResult::Waiting;
-        ++mFrames;
-        if (mFrames <= kWarmupFrames) return AtlasResult::Waiting;
+        if (mFrames < kWarmupFrames) {
+            ++mFrames;
+            return AtlasResult::Waiting;
+        }
         if (atlasTicket()) {
-            if (mFrames <= kTimeoutFrames) return AtlasResult::Waiting;
-            if (mAtlas.exchange(0, std::memory_order_acq_rel)) {
-                mPhase = Phase::Idle;
-                return AtlasResult::TimedOut;
-            }
+            if (mLate || now - mAtlasStart < kPatience) return AtlasResult::Waiting;
+            mLate = true;
+            return AtlasResult::Late;
         }
         mPhase = Phase::Idle;
         return AtlasResult::Ready;
@@ -95,6 +102,8 @@ private:
     Ticket mSerial = 0;
     Phase mPhase = Phase::Idle;
     int mFrames = 0;
+    bool mLate = false;
+    Clock::time_point mAtlasStart{};
     Clock::time_point mSkinStart{};
     std::size_t mPass = 0;
 };

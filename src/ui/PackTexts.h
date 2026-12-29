@@ -37,10 +37,18 @@ struct Texts {
     char const* loading;
     char const* loadingTip;
     char const* zoomTip;
-    char const* oldRow;      // under the name of a pack for an older Minecraft; {}: its version
-    char const* oldTitle;    // asked when such a pack is switched on
-    char const* oldBody;     // {}: the pack, its version
-    char const* oldYes;
+    char const* badRow;      // under the name of a pack with errors; {}: how many
+    char const* badLayoutRow; // ... whose pictures lie where Minecraft 1.12 had them
+    char const* badLayout;
+    char const* badTextures; // {}: how many, their names; the same for the two below
+    char const* badModels;
+    char const* badFiles;
+    char const* badOld;      // {}: the Minecraft version it is for
+    char const* badTitle;    // asked when such a pack is switched on
+    char const* badBody;     // {}: the pack
+    char const* badYes;
+    char const* options;     // the gear of a pack with several forms (subpacks)
+    char const* pick;
 };
 Texts const& T();
 std::array<char const*, 4> titles();
