@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-30
+
 ### Added
 
 - Java blocks are matched to Bedrock blocks with [StructGen](https://github.com/Cascatelle/StructGen)'s index of the Java releases (1.13 to 26.4.1) instead of one fixed table. Where versions disagree, the newest among the switched-on packs counts (`pack.mcmeta`); names and states only other versions have still work. (By Ieckseyr, like the pack screen, lookup and PBR work below.)
