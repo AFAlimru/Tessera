@@ -48,6 +48,9 @@ void bleedTransparent(Image& image, int passes = 16);
 // Half as wide and high, each pixel the mean of four. data: the channels are numbers of their own
 // (a shader map); else a colour counts by its alpha, and edges stay cut out.
 Image halved(Image const& image, bool data);
+// Writes the part of an atlas's smaller level (1: half, 2: a quarter...) that shows the given
+// rectangle of the full-size atlas, each pixel the mean of those it covers, as the game does.
+void shrinkRegion(uint32_t const* atlas, int width, int height, int x, int y, int w, int h, int level, uint32_t* smaller);
 
 // Where pack files come from. Paths are relative to the pack root, "/"-separated,
 // e.g. "assets/minecraft/models/block/lever.json".

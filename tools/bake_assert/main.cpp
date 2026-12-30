@@ -514,6 +514,13 @@ void checkHalved() {
     Image image{4, 2, {0xFF000010u, 0xFF000030u, 0, 0, 0xFF000010u, 0xFF000030u, 0xFF0000F0u, 0}};
     Image const half = halved(image, false);
     check(half.width == 2 && half.height == 1 && half.at(0, 0) == 0xFF000020u && half.at(1, 0) == 0x000000F0u, "a picture at half its size");
+    // A 2x2 picture at (3, 2) of an 8x4 atlas: it touches two pixels of the half-size level and one of the next.
+    std::vector<uint32_t> atlas(32, 0xFF000000u), small(8, 7u), smaller(2, 7u);
+    for (int const at : {19, 20, 27, 28}) atlas[size_t(at)] = 0xFF000040u;
+    shrinkRegion(atlas.data(), 8, 4, 3, 2, 2, 2, 1, small.data());
+    shrinkRegion(atlas.data(), 8, 4, 3, 2, 2, 2, 2, smaller.data());
+    check(small == std::vector<uint32_t>{7u, 7u, 7u, 7u, 7u, 0xFF000020u, 0xFF000020u, 7u} && smaller == std::vector<uint32_t>{0xFF000008u, 0xFF000008u},
+          "the smaller levels of an atlas around a changed picture");
 }
 
 int main(int argc, char** argv) {

@@ -87,6 +87,7 @@ constexpr std::string_view kJavaPrefix = "tessera_java_"; // baked images: this,
 
 std::mutex                                   gMutex;
 std::unordered_map<std::string, std::string> gPng;   // sprite path (no extension) -> PNG bytes
+std::unordered_set<std::string>              gAdopted; // of those, the ones serving another picture (adoptPixels)
 
 constexpr std::string_view kNormal = "_normal", kMers = "_mers"; // shader maps converted for Bedrock
 
@@ -94,6 +95,7 @@ constexpr std::string_view kNormal = "_normal", kMers = "_mers"; // shader maps 
 // CTM tiles or CIT icons; the atlases are built at different times). Lock held.
 void replaceSprites(std::string_view prefix, std::unordered_map<std::string, std::string> fresh) {
     std::string const start = std::string(kSpriteDir) + std::string(prefix);
+    std::erase_if(gAdopted, [&](std::string const& path) { return path.starts_with(start); });
     // The same images again (the item atlas is built twice): their converted maps stay.
     bool same = std::ranges::all_of(fresh, [](auto const& f) {
         auto it = gPng.find(f.first);
@@ -108,6 +110,14 @@ void replaceSprites(std::string_view prefix, std::unordered_map<std::string, std
     }
     for (auto& [k, v] : fresh) gPng[k] = std::move(v);
 }
+// The baked image of that name if it is in use now: its name says what is in it, but for one a
+// quick update has written over. Lock held.
+std::string const* bakedInUse(std::string const& name) {
+    std::string const path = std::string(kSpriteDir) + name;
+    auto const        it   = gPng.find(path);
+    return it == gPng.end() || gAdopted.contains(path) ? nullptr : &it->second;
+}
+
 // A grass block's side or top as an item: the green (R | G << 8 | B << 16) painted in, and opaque.
 std::optional<std::string> heldGrass(std::string const& path, bool side, uint32_t green) {
     std::string bytes;
@@ -447,7 +457,7 @@ Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(fl
             std::optional<std::string> png;
             {
                 std::lock_guard lock(gMutex); // the images in use now (the last bake's)
-                if (auto it = gPng.find(std::string(kSpriteDir) + t); it != gPng.end()) png = it->second;
+                if (auto const* inUse = bakedInUse(t)) png = *inUse;
             }
             if (!png) png = gStore.readImage(t, images);
             if (!png) {
@@ -588,8 +598,8 @@ void fitLargeFaces(Baked& baked, uint64_t taken) {
         bool const data   = isMap(name);
         name              = renamed(name);
         {
-            std::lock_guard lock(gMutex); // in use now: the names say what is in them
-            if (auto const it = gPng.find(std::string(kSpriteDir) + name); it != gPng.end()) return void(png = it->second);
+            std::lock_guard lock(gMutex);
+            if (auto const* inUse = bakedInUse(name)) return void(png = *inUse);
         }
         if (auto const image = java::decodePng(png)) png = java::encodePng(java::halved(*image, data));
     });
@@ -1216,7 +1226,11 @@ std::optional<FreshBake> bakeFresh(ResourcePackManager& packs) {
 
 void adoptPixels(std::unordered_map<std::string, std::string> const& byOldName) {
     std::lock_guard lock(gMutex);
-    for (auto const& [name, bytes] : byOldName) gPng[std::string(kSpriteDir) + name] = bytes;
+    for (auto const& [name, bytes] : byOldName) {
+        std::string const path = std::string(kSpriteDir) + name;
+        gPng[path]             = bytes;
+        gAdopted.insert(path);
+    }
 }
 
 bool install(ll::io::Logger& logger, std::filesystem::path const& cacheDir) {

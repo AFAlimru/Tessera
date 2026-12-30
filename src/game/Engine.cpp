@@ -53,10 +53,12 @@
 #include "mc/client/world/level/biome/biome_color_sampling/GrassTessellationPolicy.h"
 #include "mc/deps/core/math/Color.h"
 #include "mc/deps/core_graphics/ImageBuffer.h"
+#include "mc/deps/core_graphics/ImageResource.h"
 #include "mc/deps/core_graphics/TextureSetImageContainer.h"
 #include "mc/deps/json/Value.h"
 #include "mc/deps/minecraft_renderer/renderer/BedrockTexture.h"
 #include "mc/deps/minecraft_renderer/renderer/BedrockTextureData.h"
+#include "mc/deps/minecraft_renderer/renderer/TextureContainer.h"
 #include "mc/world/actor/player/SerializedSkinRef.h"
 #include "mc/world/level/storage/Experiments.h"
 #include "mc/world/level/storage/LevelData.h"
@@ -131,13 +133,21 @@ std::unordered_map<std::string, int> gDiagCounts;
 std::atomic<int>                gBuildDiagBudget{0};
 std::atomic<bool>               gRebuildAllChunks{false}; // set when resources reload while a world is open
 
-// For quick updates: the terrain atlas as uploaded (a copy of its pixels) and the texture group holding it.
+// For quick updates: the terrain atlas as uploaded (a copy of its pixels, full size first, then the
+// smaller levels seen from afar and at a slant) and the texture group holding it.
 // The copy can take hundreds of megabytes, so it is only kept once Tessera Studio is in use.
+struct TerrainAtlas {
+    std::vector<cg::ImageBuffer> levels;
+    mce::TextureDescription      description;
+    mce::AllowDroppingMips       dropLevels{};
+    // What quick updates have put in place of the pictures it was built with (name -> name now shown).
+    std::unordered_map<std::string, std::string> shown;
+};
 std::atomic<bool>                gKeepAtlas{false};
 std::mutex                       gAtlasMutex;
 std::weak_ptr<mce::TextureGroup> gTerrainGroup;
-mce::TextureGroup*               gTerrainGroupRaw = nullptr;
-std::shared_ptr<cg::ImageBuffer> gTerrainImage;
+std::shared_ptr<TerrainAtlas>    gTerrainAtlas;
+thread_local bool                tQuickPatching = false; // the upload is quickPatch's own
 std::atomic<bool>               gRebuildQuiet{false};    // e.g. connected textures changed a block's render layer
 
 // Textures the game uploads from memory (player skins, capes, maps) rather than
@@ -1582,6 +1592,32 @@ LL_TYPE_INSTANCE_HOOK(
     }
 }
 
+// The game uploads its atlases here, every level at once.
+LL_TYPE_INSTANCE_HOOK(
+    UploadAtlasHook, ll::memory::HookPriority::Normal, mce::TextureGroup,
+    static_cast<BedrockTexture& (mce::TextureGroup::*)(ResourceLocation const&, mce::TextureContainer&&, std::string_view)>(
+        &mce::TextureGroup::uploadTexture
+    ),
+    BedrockTexture&, ResourceLocation const& location, mce::TextureContainer&& container, std::string_view identifier
+) {
+    try { // the terrain atlas: a copy of its pixels for quick updates
+        if (gKeepAtlas.load() && !tQuickPatching && location.mPath->value == "atlas.terrain") {
+            std::shared_ptr<cg::ImageResource> const& images = container.mStorage;
+            auto copy = std::make_shared<TerrainAtlas>(TerrainAtlas{{}, container.mDescription, container.mAllowDroppingMips, {}});
+            for (uint32_t level = 0; images && level < images->getSize(); ++level)
+                if (auto const* image = images->getImage(level)) copy->levels.emplace_back(*image);
+            if (gLog && !copy->levels.empty()) {
+                auto const& desc = *copy->levels.front().mImageDescription;
+                gLog->info("quick update: kept the terrain atlas {}x{} format {} ({} levels)", uint32_t(desc.mWidth), uint32_t(desc.mHeight),
+                           int(desc.mTextureFormat), copy->levels.size());
+            }
+            std::lock_guard lock(gAtlasMutex);
+            gTerrainAtlas = std::move(copy);
+        }
+    } catch (...) {}
+    return origin(location, std::move(container), identifier);
+}
+
 LL_TYPE_INSTANCE_HOOK(
     UploadTextureHook, ll::memory::HookPriority::Normal, mce::TextureGroup,
     static_cast<BedrockTexture& (mce::TextureGroup::*)(ResourceLocation const&, cg::ImageBuffer)>(
@@ -1589,19 +1625,6 @@ LL_TYPE_INSTANCE_HOOK(
     ),
     BedrockTexture&, ResourceLocation const& location, cg::ImageBuffer image
 ) {
-    try { // the terrain atlas: a copy of its pixels for quick updates
-        if (gKeepAtlas.load() && location.mPath->value.find("atlas.terrain") != std::string::npos) {
-            auto const& desc = *image.mImageDescription;
-            auto        copy = std::make_shared<cg::ImageBuffer>(image);
-            if (gLog)
-                gLog->info("quick update: kept the terrain atlas '{}' {}x{} format {} array {} ({} bytes)", location.mPath->value,
-                           uint32_t(desc.mWidth), uint32_t(desc.mHeight), int(desc.mTextureFormat), desc.getArraySize(),
-                           copy->mStorage->size());
-            std::lock_guard lock(gAtlasMutex);
-            gTerrainImage    = std::move(copy);
-            gTerrainGroupRaw = this;
-        }
-    } catch (...) {}
     if (kRecordUploads && !tReplayingUploads) {
         try {
             auto const&  desc  = *image.mImageDescription;
@@ -1755,36 +1778,27 @@ void refreshBlockEntityRenderers(ClientInstance& client, MinecraftGame& game) {
 // with the reason) whenever the change is more than pixels.
 // ---------------------------------------------------------------------------
 
-// An empty image buffer for the game to fill (its default constructor is not exported: the
-// parts are built one by one).
-std::shared_ptr<cg::ImageBuffer> emptyImageBuffer() {
-    auto* raw = static_cast<cg::ImageBuffer*>(::operator new(sizeof(cg::ImageBuffer)));
-    std::memset(static_cast<void*>(raw), 0, sizeof(cg::ImageBuffer));
-    new (std::addressof(*raw->mStorage)) mce::Blob();
-    new (std::addressof(*raw->mImageDescription)) cg::ImageDescription();
-    return std::shared_ptr<cg::ImageBuffer>(raw, [](cg::ImageBuffer* p) {
-        p->mStorage->~Blob();
-        ::operator delete(static_cast<void*>(p));
-    });
-}
-
 bool quickPatch(MinecraftGame& game, std::string& why) {
     std::shared_ptr<mce::TextureGroup> held;
-    mce::TextureGroup*                 group = nullptr;
-    std::shared_ptr<cg::ImageBuffer>   image;
+    std::shared_ptr<TerrainAtlas>      atlas;
     {
         std::lock_guard lock(gAtlasMutex);
         held  = gTerrainGroup.lock();
-        group = held ? held.get() : gTerrainGroupRaw;
-        image = gTerrainImage;
+        atlas = gTerrainAtlas;
     }
-    if (!group || !image) return why = "no copy of the terrain atlas", false;
-    auto const&    desc = *image->mImageDescription;
-    auto&          blob = *image->mStorage;
+    auto* const group = held.get();
+    if (!group || !atlas || atlas->levels.empty()) return why = "no copy of the terrain atlas", false;
+    auto const&    desc = *atlas->levels.front().mImageDescription;
+    auto&          blob = *atlas->levels.front().mStorage;
     uint32_t const W = desc.mWidth, H = desc.mHeight;
     if (gLog) gLog->info("quick update: atlas copy {}x{} format {} array {} ({} bytes)", W, H, int(desc.mTextureFormat), desc.getArraySize(), blob.size());
     if (!W || !H || blob.empty() || blob.size() < uint64_t(W) * H * 4)
         return why = std::format("no usable atlas pixels ({}x{}, {} bytes)", W, H, blob.size()), false;
+    for (size_t level = 1; level < atlas->levels.size(); ++level) {
+        auto const& small = *atlas->levels[level].mImageDescription;
+        if (small.mWidth != W >> level || small.mHeight != H >> level || atlas->levels[level].mStorage->size() < uint64_t(small.mWidth) * small.mHeight * 4)
+            return why = std::format("level {} of the atlas has an unknown size", level), false;
+    }
 
     std::string const oldRules = javapacks::rulesJson();
     auto              fresh    = javapacks::bakeFresh(game.getResourcePackManager());
@@ -1819,7 +1833,8 @@ bool quickPatch(MinecraftGame& game, std::string& why) {
     int                                          written = 0;
     uint8_t*                                     base    = blob.data();
     for (auto const& [oldName, newName] : pairOf) {
-        if (oldName == newName) continue;
+        auto const now = atlas->shown.find(oldName);
+        if ((now == atlas->shown.end() ? oldName : now->second) == newName) continue;
         for (auto const& [name, bytes] : fresh->pngs)
             if (name.starts_with(newName + "_a")) return why = "a moving picture changed", false; // the game plays those itself
         auto png = fresh->pngs.find(newName);
@@ -1833,7 +1848,11 @@ bool quickPatch(MinecraftGame& game, std::string& why) {
             return why = std::format("{} does not fit its old place ({}x{} vs {}x{})", oldName, img->width, img->height, w, h), false;
         for (long y = 0; y < h; ++y)
             std::memcpy(base + (size_t(y0 + y) * W + size_t(x0)) * 4, img->pixels.data() + size_t(y) * size_t(w), size_t(w) * 4);
+        for (size_t level = 1; level < atlas->levels.size(); ++level)
+            java::shrinkRegion(reinterpret_cast<uint32_t const*>(base), int(W), int(H), int(x0), int(y0), int(w), int(h), int(level),
+                               reinterpret_cast<uint32_t*>(atlas->levels[level].mStorage->data()));
         adopted.emplace(oldName, png->second);
+        atlas->shown[oldName] = newName;
         ++written;
     }
     if (!written) return why = "no picture changed", true;
@@ -1845,7 +1864,20 @@ bool quickPatch(MinecraftGame& game, std::string& why) {
             break;
         }
     if (!where) return why = "the terrain atlas is not in the texture group", false;
-    if (!group->updateTextureInPlace(*where, cg::ImageBuffer(*image))) return why = "the atlas could not be updated in place", false;
+    // Uploaded as the game does it (updateTextureInPlace would only change the full-size level). The
+    // texture keeps its place in the group, so everything drawn with it sees the new one.
+    {
+        mce::TextureContainer container(cg::ImageBuffer(atlas->levels.front()), atlas->dropLevels);
+        std::shared_ptr<cg::ImageResource> const& images = container.mStorage;
+        for (size_t level = 1; level < atlas->levels.size(); ++level) images->addImage(cg::ImageBuffer(atlas->levels[level]));
+        if (images->getSize() != atlas->levels.size()) return why = "the atlas levels could not be put together", false;
+        container.mDescription = atlas->description;
+        struct Own {
+            Own() { tQuickPatching = true; }
+            ~Own() { tQuickPatching = false; }
+        } own;
+        group->uploadTexture(*where, std::move(container), std::string_view{});
+    }
     javapacks::adoptPixels(adopted);
     if (gLog) gLog->info("quick update: {} picture(s) written into the terrain atlas ({})", written, where->mPath->value);
     return true;
@@ -1864,11 +1896,10 @@ LL_TYPE_INSTANCE_HOOK(
     try {
         terrain = group && root["texture_name"].asString("") == "atlas.terrain";
     } catch (...) {}
-    if (terrain && gKeepAtlas.load()) { // for quick updates: ask the atlas for a copy of its finished image
-        if (!outFinal) outFinal = emptyImageBuffer();
+    if (terrain && gKeepAtlas.load()) { // for quick updates: the copy is made when it is uploaded
         std::lock_guard lock(gAtlasMutex);
         gTerrainGroup = group;
-        gTerrainImage = outFinal;
+        gTerrainAtlas.reset();
     }
     auto const ticket = terrain ? reload::atlasTicket() : 0;
     if (!ticket)
@@ -2207,6 +2238,7 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& dataDir) {
     failures += PacksChangedHook::hook() != 0;
     failures += CreateAtlasHook::hook() != 0;
     failures += UploadTextureHook::hook() != 0;
+    failures += UploadAtlasHook::hook() != 0;
     failures += UnloadTextureHook::hook() != 0;
     entities::init(logger, dataDir.parent_path());
     loading::init(logger, dataDir);
@@ -2233,6 +2265,7 @@ void uninstall() {
     javapacks::uninstall();
     packmenu::uninstall();
     UnloadTextureHook::unhook();
+    UploadAtlasHook::unhook();
     UploadTextureHook::unhook();
     CreateAtlasHook::unhook();
     LocalPlayerTickHook::unhook();

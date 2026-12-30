@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Connected textures and CIT rules are looked up through an index, so packs with many rules cost less per block and item.
 - The bake store writes only what changed, and is rebuilt once after this update. Each Java version has its own (the last three are kept), so going back to a version does not bake everything again.
 - Item icons, connected tiles and shader maps are prepared on several threads, and the block table is built while the game starts. With many packs on, the game is ready sooner.
-- The copy of the block atlas for Tessera Studio's quick updates (up to 256 MB) is only kept once Studio is in use. Studio's first save after starting the game is therefore a full reload; the ones after it are quick.
+- The copy of the block atlas for Tessera Studio's quick updates (up to about 340 MB) is only kept once Studio is in use. Studio's first save after starting the game is therefore a full reload; the ones after it are quick.
 - The loading screen while packs reload uses the game's own text, so it is in every language the game has, not only Chinese and English.
 
 ### Fixed
@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Blocks in the hand, dropped or held by mobs had their pictures shifted by half a block and stretched. A held grass block is green on top and has its green edge.
 - With Vibrant Visuals or shader mods, the sides of grass blocks glowed with packs that have labPBR maps.
 - With Vibrant Visuals, switching off a pack with labPBR maps left checkerboards on its blocks until the game was restarted.
+- Quick updates from Tessera Studio only changed the full-size pictures, so blocks far away or seen at a slant kept the old ones. Undoing a change back to the picture the game had loaded did nothing, or showed the wrong picture.
 - The face of a block with a 3D model could be much darker than the light around it (seen on note blocks of the example pack).
 - Connected textures look at block states (`matchBlocks=oak_stairs:half=top`) and at blocks and pictures in a pack's own namespace. Models may turn an element around several axes (Java 1.21.11).
 

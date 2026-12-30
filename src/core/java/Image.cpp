@@ -82,6 +82,23 @@ Image halved(Image const& image, bool data) {
     return out;
 }
 
+void shrinkRegion(uint32_t const* atlas, int width, int height, int x, int y, int w, int h, int level, uint32_t* smaller) {
+    int const step = 1 << level, across = width >> level, down = height >> level;
+    int const right = std::min((x + w + step - 1) >> level, across), bottom = std::min((y + h + step - 1) >> level, down);
+    for (int sy = y >> level; sy < bottom; ++sy)
+        for (int sx = x >> level; sx < right; ++sx) {
+            std::array<uint32_t, 4> sum{};
+            for (int dy = 0; dy < step; ++dy) {
+                uint32_t const* from = atlas + size_t(sy * step + dy) * size_t(width) + size_t(sx) * size_t(step);
+                for (int dx = 0; dx < step; ++dx)
+                    for (int channel = 0; channel < 4; ++channel) sum[size_t(channel)] += (from[dx] >> (channel * 8)) & 0xFF;
+            }
+            uint32_t pixel = 0;
+            for (int channel = 0; channel < 4; ++channel) pixel |= (sum[size_t(channel)] >> (level * 2)) << (channel * 8);
+            smaller[size_t(sy) * size_t(across) + size_t(sx)] = pixel;
+        }
+}
+
 void bleedTransparent(Image& image, int passes) {
     int const w = image.width, h = image.height;
     if (w <= 0 || h <= 0) return;
