@@ -201,6 +201,10 @@ struct HandMesh {
     // flat item's place to the tool's; first person, from third person's place to the model's.
     std::array<float, 16> toolThird{};
     std::array<float, 16> toolFirst{};
+    // First person, in the off hand: from there to where Java's left hand has the model. The game draws the
+    // off hand on its own, a flat item and a tool each at a fixed place.
+    std::array<float, 16> offHand{};
+    std::array<float, 16> offHandTool{};
 };
 
 // Item icons drawn from one pack stack (keeps what it loaded between calls).

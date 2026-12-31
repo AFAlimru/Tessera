@@ -1114,6 +1114,30 @@ LL_TYPE_INSTANCE_HOOK(
             }
         }
     }
+    if (tFirstPerson && !tHandStack && !top) {
+        // The off hand: the game draws it from here alone (not through renderItem), a tool without
+        // regard to its icon's size.
+        auto const client = ll::service::getClientInstance();
+        if (auto* player = client ? client->getLocalPlayer() : nullptr) {
+            ItemStack const& item = player->getOffhandSlot();
+            if (auto const mesh = item.isNull() ? nullptr : handMeshFor(item, snapshot())) {
+                if (auto const built = gHandScale.find(mesh.get()); built != gHandScale.end()) {
+                    ScreenContext& screen = renderContext.mScreenContext;
+                    mce::Camera&   camera = screen.camera;
+                    MatrixStack&   stack  = camera.worldMatrixStack;
+                    if (!stack.stack->empty()) {
+                        top             = &stack.stack->back();
+                        saved           = top->_m.get();
+                        bool const tool = handEquipped(item);
+                        if (tool)
+                            for (int c = 0; c < 3; ++c) top->_m.get()[c] *= built->second;
+                        addHandPose(*top, tool ? mesh->offHandTool : mesh->offHand, built->second);
+                        stack._isDirty = true;
+                    }
+                }
+            }
+        }
+    }
     origin(renderContext, renderObject, renderMetadata, itemFlags);
     if (saved) top->_m.get() = *saved;
 }

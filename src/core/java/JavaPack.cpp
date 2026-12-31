@@ -845,8 +845,28 @@ public:
         M4 const fixT3 = mm(toIcon, mm(inverse(toolThird), mm(display(genThird), fromIcon)));
         M4 const fixT1 = mm(toIcon, mm(inverse(toolFirst), mm(display(own("firstperson_righthand")),
                                                                mm(inverse(own("thirdperson_righthand")), mm(display(genThird), fromIcon)))));
+        // The off hand: the matrices Bedrock 1.26 draws a flat item and a tool with, as measured (one unit: a
+        // pixel of a 16 pixel icon). They are a turn, a scale and a move, undone here; then Java's left hand,
+        // which is its right one mirrored: the hand's place, the view's x move, and its y and z turns.
+        auto left = own("firstperson_lefthand");
+        left[1] = -left[1], left[2] = -left[2], left[3] = -left[3];
+        M4 const javaLeft = mm(translate(-0.56, -0.52, -0.72), mm(display(left), mm(inverse(own("thirdperson_righthand")), mm(display(genThird), fromIcon))));
+        auto undo = [&](M4 const& a) {
+            M4 r{};
+            r[15] = 1;
+            for (size_t c = 0; c < 3; ++c) {
+                double const size = a[c] * a[c] + a[4 + c] * a[4 + c] + a[8 + c] * a[8 + c];
+                for (size_t row = 0; row < 3; ++row) r[c * 4 + row] = a[row * 4 + c] / size;
+            }
+            return mm(r, translate(-a[3], -a[7], -a[11]));
+        };
+        M4 const offFlat{0.010198, 0.061550, -0.003712, -1.052934, -0.021376, 0, -0.058731, 0.136247, -0.057839, 0.010853, 0.021052, -0.802921, 0, 0, 0, 1};
+        M4 const offTool{0.000645, -0.062386, -0.003712, -0.6875, 0.021052, 0.003712, -0.058731, -0.125, 0.058844, -0.000645, 0.021052, -1.53125, 0, 0, 0, 1};
+        M4 const fixO = mm(undo(offFlat), javaLeft), fixOT = mm(undo(offTool), javaLeft);
         for (size_t c = 0; c < 4; ++c)
             for (size_t row = 0; row < 4; ++row) {
+                mesh.offHand[c * 4 + row]     = float(fixO[row * 4 + c]);
+                mesh.offHandTool[c * 4 + row] = float(fixOT[row * 4 + c]);
                 mesh.firstPerson[c * 4 + row] = float(fix1[row * 4 + c]);
                 mesh.ground[c * 4 + row]      = float(fixG[row * 4 + c]);
                 mesh.framed[c * 4 + row]      = float(fixF[row * 4 + c]);

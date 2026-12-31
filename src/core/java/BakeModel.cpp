@@ -27,6 +27,8 @@ void readDisplay(Model& m, Json const& j) {
         read("scale", 6);
         m.display[ctx] = t;
         if (ctx == "gui") m.gui = t;
+        // As Java reads it: a file that says how the right hand holds it and not the left means both.
+        if (ctx == "firstperson_righthand" && !d->contains("firstperson_lefthand")) m.display["firstperson_lefthand"] = t;
     }
 }
 
