@@ -88,6 +88,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <atomic>
 #include <charconv>
 #include <chrono>
@@ -1078,6 +1079,9 @@ void applyGeometry(Tessellator& tess, size_t begin, size_t end, BlockEntry const
     auto& pbr       = md.mPBRTextureIndices.get();
     end             = std::min(end, positions.size());
     static constexpr int kDir[6][3] = {{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
+    // 面方向（下/上/北/南/西/东）对应的方块坐标轴与边界平面。
+    static constexpr int   kFaceAxis[6]  = {1, 1, 2, 2, 0, 0};
+    static constexpr float kFacePlane[6] = {0.f, 1.f, 0.f, 1.f, 0.f, 1.f};
 
     // Light and colour of the block's own faces, per direction (and overall).
     struct Acc {
@@ -1177,15 +1181,38 @@ void applyGeometry(Tessellator& tess, size_t begin, size_t end, BlockEntry const
         std::stable_sort(seen.begin(), seen.end(), [](auto const& a, auto const& b) { return a.first > b.first; });
     }
     auto const drawCount = slotView ? seen.size() : shapes.size();
+    // 每个方向只查一次邻居：Bedrock 的面剔除看 mIsOpaqueFullBlock，而不是 mIsSolid。
+    std::array<bool, 6> opaqueNeighbour{};
+    if (region)
+        for (int d = 0; d < 6; ++d) {
+            BlockPos const np{pos.x + kDir[d][0], pos.y + kDir[d][1], pos.z + kDir[d][2]};
+            opaqueNeighbour[size_t(d)] = region->getBlock(np).getBlockType().mIsOpaqueFullBlock;
+        }
     for (size_t i = 0; i < drawCount; ++i) {
         auto const& g = slotView ? *seen[i].second : shapes[i];
-        if (g.cull >= 0 && g.cull < 6 && region) {
-            BlockPos const np{pos.x + kDir[g.cull][0], pos.y + kDir[g.cull][1], pos.z + kDir[g.cull][2]};
-            Block const&   nb = region->getBlock(np);
-            if (nb.mCachedComponentData->mIsSolid) continue;
-            // Panes and bars hide the faces they press against a pane / bar of the same kind,
-            // as Java's IronBarsBlock does (no seam lines inside a pane wall).
-            if (paneLike && &nb.getBlockType() == &block.getBlockType()) continue;
+        if (region) {
+            int cullDir = g.cull >= 0 && g.cull < 6 ? g.cull : -1;
+            if (cullDir < 0 && g.dir >= 0 && g.dir < 6) {
+                // 模型没写 cullface 的面也可能正好贴在方块边界：被不透明满方块邻格盖住时同样跳过。
+                int const   axis  = kFaceAxis[g.dir];
+                float const plane = kFacePlane[g.dir];
+                bool        on    = true;
+                for (int k = 0; k < 4 && on; ++k) {
+                    float const* p = &g.pos[size_t(k * 3)];
+                    on = std::abs(p[axis] - plane) <= 1e-4f && p[0] >= -1e-4f && p[0] <= 1.0001f
+                      && p[1] >= -1e-4f && p[1] <= 1.0001f && p[2] >= -1e-4f && p[2] <= 1.0001f;
+                }
+                if (on) cullDir = g.dir;
+            }
+            if (cullDir >= 0) {
+                if (opaqueNeighbour[size_t(cullDir)]) continue;
+                // Panes and bars hide the faces they press against a pane / bar of the same kind,
+                // as Java's IronBarsBlock does (no seam lines inside a pane wall).
+                if (paneLike && g.cull >= 0) {
+                    BlockPos const np{pos.x + kDir[cullDir][0], pos.y + kDir[cullDir][1], pos.z + kDir[cullDir][2]};
+                    if (&region->getBlock(np).getBlockType() == &block.getBlockType()) continue;
+                }
+            }
         }
         // Brightness: Java's per-direction shade (Bedrock's own faces use the same values).
         // Tint: only faces the model marks with a tintindex; grass-coloured blocks take the
