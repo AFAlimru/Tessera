@@ -496,6 +496,60 @@ Image frameAt(Animation const& a, int tick) {
     return out;
 }
 
+// Java's displays as matrices (row major), for the held items.
+namespace held {
+using M4 = std::array<double, 16>;
+// Java's displays: v -> R * S * v + t / 16 on block units centred on the model (R = Rx * Ry * Rz,
+// as Java's rotationXYZ).
+M4 mm(M4 const& a, M4 const& b) {
+    M4 r{};
+    for (size_t i = 0; i < 4; ++i)
+        for (size_t k = 0; k < 4; ++k)
+            for (size_t j = 0; j < 4; ++j) r[i * 4 + k] += a[i * 4 + j] * b[j * 4 + k];
+    return r;
+}
+M4 translate(double x, double y, double z) { return M4{1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1}; }
+M4 rot(double xd, double yd, double zd) {
+    constexpr double kPi = 3.14159265358979323846;
+    double const x = xd * kPi / 180, y = yd * kPi / 180, z = zd * kPi / 180;
+    M4 const rx{1, 0, 0, 0, 0, std::cos(x), -std::sin(x), 0, 0, std::sin(x), std::cos(x), 0, 0, 0, 0, 1};
+    M4 const ry{std::cos(y), 0, std::sin(y), 0, 0, 1, 0, 0, -std::sin(y), 0, std::cos(y), 0, 0, 0, 0, 1};
+    M4 const rz{std::cos(z), -std::sin(z), 0, 0, std::sin(z), std::cos(z), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    return mm(rx, mm(ry, rz));
+}
+M4 display(std::array<double, 9> const& d) {
+    return mm(translate(d[3] / 16, d[4] / 16, d[5] / 16), mm(rot(d[0], d[1], d[2]), M4{d[6], 0, 0, 0, 0, d[7], 0, 0, 0, 0, d[8], 0, 0, 0, 0, 1}));
+}
+M4 inverse(std::array<double, 9> const& d) { // S^-1 * R^T * T(-t)
+    M4 r = rot(d[0], d[1], d[2]);
+    M4 rt{};
+    for (size_t i = 0; i < 4; ++i)
+        for (size_t k = 0; k < 4; ++k) rt[i * 4 + k] = r[k * 4 + i];
+    auto inv = [](double v) { return std::abs(v) < 1e-6 ? 0.0 : 1.0 / v; };
+    return mm(M4{inv(d[6]), 0, 0, 0, 0, inv(d[7]), 0, 0, 0, 0, inv(d[8]), 0, 0, 0, 0, 1}, mm(rt, translate(-d[3] / 16, -d[4] / 16, -d[5] / 16)));
+}
+std::array<double, 9> view(Model const& m, char const* name) {
+    auto const it = m.display.find(name);
+    return it != m.display.end() ? it->second : std::array<double, 9>{0, 0, 0, 0, 0, 0, 1, 1, 1};
+}
+// Centred block units (Java axes) <-> the icon's pixels (x right, y through, z down).
+constexpr M4 kToIcon{16, 0, 0, 8, 0, 0, 16, 0.5, 0, -16, 0, 8, 0, 0, 0, 1};
+constexpr M4 kFromIcon{1.0 / 16, 0, 0, -0.5, 0, 0, -1.0 / 16, 0.5, 0, 1.0 / 16, 0, -0.5 / 16, 0, 0, 0, 1};
+std::array<float, 16> columns(M4 const& m) {
+    std::array<float, 16> out{};
+    for (size_t c = 0; c < 4; ++c)
+        for (size_t row = 0; row < 4; ++row) out[c * 4 + row] = float(m[row * 4 + c]);
+    return out;
+}
+// A model's first-person views, for a mesh that `model` takes from the icon's pixels to the model's own
+// space. Java's left hand is its right one mirrored: the view's x move, and its y and z turns.
+HeldPose pose(Model const& m, M4 const& model) {
+    auto left = view(m, "firstperson_lefthand");
+    left[1] = -left[1], left[2] = -left[2], left[3] = -left[3];
+    return {columns(mm(display(view(m, "firstperson_righthand")), model)), columns(mm(display(left), model))};
+}
+} // namespace held
+
 class Baker {
 public:
     explicit Baker(BakeOptions const& o) : mInputs(o), mOpt(mInputs.options()), mModels(mInputs, mResult.problems) {}
@@ -774,105 +828,41 @@ public:
         return any ? std::optional(out) : std::nullopt;
     }
 
+    // Where Java holds a flat item model.
+    std::optional<HeldPose> heldPose(std::string const& ref) {
+        auto const m = mModels.icon(ref);
+        if (!m || (m->elements && !m->elements->empty())) return std::nullopt;
+        return held::pose(*m, held::kFromIcon);
+    }
+
     // A model with elements cut into one quad per texel, as Bedrock builds held items from their
     // icon (HandMesh).
     std::optional<HandMesh> handMesh(std::string const& ref, std::vector<uint32_t> const& tints) {
         auto m = mModels.icon(ref);
         if (!m || !m->elements || m->elements->empty()) return std::nullopt;
-        constexpr double kPi = 3.14159265358979323846;
         using V = std::array<double, 3>;
+        using namespace held;
         HandMesh mesh;
-        // Java's displays: v -> R * S * v + t / 16 on block units centred on the model (R = Rx * Ry * Rz,
-        // as Java's rotationXYZ).
-        using M4 = std::array<double, 16>; // row major
-        auto mm = [](M4 const& a, M4 const& b) {
-            M4 r{};
-            for (size_t i = 0; i < 4; ++i)
-                for (size_t k = 0; k < 4; ++k)
-                    for (size_t j = 0; j < 4; ++j) r[i * 4 + k] += a[i * 4 + j] * b[j * 4 + k];
-            return r;
-        };
-        auto translate = [](double x, double y, double z) { return M4{1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1}; };
-        auto rot = [&](double xd, double yd, double zd) {
-            double const x = xd * kPi / 180, y = yd * kPi / 180, z = zd * kPi / 180;
-            M4 const rx{1, 0, 0, 0, 0, std::cos(x), -std::sin(x), 0, 0, std::sin(x), std::cos(x), 0, 0, 0, 0, 1};
-            M4 const ry{std::cos(y), 0, std::sin(y), 0, 0, 1, 0, 0, -std::sin(y), 0, std::cos(y), 0, 0, 0, 0, 1};
-            M4 const rz{std::cos(z), -std::sin(z), 0, 0, std::sin(z), std::cos(z), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-            return mm(rx, mm(ry, rz));
-        };
-        auto display = [&](std::array<double, 9> const& d) {
-            return mm(translate(d[3] / 16, d[4] / 16, d[5] / 16), mm(rot(d[0], d[1], d[2]), M4{d[6], 0, 0, 0, 0, d[7], 0, 0, 0, 0, d[8], 0, 0, 0, 0, 1}));
-        };
-        auto inverse = [&](std::array<double, 9> const& d) { // S^-1 * R^T * T(-t)
-            M4 r = rot(d[0], d[1], d[2]);
-            M4 rt{};
-            for (size_t i = 0; i < 4; ++i)
-                for (size_t k = 0; k < 4; ++k) rt[i * 4 + k] = r[k * 4 + i];
-            auto inv = [](double v) { return std::abs(v) < 1e-6 ? 0.0 : 1.0 / v; };
-            return mm(M4{inv(d[6]), 0, 0, 0, 0, inv(d[7]), 0, 0, 0, 0, inv(d[8]), 0, 0, 0, 0, 1}, mm(rt, translate(-d[3] / 16, -d[4] / 16, -d[5] / 16)));
-        };
-        auto own = [&](char const* view) {
-            auto const it = m->display.find(view);
-            return it != m->display.end() ? it->second : std::array<double, 9>{0, 0, 0, 0, 0, 0, 1, 1, 1};
-        };
-        // Centred block units (Java axes) <-> the icon's pixels (x right, y through, z down).
-        M4 const toIcon{16, 0, 0, 8, 0, 0, 16, 0.5, 0, -16, 0, 8, 0, 0, 0, 1};
-        M4 const fromIcon{1.0 / 16, 0, 0, -0.5, 0, 0, -1.0 / 16, 0.5, 0, 1.0 / 16, 0, -0.5 / 16, 0, 0, 0, 1};
+        auto own = [&](char const* name) { return view(*m, name); };
         M4 const centre = translate(-0.5, -0.5, -0.5);
-        // Where a flat item is held, as a Java display: third person as item/generated's view; first
-        // person as Bedrock 1.26 holds it, measured against Java's hand (both draw the hand with a
-        // 70 degree field of view and the same near plane), which rolls it as Java does but turns it
-        // less and holds it smaller.
-        std::array<double, 9> const genThird{0, 0, 0, 0, 3, 1, 0.55, 0.55, 0.55}, genFirst{0, -85, 25, -1.02, 3.96, 2.76, 0.6, 0.6, 0.6};
-        // Held, dropped and framed, Java places a model by its display relative to a flat item's:
-        // the mesh is the model where third person puts it, seen as the flat icon.
-        M4 const place3 = mm(toIcon, mm(inverse(genThird), mm(display(own("thirdperson_righthand")), centre)));
-        // First person puts it elsewhere relative to the flat item: from third person's place to
-        // first person's, in the icon's pixels.
-        M4 const fix1 = mm(toIcon, mm(inverse(genFirst), mm(display(own("firstperson_righthand")),
-                                                              mm(inverse(own("thirdperson_righthand")), mm(display(genThird), fromIcon)))));
-        // Dropped, likewise from third person's place to the ground's (item/generated's ground view).
+        // Held (third person), dropped and framed, Java places a model by its display relative to a flat
+        // item's (item/generated's views): the mesh is the model where third person puts it, seen as the
+        // flat icon.
+        std::array<double, 9> const genThird{0, 0, 0, 0, 3, 1, 0.55, 0.55, 0.55};
+        M4 const place3 = mm(kToIcon, mm(inverse(genThird), mm(display(own("thirdperson_righthand")), centre)));
+        M4 const back3  = mm(inverse(own("thirdperson_righthand")), mm(display(genThird), kFromIcon)); // from there to the model
+        // First person: from third person's place to the hand.
+        mesh.held = pose(*m, back3);
+        // Dropped, likewise to the ground's (item/generated's ground view).
         std::array<double, 9> const genGround{0, 0, 0, 0, 2, 0, 0.5, 0.5, 0.5};
-        M4 const fixG = mm(toIcon, mm(inverse(genGround), mm(display(own("ground")),
-                                                              mm(inverse(own("thirdperson_righthand")), mm(display(genThird), fromIcon)))));
-        // Framed, from there to the frame's (item/generated's fixed view).
+        mesh.ground = columns(mm(kToIcon, mm(inverse(genGround), mm(display(own("ground")), back3))));
+        // Framed, to the frame's (item/generated's fixed view).
         std::array<double, 9> const genFixed{0, 180, 0, 0, 0, 0, 1, 1, 1};
-        M4 const fixF = mm(toIcon, mm(inverse(genFixed), mm(display(own("fixed")),
-                                                             mm(inverse(own("thirdperson_righthand")), mm(display(genThird), fromIcon)))));
-        // Tools (hand-equipped items) are held as item/handheld's view: in third person turned
-        // and larger than a flat item; in first person as a flat item.
-        std::array<double, 9> const toolThird{0, -90, 55, 0, 4, 0.5, 0.85, 0.85, 0.85}, toolFirst = genFirst;
-        M4 const fixT3 = mm(toIcon, mm(inverse(toolThird), mm(display(genThird), fromIcon)));
-        M4 const fixT1 = mm(toIcon, mm(inverse(toolFirst), mm(display(own("firstperson_righthand")),
-                                                               mm(inverse(own("thirdperson_righthand")), mm(display(genThird), fromIcon)))));
-        // The off hand: the matrices Bedrock 1.26 draws a flat item and a tool with, as measured (one unit: a
-        // pixel of a 16 pixel icon). They are a turn, a scale and a move, undone here; then Java's left hand,
-        // which is its right one mirrored: the hand's place, the view's x move, and its y and z turns.
-        auto left = own("firstperson_lefthand");
-        left[1] = -left[1], left[2] = -left[2], left[3] = -left[3];
-        M4 const javaLeft = mm(translate(-0.56, -0.52, -0.72), mm(display(left), mm(inverse(own("thirdperson_righthand")), mm(display(genThird), fromIcon))));
-        auto undo = [&](M4 const& a) {
-            M4 r{};
-            r[15] = 1;
-            for (size_t c = 0; c < 3; ++c) {
-                double const size = a[c] * a[c] + a[4 + c] * a[4 + c] + a[8 + c] * a[8 + c];
-                for (size_t row = 0; row < 3; ++row) r[c * 4 + row] = a[row * 4 + c] / size;
-            }
-            return mm(r, translate(-a[3], -a[7], -a[11]));
-        };
-        M4 const offFlat{0.010198, 0.061550, -0.003712, -1.052934, -0.021376, 0, -0.058731, 0.136247, -0.057839, 0.010853, 0.021052, -0.802921, 0, 0, 0, 1};
-        M4 const offTool{0.000645, -0.062386, -0.003712, -0.6875, 0.021052, 0.003712, -0.058731, -0.125, 0.058844, -0.000645, 0.021052, -1.53125, 0, 0, 0, 1};
-        M4 const fixO = mm(undo(offFlat), javaLeft), fixOT = mm(undo(offTool), javaLeft);
-        for (size_t c = 0; c < 4; ++c)
-            for (size_t row = 0; row < 4; ++row) {
-                mesh.offHand[c * 4 + row]     = float(fixO[row * 4 + c]);
-                mesh.offHandTool[c * 4 + row] = float(fixOT[row * 4 + c]);
-                mesh.firstPerson[c * 4 + row] = float(fix1[row * 4 + c]);
-                mesh.ground[c * 4 + row]      = float(fixG[row * 4 + c]);
-                mesh.framed[c * 4 + row]      = float(fixF[row * 4 + c]);
-                mesh.toolThird[c * 4 + row]   = float(fixT3[row * 4 + c]);
-                mesh.toolFirst[c * 4 + row]   = float(fixT1[row * 4 + c]);
-            }
+        mesh.framed = columns(mm(kToIcon, mm(inverse(genFixed), mm(display(own("fixed")), back3))));
+        // Tools (hand-equipped items) are held as item/handheld's view in third person: turned and
+        // larger than a flat item.
+        std::array<double, 9> const toolThird{0, -90, 55, 0, 4, 0.5, 0.85, 0.85, 0.85};
+        mesh.toolThird = columns(mm(kToIcon, mm(inverse(toolThird), mm(display(genThird), kFromIcon))));
         auto place = [&](V const& p) {
             V const q{p[0] / 16, p[1] / 16, p[2] / 16};
             return V{place3[0] * q[0] + place3[1] * q[1] + place3[2] * q[2] + place3[3], place3[4] * q[0] + place3[5] * q[1] + place3[6] * q[2] + place3[7],
@@ -3007,6 +2997,9 @@ std::optional<std::pair<Image, Image>> ItemIcons::flatPbr(std::string const& mod
 
 std::optional<HandMesh> ItemIcons::handMesh(std::string const& model, std::vector<uint32_t> const& tints) {
     return mImpl ? mImpl->baker.handMesh(model, tints) : std::nullopt;
+}
+std::optional<HeldPose> ItemIcons::heldPose(std::string const& model) {
+    return mImpl ? mImpl->baker.heldPose(model) : std::nullopt;
 }
 
 std::optional<Image> renderItemIcon(BakeOptions const& options, std::string const& model, bool flatOnly) {

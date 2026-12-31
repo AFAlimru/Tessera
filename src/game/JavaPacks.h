@@ -69,6 +69,7 @@ public:
     std::optional<java::Image> icon(std::string const& model, std::vector<uint32_t> const& tints, bool flatOnly);
     std::optional<std::pair<java::Image, java::Image>> flatPbr(std::string const& model);
     std::optional<java::HandMesh> handMesh(std::string const& model, std::vector<uint32_t> const& tints);
+    std::optional<java::HeldPose> heldPose(std::string const& model);
     std::optional<std::string> read(std::string const& path);
     std::optional<java::Image> texture(std::string const& path);
     std::optional<java::Image> packTexture(std::string const& path); // the packs' own only, not Java's

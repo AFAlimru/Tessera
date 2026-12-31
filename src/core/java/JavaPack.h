@@ -185,26 +185,26 @@ struct HandQuad {
     std::array<float, 3>  normal{};
     uint32_t              color = 0;
 };
+// Where Java holds an item in first person: from the item's mesh, on the pixels of a 16 pixel icon
+// (x right, y through, z down), to the hand's own space (block units), as 4x4 matrices (column major).
+struct HeldPose {
+    std::array<float, 16> right{};
+    std::array<float, 16> left{};
+};
 // A model with elements as a held item: the model placed as Java places it relative to a flat
-// item when held (third person), dropped or framed; and from there to where first person puts
-// it, as a 4x4 matrix (column major) on the icon's pixels; and to where the ground and an item
-// frame put it.
+// item when held (third person), dropped or framed; and from there to where the ground and an item
+// frame put it, as 4x4 matrices (column major) on the icon's pixels.
 struct HandMesh {
     std::vector<HandQuad> quads;
     // The same quads in the model's own space: block units (pixels / 16) on Java's axes
     // (x east, y up, z south), element rotations applied, no display transform.
     std::vector<HandQuad> model;
-    std::array<float, 16> firstPerson{};
+    HeldPose              held;
     std::array<float, 16> ground{};
     std::array<float, 16> framed{};
     // For items the game holds as tools (hand-equipped: swords, the mace): third person, from the
-    // flat item's place to the tool's; first person, from third person's place to the model's.
+    // flat item's place to the tool's.
     std::array<float, 16> toolThird{};
-    std::array<float, 16> toolFirst{};
-    // First person, in the off hand: from there to where Java's left hand has the model. The game draws the
-    // off hand on its own, a flat item and a tool each at a fixed place.
-    std::array<float, 16> offHand{};
-    std::array<float, 16> offHandTool{};
 };
 
 // Item icons drawn from one pack stack (keeps what it loaded between calls).
@@ -224,6 +224,8 @@ public:
     std::optional<Image> icon(std::string const& model, std::vector<uint32_t> const& tints, bool flatOnly);
     // A model with elements as Bedrock's held-item mesh (see HandQuad); nullopt for flat models.
     std::optional<HandMesh> handMesh(std::string const& model, std::vector<uint32_t> const& tints);
+    // Where Java holds a flat item model (none for one with elements: its mesh has it).
+    std::optional<HeldPose> heldPose(std::string const& model);
     // A flat item model's labPBR maps (normal "_n", specular "_s"), laid out like its icon;
     // nullopt when none of its layers has any.
     std::optional<std::pair<Image, Image>> flatPbr(std::string const& model);

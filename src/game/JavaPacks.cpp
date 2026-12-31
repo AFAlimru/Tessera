@@ -1178,6 +1178,7 @@ std::optional<std::pair<java::Image, java::Image>> ItemSession::flatPbr(std::str
 std::optional<java::HandMesh> ItemSession::handMesh(std::string const& model, std::vector<uint32_t> const& tints) {
     return mImpl->icons->handMesh(model, tints);
 }
+std::optional<java::HeldPose> ItemSession::heldPose(std::string const& model) { return mImpl->icons->heldPose(model); }
 std::optional<std::string> ItemSession::read(std::string const& path) { return mImpl->assets->read(path); }
 std::optional<java::Image> ItemSession::texture(std::string const& path) { return java::loadTexture(mImpl->options, path); }
 std::optional<java::Image> ItemSession::packTexture(std::string const& path) {

@@ -111,7 +111,9 @@ struct Snapshot {
     std::set<std::string>                                seeThroughSprites;
     // Those models as held-item meshes, by sprite.
     std::map<std::string, std::shared_ptr<java::HandMesh const>> handMeshes;
-    // Their icons' size (the larger side, in pixels).
+    // Where Java holds the flat ones in first person, by sprite.
+    std::map<std::string, std::shared_ptr<java::HeldPose const>> heldPoses;
+    // The models' icons' size (the larger side, in pixels).
     std::map<std::string, uint32_t> handIconSize;
     // The size of every icon that is not 16 pixels.
     std::unordered_map<std::string, uint32_t> iconSize;
@@ -465,8 +467,8 @@ LL_TYPE_INSTANCE_HOOK(
 }
 
 thread_local ItemStack const* tHandStack = nullptr; // inside ItemInHandRenderer::renderItem
-thread_local bool             tHandPosed = false;   // the held model's own pose was added (ItemPoseHook)
-thread_local bool             tDropped   = false;   // inside ItemRenderer::render (a dropped item)
+thread_local std::optional<glm::mat4> tHandBase; // first person: Java's hand there, before any item's own pose
+thread_local bool             tDropped = false;   // inside ItemRenderer::render (a dropped item)
 // An item frame asks for its item's render call and draws it, outside renderItem: the model and
 // the call it asked for, until it is drawn.
 thread_local std::shared_ptr<java::HandMesh const> tFrameMesh;
@@ -485,8 +487,7 @@ LL_TYPE_INSTANCE_HOOK(
     tDropped = outer;
 }
 
-std::shared_ptr<java::HandMesh const> handMeshFor(ItemStack const& item, std::shared_ptr<Snapshot const> const& snap,
-                                                  uint32_t* iconSize = nullptr, int useFrame = 0);
+std::shared_ptr<java::HandMesh const> handMeshFor(ItemStack const& item, std::shared_ptr<Snapshot const> const& snap);
 
 bool heldFlat(ItemStack const& stack, Block const& block) {
     try {
@@ -839,6 +840,29 @@ bool rendererGone(ItemStack const& item) {
     return client && !(*client->getBlockEntityRenderDispatcher().mRenderers)[BlockActorRendererId::Skull];
 }
 
+// Java's first-person hand, from the player's eye (blocks): the right one; the left one is its mirror.
+constexpr glm::vec3 kJavaHand{0.56f, -0.52f, -0.72f};
+thread_local bool   tFirstPerson = false; // inside ItemInHandRenderer::renderFirstPerson
+
+MatrixStack& worldStack(BaseActorRenderContext& renderContext) {
+    ScreenContext& screen = renderContext.mScreenContext;
+    mce::Camera&   camera = screen.camera;
+    return camera.worldMatrixStack;
+}
+
+// The main hand as the game has it at this moment, swinging, eating and changing items included. The
+// game's hand is Java's, then turned by 45 degrees (a rod by 225) and made 0.4 as large for a block;
+// that is taken back here. An item posed from its own JSON comes before the hand's place.
+std::optional<glm::mat4> handBase(BaseActorRenderContext& renderContext, ItemStack const& item, bool beforeHand) {
+    if (!tFirstPerson) return std::nullopt;
+    MatrixStack& stack = worldStack(renderContext);
+    if (stack.stack->empty()) return std::nullopt;
+    glm::mat4 const now = stack.stack->back()._m.get();
+    if (beforeHand) return glm::translate(now, kJavaHand);
+    float const turn = item.mItem && item.mItem->mIsMirroredArt ? 225.f : 45.f;
+    return glm::scale(glm::rotate(now, glm::radians(-turn), glm::vec3(0.f, 1.f, 0.f)), glm::vec3(2.5f));
+}
+
 LL_TYPE_INSTANCE_HOOK(
     HandItemHook, ll::memory::HookPriority::Normal, ItemInHandRenderer, &ItemInHandRenderer::renderItem, void,
     BaseActorRenderContext& renderContext, Actor& entity, ItemStack const& item, bool posAndRotSetByJSON, ItemContextFlags itemFlags,
@@ -847,10 +871,10 @@ LL_TYPE_INSTANCE_HOOK(
     if (rendererGone(item)) return;
     ItemStack const* const outer = tHandStack;
     tHandStack                   = &item;
-    bool const outerPosed        = tHandPosed;
-    tHandPosed                   = false;
+    auto const outerBase         = tHandBase;
+    tHandBase                    = handBase(renderContext, item, useMatrixAsIs);
     origin(renderContext, entity, item, posAndRotSetByJSON, itemFlags, useMatrixAsIs, renderingMainHand);
-    tHandPosed = outerPosed;
+    tHandBase  = outerBase;
     tHandStack = outer;
 }
 
@@ -872,45 +896,54 @@ TexTessFn gTexTessOrigin = nullptr;
 void*     gTexItemTarget = nullptr;
 void*     gTexTessTarget = nullptr;
 thread_local java::HandMesh const* tHandMesh = nullptr; // the mesh for the item being built
-// 16 / icon size of each held mesh as it was built (render thread only, as both users are).
-std::unordered_map<java::HandMesh const*, float> gHandScale;
-thread_local bool                  tFirstPerson = false;
+thread_local java::HeldPose const* tFlatPose = nullptr; // or, for a flat item, where Java holds it
+// 16 / icon size of each held mesh (by its HandMesh or HeldPose) as it was built (render thread
+// only, as both users are).
+std::unordered_map<void const*, float> gHandScale;
 
-// The held mesh for a stack (render thread: reads the snapshot only).
-std::shared_ptr<java::HandMesh const> handMeshFor(ItemStack const& item, std::shared_ptr<Snapshot const> const& snap,
-                                                  uint32_t* iconSize, int useFrame) {
-    if (!snap || snap->handMeshes.empty()) return nullptr;
+// What a Java pack makes of a stack in the hand (render thread: reads the snapshot only): the mesh of a
+// model with elements, or where Java holds a flat item; neither when its look is not a pack's.
+struct HeldLook {
+    std::shared_ptr<java::HandMesh const> mesh;
+    std::shared_ptr<java::HeldPose const> flat;
+    uint32_t                              iconSize = 16; // the mesh's
+};
+HeldLook heldLook(ItemStack const& item, std::shared_ptr<Snapshot const> const& snap, int useFrame = 0) {
+    if (!snap || (snap->handMeshes.empty() && snap->heldPoses.empty())) return {};
     try {
-        if (auto sprite = matchSprite(item, snap, nullptr, false, false, -1, useFrame); !sprite.empty())
-            if (auto it = snap->handMeshes.find(sprite); it != snap->handMeshes.end()) {
-                if (iconSize) {
-                    auto const size = snap->handIconSize.find(sprite);
-                    *iconSize       = size != snap->handIconSize.end() ? size->second : 16;
-                }
-                return it->second;
-            }
+        auto const sprite = matchSprite(item, snap, nullptr, false, false, -1, useFrame);
+        if (sprite.empty()) return {};
+        if (auto const it = snap->handMeshes.find(sprite); it != snap->handMeshes.end()) {
+            auto const size = snap->handIconSize.find(sprite);
+            return {it->second, nullptr, size != snap->handIconSize.end() ? size->second : 16};
+        }
+        if (auto const it = snap->heldPoses.find(sprite); it != snap->heldPoses.end()) return {nullptr, it->second};
     } catch (...) {}
-    return nullptr;
+    return {};
+}
+std::shared_ptr<java::HandMesh const> handMeshFor(ItemStack const& item, std::shared_ptr<Snapshot const> const& snap) {
+    return heldLook(item, snap).mesh;
 }
 
 void texItemDetour(BaseActorRenderContext& ctx, TextureTessellator& tt, Mob* mob, ItemStack const& item, int frame, ushort& h, ushort& w) {
-    uint32_t   iconSize = 16;
-    auto const mesh     = handMeshFor(item, snapshot(), &iconSize, frame);
-    tHandMesh           = mesh.get();
-    tRampIcon           = mesh != nullptr && gRampSprite.load();
-    if (tRampIcon) tRampName = std::format("{}_{}", kAlphaSprite, iconSize);
+    auto const look = heldLook(item, snapshot(), frame);
+    tHandMesh       = look.mesh.get();
+    tFlatPose       = look.flat.get();
+    tRampIcon       = look.mesh != nullptr && gRampSprite.load();
+    if (tRampIcon) tRampName = std::format("{}_{}", kAlphaSprite, look.iconSize);
     try {
         gTexItemOrigin(ctx, tt, mob, item, frame, h, w);
     } catch (...) {
-        tHandMesh = nullptr, tRampIcon = false;
+        tHandMesh = nullptr, tFlatPose = nullptr, tRampIcon = false;
         throw;
     }
-    tHandMesh = nullptr, tRampIcon = false;
+    tHandMesh = nullptr, tFlatPose = nullptr, tRampIcon = false;
 }
 
 void texTessDetour(TextureTessellator* self, Tessellator& tess, uchar const* color, uchar const* mers, uchar const* normals, ushort width,
                    ushort height, void const* params) {
     gTexTessOrigin(self, tess, color, mers, normals, width, height, params); // begins the tessellator (inlined)
+    if (tFlatPose) gHandScale[tFlatPose] = 16.f / float(std::max<int>({width, height, 1}));
     if (!tHandMesh) return;
     // Take back the boxes it just built (it started from an empty tessellator) and put the
     // model's quads in their place, in the same form.
@@ -955,7 +988,7 @@ void texTessDetour(TextureTessellator* self, Tessellator& tess, uchar const* col
     tess.mCount = 0;
     // The game's units are the icon's pixels; the mesh is made for 16.
     float const k = float(std::max(width, height)) / 16.f;
-    gHandScale[tHandMesh] = 1.f / k; // for the first-person pose (ItemPoseHook)
+    gHandScale[tHandMesh] = 1.f / k; // for its poses (addHandPose)
     for (auto const& q : tHandMesh->quads)
         for (size_t c = 0; c < 4; ++c) {
             tess.mNextColor.get()  = q.color;
@@ -1011,19 +1044,25 @@ bool handEquipped(ItemStack const& item) {
         return false;
     }
 }
-// First person moves a held 3D model from where third person has it (HandMesh); told apart by
-// ItemInHandRenderer::renderFirstPerson.
+// First person holds items elsewhere than third person; told apart by
+// ItemInHandRenderer::renderFirstPerson. The off hand is held from the matrix it starts with.
+thread_local std::optional<glm::mat4> tEye;
 LL_TYPE_INSTANCE_HOOK(
     FirstPersonHook, ll::memory::HookPriority::Normal, ItemInHandRenderer, &ItemInHandRenderer::renderFirstPerson, void,
     BaseActorRenderContext& renderContext, Matrix const& prevProj, ItemContextFlags itemFlags
 ) {
-    bool const outer = tFirstPerson;
-    tFirstPerson     = true;
+    bool const   outer    = tFirstPerson;
+    auto const   outerEye = tEye;
+    MatrixStack& stack    = worldStack(renderContext);
+    tFirstPerson          = true;
+    if (stack.stack->empty()) tEye.reset();
+    else tEye = stack.stack->back()._m.get();
     origin(renderContext, prevProj, itemFlags);
     tFirstPerson = outer;
+    tEye         = outerEye;
 }
 
-// The model's own first-person (or ground) pose, added to the matrix it is drawn with. The mesh is in the
+// The model's own ground (or framed, or tool's) pose, added to the matrix it is drawn with. The mesh is in the
 // icon's own pixels there; scale is 16 / icon size, as when the mesh was built.
 bool addHandPose(Matrix& wm, std::array<float, 16> const& pose, float scale) {
     if (!(scale > 1.f / 256 && scale <= 16.f)) return false;
@@ -1032,6 +1071,20 @@ bool addHandPose(Matrix& wm, std::array<float, 16> const& pose, float scale) {
     m[3]         = glm::vec4(glm::vec3(m[3]) / scale, 1.f);
     wm._m.get() = wm._m.get() * glm::mat4x4(m);
     return true;
+}
+
+// First person: where Java holds a stack in the main or the off hand, from that hand, when its look
+// comes from a Java pack and its mesh was built from the item's picture (texTessDetour): a block item
+// the game draws as a block keeps the game's pose, as does everything without a pack.
+std::optional<glm::mat4> heldPlace(ItemStack const& item, glm::mat4 const& hand, bool left) {
+    auto const look = heldLook(item, snapshot());
+    if (!look.mesh && !look.flat) return std::nullopt;
+    auto const built = gHandScale.find(look.mesh ? static_cast<void const*>(look.mesh.get()) : look.flat.get());
+    if (built == gHandScale.end()) return std::nullopt;
+    java::HeldPose const& pose = look.mesh ? look.mesh->held : *look.flat;
+    glm::mat4             m;
+    std::memcpy(&m, (left ? pose.left : pose.right).data(), sizeof(m));
+    return glm::scale(hand * m, glm::vec3(built->second)); // the mesh is in the icon's own pixels
 }
 
 LL_TYPE_INSTANCE_HOOK(
@@ -1047,32 +1100,16 @@ LL_TYPE_INSTANCE_HOOK(
                 addHandPose(*worldMatrix.mat, mesh->ground, built->second);
         return;
     }
-    if (!isInHandItem) return;
-    auto const mesh = handMeshFor(item, snapshot());
-    if (!mesh) return;
-    bool const tool = handEquipped(item);
-    if (!tFirstPerson) {
-        // Third person: the game holds a tool turned and larger than the flat item the mesh
-        // was placed for.
-        if (tool)
-            if (auto const built = gHandScale.find(mesh.get()); built != gHandScale.end())
-                addHandPose(*worldMatrix.mat, mesh->toolThird, built->second);
-        return;
-    }
-    // Only a mesh built from the item's picture (texTessDetour) is posed here; a block item the
-    // game draws as a block (a door) keeps the game's pose. A brewing stand is a block item
-    // held as a picture, so it is posed.
-    auto const built = gHandScale.find(mesh.get());
-    if (built == gHandScale.end()) return;
-    // Here the mesh is still in the icon's own pixels: 16 / icon size, as it was when the mesh
-    // was built (texTessDetour). The game keeps the same number in the render call, but where
-    // moves between versions.
-    if (addHandPose(*worldMatrix.mat, tool ? mesh->toolFirst : mesh->firstPerson, built->second)) tHandPosed = true;
+    // Third person: the game holds a tool turned and larger than the flat item the mesh was placed
+    // for. First person is RenderObjectHook's.
+    if (!isInHandItem || tFirstPerson || !handEquipped(item)) return;
+    if (auto const mesh = handMeshFor(item, snapshot()))
+        if (auto const built = gHandScale.find(mesh.get()); built != gHandScale.end())
+            addHandPose(*worldMatrix.mat, mesh->toolThird, built->second);
 }
 
-// Block items the game poses from their item JSON (the brewing stand) skip the default transforms:
-// the matrix they are drawn with is the one the others have after them. Add the model's own pose
-// here, just before drawing, unless ItemPoseHook already did.
+// Every held mesh is drawn from here: in first person its place becomes Java's, whichever way the
+// game posed it (the default transforms, or the item's own JSON: an apple, the brewing stand).
 LL_TYPE_INSTANCE_HOOK(
     RenderObjectHook, ll::memory::HookPriority::Normal, ItemInHandRenderer, &ItemInHandRenderer::renderObject, void,
     BaseActorRenderContext& renderContext, ItemRenderCall const& renderObject, dragon::RenderMetadata const& renderMetadata,
@@ -1084,9 +1121,7 @@ LL_TYPE_INSTANCE_HOOK(
         // An item frame: from the mesh's place (third person) to the model's Java frame pose.
         auto const built = tFrameMesh ? gHandScale.find(tFrameMesh.get()) : gHandScale.end();
         if (built != gHandScale.end() || tFrameFit != 1.f) {
-            ScreenContext& screen = renderContext.mScreenContext;
-            mce::Camera&   camera = screen.camera;
-            MatrixStack&   stack  = camera.worldMatrixStack;
+            MatrixStack& stack = worldStack(renderContext);
             if (!stack.stack->empty()) {
                 top   = &stack.stack->back();
                 saved = top->_m.get();
@@ -1099,43 +1134,22 @@ LL_TYPE_INSTANCE_HOOK(
         tFrameMesh.reset();
         tFrameCall = nullptr;
     }
-    if (tFirstPerson && tHandStack && !tHandPosed) {
-        if (auto const mesh = handMeshFor(*tHandStack, snapshot())) {
-            if (auto const built = gHandScale.find(mesh.get()); built != gHandScale.end()) {
-                ScreenContext& screen = renderContext.mScreenContext;
-                mce::Camera&   camera = screen.camera;
-                MatrixStack&   stack  = camera.worldMatrixStack;
-                if (!stack.stack->empty()) {
-                    top   = &stack.stack->back();
-                    saved = top->_m.get();
-                    if (addHandPose(*top, mesh->firstPerson, built->second)) stack._isDirty = true;
-                    else saved.reset();
-                }
-            }
+    if (tFirstPerson && !top) {
+        std::optional<glm::mat4> place;
+        if (tHandStack) {
+            if (tHandBase) place = heldPlace(*tHandStack, *tHandBase, false);
+        } else if (tEye) {
+            // The off hand: the game draws it from here alone (not through renderItem).
+            auto const client = ll::service::getClientInstance();
+            if (auto* player = client ? client->getLocalPlayer() : nullptr)
+                if (ItemStack const& item = player->getOffhandSlot(); !item.isNull())
+                    place = heldPlace(item, glm::translate(*tEye, kJavaHand * glm::vec3(-1.f, 1.f, 1.f)), true);
         }
-    }
-    if (tFirstPerson && !tHandStack && !top) {
-        // The off hand: the game draws it from here alone (not through renderItem), a tool without
-        // regard to its icon's size.
-        auto const client = ll::service::getClientInstance();
-        if (auto* player = client ? client->getLocalPlayer() : nullptr) {
-            ItemStack const& item = player->getOffhandSlot();
-            if (auto const mesh = item.isNull() ? nullptr : handMeshFor(item, snapshot())) {
-                if (auto const built = gHandScale.find(mesh.get()); built != gHandScale.end()) {
-                    ScreenContext& screen = renderContext.mScreenContext;
-                    mce::Camera&   camera = screen.camera;
-                    MatrixStack&   stack  = camera.worldMatrixStack;
-                    if (!stack.stack->empty()) {
-                        top             = &stack.stack->back();
-                        saved           = top->_m.get();
-                        bool const tool = handEquipped(item);
-                        if (tool)
-                            for (int c = 0; c < 3; ++c) top->_m.get()[c] *= built->second;
-                        addHandPose(*top, tool ? mesh->offHandTool : mesh->offHand, built->second);
-                        stack._isDirty = true;
-                    }
-                }
-            }
+        if (MatrixStack& stack = worldStack(renderContext); place && !stack.stack->empty()) {
+            top            = &stack.stack->back();
+            saved          = top->_m.get();
+            top->_m.get()  = *place;
+            stack._isDirty = true;
         }
     }
     origin(renderContext, renderObject, renderMetadata, itemFlags);
@@ -1264,6 +1278,7 @@ struct Drawn {
     std::string                           icon, normal, specular; // PNG; the maps empty when it has none
     int                                   size = 0;
     std::shared_ptr<java::HandMesh const> mesh;
+    std::shared_ptr<java::HeldPose const> pose; // a flat one's
 };
 
 // Models are read and drawn on several threads, each with a session of its own (what it reads
@@ -1312,6 +1327,8 @@ Drawn drawOutcome(javapacks::ItemSession& session, itemdef::ModelSet const& set,
     for (uint32_t const p : icon.pixels) shown += (p >> 24) > 0, half += (p >> 24) > 0 && (p >> 24) < 255;
     out.seeThrough = half * 10 > shown;
     out.mesh       = handMeshOf(session, set);
+    if (!out.solid && !set.empty()) // the first model's pose, likewise
+        if (auto pose = session.heldPose(itemdef::splitSpec(set.front()).model)) out.pose = std::make_shared<java::HeldPose const>(*pose);
     out.ok         = true;
     return out;
 }
@@ -1412,7 +1429,7 @@ void collectDefinitions(javapacks::ItemSession& session, Sessions& sessions, Sna
             if (d.mesh) {
                 snap.handMeshes.emplace(name, std::move(d.mesh));
                 snap.handIconSize.emplace(name, d.size);
-            }
+            } else if (d.pose) snap.heldPoses.emplace(name, std::move(d.pose));
             ++count;
         }
         if (!entry.vanilla)
@@ -1451,6 +1468,7 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
     // The rules, and the icons they ask for (each once).
     struct Icon {
         std::string source, model, texture;
+        std::string item; // Java's, the first one the rule is for
         std::string name; // the sprite's, once it is in `sprites`
         Drawn       drawn;
     };
@@ -1472,7 +1490,7 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
         auto const icon = [&](std::string const& texture, std::string const& model, std::string const& more = {}) {
             std::string const source = (model.empty() ? "tex:" + texture : "model:" + model) + more;
             auto const [it, added]   = iconAt.emplace(source, icons.size());
-            if (added) icons.push_back({source, model, texture, {}, {}});
+            if (added) icons.push_back({source, model, texture, rule->items.empty() ? std::string() : rule->items.front(), {}, {}});
             return it->second;
         };
         std::map<std::string, size_t> forms;
@@ -1495,6 +1513,10 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
         icon.drawn.size = std::max(image->width, image->height);
         if (!icon.model.empty())
             if (auto mesh = models.handMesh(icon.model, {})) icon.drawn.mesh = std::make_shared<java::HandMesh const>(std::move(*mesh));
+        // A rule's texture is put on the item's own model.
+        if (!icon.drawn.mesh)
+            if (auto pose = models.heldPose(icon.model.empty() ? "item/" + icon.item : icon.model))
+                icon.drawn.pose = std::make_shared<java::HeldPose const>(*pose);
     });
     auto const placed = [&](Icon& icon) { // among the sprites
         if (!icon.name.empty()) return;
@@ -1504,7 +1526,7 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
         if (icon.drawn.mesh) {
             snap->handMeshes.emplace(icon.name, std::move(icon.drawn.mesh));
             snap->handIconSize.emplace(icon.name, icon.drawn.size);
-        }
+        } else if (icon.drawn.pose) snap->heldPoses.emplace(icon.name, std::move(icon.drawn.pose));
     };
     for (size_t k = 0; k < rules.size(); ++k) {
         auto& [path, rule] = rules[k];
