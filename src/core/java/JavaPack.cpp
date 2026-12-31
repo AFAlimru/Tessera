@@ -1087,6 +1087,8 @@ public:
     // when the pack has neither. Missing one of the two: neutral values.
     struct Maps {
         Image n, s;
+        uint64_t nHash = 0;
+        uint64_t sHash = 0;
     };
 
     // What the Bakers of one bake on several threads (bake()) read and decode once for all:
@@ -1160,13 +1162,15 @@ public:
         m.s = s ? std::move(*s) : blank(colour.width, colour.height);
         if (!n) std::fill(m.n.pixels.begin(), m.n.pixels.end(), 0xFFFF8080u); // flat, no AO
         if (!s) std::fill(m.s.pixels.begin(), m.s.pixels.end(), 0xFF000000u); // rough, no emission
+        m.nHash = hashImage(m.n);
+        m.sHash = hashImage(m.s);
         return m;
     }
 
     // 把一套 labPBR 图的像素摘要混入生成的贴图名。相同底色但不同法线/MERS 必须得到
     // 不同名字，不能只因颜色相同而共用贴图或缓存。没有任何 PBR 图时返回 0。
     static uint64_t mixPbr(uint64_t h, Maps const* maps) {
-        uint64_t const values[2] = {maps ? hashImage(maps->n) : 0, maps ? hashImage(maps->s) : 0};
+        uint64_t const values[2] = {maps ? maps->nHash : 0, maps ? maps->sHash : 0};
         for (uint64_t value : values)
             for (unsigned i = 0; i < 8; ++i) {
                 h ^= (value >> (i * 8)) & 0xFF;
@@ -1345,11 +1349,31 @@ private:
     std::unordered_map<std::string, std::optional<Image>>    mTextures;
     std::unordered_map<std::string, std::optional<Maps>>     mPbr;    // Java texture -> its labPBR maps
     std::map<std::pair<Image const*, int>, std::optional<Image>> mMasked; // see maskedMap
+    // 同一张已载入的纹理在多个单元、多个面间复用：它的像素哈希、动画哈希和透明性只算一次。
+    std::unordered_map<Image const*, uint64_t>               mLoadedHash;
+    struct TextureFlags {
+        bool cutout = false;
+        bool translucent = false;
+    };
+    std::unordered_map<Image const*, TextureFlags>           mTextureFlags;
+    std::unordered_map<Animation const*, uint64_t>           mAnimationHashOne;
+    std::map<std::vector<Animation const*>, uint64_t>        mAnimationHashMany;
     std::optional<std::set<std::string>>                     mPackFiles; // itemInfo: the pack's models and textures
     std::optional<std::string>                               mEmissive;  // emissiveOf: the suffix, "" for none
     Deps                                                     mEmissiveDeps;
     std::set<std::string>                                    mShapedBlocks; // Java blocks baked with their own shape
     std::unordered_map<std::string, std::map<std::string, std::string>> mFaceCache;
+    // 同一组部件（不计染色）在不同状态/功率间复用几何：模板不含 tc，取用时再按 tints 染色。
+    struct GeometryEntry {
+        Json                     geometry;
+        bool                     cutout = false;
+        bool                     translucent = false;
+        std::vector<std::string> names;
+        std::vector<std::string> sourced;
+        Deps                     deps;
+    };
+    std::unordered_map<std::string, GeometryEntry> mGeometryCache;
+    std::unordered_map<std::string, unsigned char> mGeometrySeen;
     std::unordered_map<uint64_t, std::string>                mEmitted;
     // Transformed (and tinted) face images: the same element face recurs in many states.
     std::unordered_map<std::string, Image>                   mParts;
@@ -1427,6 +1451,44 @@ private:
         }
         return h;
     }
+    uint64_t animationHashOf(Image const* tex) {
+        if (!tex || !tex->anim) return 0;
+        auto const* const key = tex->anim.get();
+        if (auto it = mAnimationHashOne.find(key); it != mAnimationHashOne.end()) return it->second;
+        uint64_t h = 14695981039346656037ull;
+        for (auto const& o : tex->anim->order) h = stampMix(h, &o, sizeof(o));
+        h = stampMix(h, &tex->anim->interpolate, sizeof(bool));
+        for (auto const& f : tex->anim->frames) h = stampMix(h, f.pixels.data(), f.pixels.size() * sizeof(uint32_t));
+        mAnimationHashOne.emplace(key, h);
+        return h;
+    }
+    uint64_t animationHashOf(std::vector<Image const*> const& used) {
+        std::vector<Animation const*> key;
+        for (auto const* t : used)
+            if (t && t->anim) key.push_back(t->anim.get());
+        if (key.empty()) return 0;
+        if (auto it = mAnimationHashMany.find(key); it != mAnimationHashMany.end()) return it->second;
+        uint64_t const h = animationHash(used);
+        mAnimationHashMany.emplace(std::move(key), h);
+        return h;
+    }
+    uint64_t loadedImageHash(Image const& img) {
+        if (auto it = mLoadedHash.find(&img); it != mLoadedHash.end()) return it->second;
+        uint64_t const h = hashImage(img);
+        mLoadedHash.emplace(&img, h);
+        return h;
+    }
+    TextureFlags const& textureFlags(Image const& img) {
+        if (auto it = mTextureFlags.find(&img); it != mTextureFlags.end()) return it->second;
+        bool   cutout = false;
+        size_t half   = 0;
+        for (auto px : img.pixels) {
+            uint32_t const a = px >> 24;
+            if (a < 255) cutout = true;
+            if (a > 0 && a < 255) ++half;
+        }
+        return mTextureFlags.emplace(&img, TextureFlags{cutout, half * 10 > img.pixels.size()}).first->second;
+    }
 
     // The moving form of an image drawn from animated textures: draw(tick) gives it at a tick.
     template <class Draw>
@@ -1466,7 +1528,7 @@ private:
     void emitAnimation(std::string const& name, std::vector<Layer const*> const& layers, int scale) {
         std::vector<Image const*> used;
         for (auto const* l : layers) used.push_back(l->tex);
-        if (!animationHash(used)) return;
+        if (!animationHashOf(used)) return;
         emitAnimation(name, used, [&](int tick) {
             std::vector<Image> frames;
             std::vector<Layer> copies;
@@ -1673,9 +1735,36 @@ private:
     // tints: fixed colours by tintindex (redstone dust by power), baked into the quads.
     // bakeTints: the tint is drawn into the face's image instead (item shapes: a held block's
     // mesh has no colour of its own to carry it).
+    static void applyTints(Json& geometry, Tints const& tints) {
+        if (tints.empty()) return;
+        for (auto& q : geometry) {
+            auto const ti = q.find("ti");
+            if (ti == q.end() || !ti->is_number_integer()) continue;
+            auto const it = tints.find(ti->get<int>());
+            if (it != tints.end()) q["tc"] = (it->second[0] << 16) | (it->second[1] << 8) | it->second[2];
+        }
+    }
     Json geometryFor(std::vector<Part> const& parts, Tints const& tints = {}, bool bakeTints = false) {
         mGeometryCutout = false;
         mGeometryTranslucent = false;
+        std::string key;
+        if (!bakeTints)
+            for (auto const& p : parts) key += std::format("{}|{}|{}|{}{};", p.model, p.rx, p.ry, p.rz, p.uvlock ? "|u" : "");
+        if (!bakeTints)
+            if (auto it = mGeometryCache.find(key); it != mGeometryCache.end()) {
+                auto const& e = it->second;
+                mGeometryCutout = e.cutout;
+                mGeometryTranslucent = e.translucent;
+                if (mOpt.trackUnits) mInputs.replay(e.deps);
+                for (auto const& n : e.names) unitName(n);
+                for (auto const& n : e.sourced) unitSources(n);
+                Json out = e.geometry;
+                applyTints(out, tints);
+                return out;
+            }
+        size_t const from    = mInputs.mark();
+        bool const   caching = !bakeTints && mGeometrySeen[key]++ >= 1;
+        std::vector<std::string> sourced;
         Json out = Json::array();
         auto dirIndex = [](std::array<int, 3> const& d) {
             for (int i = 0; i < 6; ++i)
@@ -1727,15 +1816,11 @@ private:
                         p.push_back(c.x / 16.0), p.push_back(c.y / 16.0), p.push_back(c.z / 16.0);
                         uv.push_back(uvs[i].first / 16.0), uv.push_back(uvs[i].second / 16.0);
                     }
-                    size_t half = 0;
-                    for (auto px : tex->pixels) {
-                        uint32_t const a = px >> 24;
-                        if (a < 255) mGeometryCutout = true;
-                        if (a > 0 && a < 255) ++half;
-                    }
-                    if (half * 10 > tex->pixels.size()) mGeometryTranslucent = true;
+                    auto const& flags = textureFlags(*tex);
+                    mGeometryCutout |= flags.cutout;
+                    mGeometryTranslucent |= flags.translucent;
                     Json q    = Json::object();
-                    auto const tint = fc.tintindex >= 0 ? tints.find(fc.tintindex) : tints.end();
+                    auto const tint = bakeTints && fc.tintindex >= 0 ? tints.find(fc.tintindex) : tints.end();
                     if (bakeTints && tint != tints.end()) {
                         auto colour = [&](Image tinted) {
                             for (auto& px : tinted.pixels) {
@@ -1744,15 +1829,20 @@ private:
                             }
                             return tinted;
                         };
-                        q["t"] = emit(colour(*tex), {}, animationHash({tex}) ^ pbrKey(stripNs(*ref), *tex));
+                        q["t"] = emit(colour(*tex), {}, animationHashOf(tex) ^ pbrKey(stripNs(*ref), *tex));
                         emitAnimation(q["t"].get<std::string>(), {tex}, [&](int tick) { return colour(frameAt(*tex->anim, tick)); });
                     } else {
-                        q["t"] = emit(*tex, {}, animationHash({tex}) ^ pbrKey(stripNs(*ref), *tex));
+                        q["t"] =
+                            emitWithHash(*tex, loadedImageHash(*tex), {}, animationHashOf(tex) ^ pbrKey(stripNs(*ref), *tex));
                         emitAnimation(q["t"].get<std::string>(), {tex}, [&](int tick) { return frameAt(*tex->anim, tick); });
                         // The texture as it is: connected-texture rules for it (matchTiles)
                         // apply to this face too.
                         addSource(q["t"].get<std::string>(), stripNs(*ref));
                         unitSources(q["t"].get<std::string>());
+                        if (caching) {
+                            auto const& n = q["t"].get_ref<std::string const&>();
+                            if (std::find(sourced.begin(), sourced.end(), n) == sourced.end()) sourced.push_back(n);
+                        }
                     }
                     emitPbr(q["t"].get<std::string>(), stripNs(*ref), *tex);
                     q["p"]    = std::move(p);
@@ -1764,15 +1854,13 @@ private:
                     if (el.light) q["l"] = el.light;
                     if (turned) q["tilt"] = true;
                     if (fc.tintindex >= 0) q["ti"] = fc.tintindex;
-                    if (!bakeTints && tint != tints.end())
-                        q["tc"] = (tint->second[0] << 16) | (tint->second[1] << 8) | tint->second[2];
                     std::string const glow = emissiveOf(stripNs(*ref));
                     Image const*      lit  = glow.empty() ? nullptr : javaTex(glow);
                     Json              over = lit ? q : Json{};
                     out.push_back(std::move(q));
                     if (lit) { // the same face again, showing that picture in full light
                         for (char const* key : {"ti", "tc"}) over.erase(key);
-                        over["t"] = emit(*lit, {}, animationHash({lit}));
+                        over["t"] = emitWithHash(*lit, loadedImageHash(*lit), {}, animationHashOf(lit));
                         emitAnimation(over["t"].get<std::string>(), {lit}, [&](int tick) { return frameAt(*lit->anim, tick); });
                         over["s"]       = false;
                         over["l"]       = 15;
@@ -1788,6 +1876,24 @@ private:
         // in one place shows. Faces looking down go first, so from above (as such shapes are
         // mostly seen: string, dust) the upper face shows, as Java's culling has it.
         std::stable_partition(out.begin(), out.end(), [](Json const& q) { return q.value("d", -1) == 0; });
+        if (!caching) {
+            if (!bakeTints) applyTints(out, tints);
+            return out;
+        }
+        GeometryEntry entry;
+        for (auto const& q : out) {
+            auto const t = q.find("t");
+            if (t == q.end() || !t->is_string()) continue;
+            auto const& n = t->get_ref<std::string const&>();
+            if (std::find(entry.names.begin(), entry.names.end(), n) == entry.names.end()) entry.names.push_back(n);
+        }
+        entry.cutout      = mGeometryCutout;
+        entry.translucent = mGeometryTranslucent;
+        entry.sourced     = std::move(sourced);
+        if (mOpt.trackUnits) entry.deps = mInputs.since(from);
+        entry.geometry = out;
+        applyTints(out, tints);
+        mGeometryCache.emplace(std::move(key), std::move(entry));
         return out;
     }
 
@@ -2083,14 +2189,14 @@ private:
                      uint64_t pbr = 0) {
         std::vector<Image const*> used;
         for (auto const* l : from) used.push_back(l->tex);
-        std::string const name = emit(img, suffix, (suffix.empty() ? animationHash(used) : 0) ^ pbr);
+        std::string const name = emit(img, suffix, (suffix.empty() ? animationHashOf(used) : 0) ^ pbr);
         for (auto const* l : from) addSource(name, l->texName);
         unitSources(name);
         return name;
     }
 
-    std::string emit(Image const& img, std::string_view suffix = {}, uint64_t motion = 0) {
-        uint64_t const h = hashImage(img) ^ (suffix.empty() ? 0 : 0x9E3779B97F4A7C15ull) ^ motion;
+    std::string emitWithHash(Image const& img, uint64_t imageHash, std::string_view suffix, uint64_t motion) {
+        uint64_t const h = imageHash ^ (suffix.empty() ? 0 : 0x9E3779B97F4A7C15ull) ^ motion;
         if (auto it = mEmitted.find(h); it != mEmitted.end()) {
             unitName(it->second);
             return it->second;
@@ -2100,6 +2206,9 @@ private:
         mEmitted.emplace(h, name);
         unitName(name);
         return name;
+    }
+    std::string emit(Image const& img, std::string_view suffix = {}, uint64_t motion = 0) {
+        return emitWithHash(img, hashImage(img), suffix, motion);
     }
 
     std::map<std::string, std::string> const& facesFor(std::vector<Part> const& parts, Tints const& tints) {
@@ -2487,7 +2596,7 @@ Baker::UnitRules Baker::blockUnit(std::string const& block) {
                 Image const*      tex  = name.empty() ? nullptr : javaTex(name);
                 if (!name.empty() && !tex) return; // no such picture: Bedrock's stays
                 if (tex) {
-                    std::string const image = emit(*tex, {}, animationHash({tex}) ^ pbrKey(name, *tex));
+                    std::string const image = emitWithHash(*tex, loadedImageHash(*tex), {}, animationHashOf(tex) ^ pbrKey(name, *tex));
                     emitAnimation(image, {tex}, [&](int tick) { return frameAt(*tex->anim, tick); });
                     addSource(image, name);
                     unitSources(image);
@@ -2919,14 +3028,34 @@ BakeResult bake(BakeOptions const& options) {
     size_t const total  = blocks.size() + items.size();
     std::vector<Baker::UnitRules> parts(total);
     std::atomic<size_t>           done{0};
-    // job(baker, k) for every k in [from, to), on several threads.
-    auto runAll = [&](size_t from, size_t to, auto&& job) {
-        std::atomic<size_t> next{from};
+    // 先做最重的方块（例如状态很多的 redstone_wire），免得它成为并行末尾的长尾；
+    // order 只改变领取顺序，结果仍写回 parts 原来的位置，输出顺序不变。
+    std::vector<size_t> blockOrder(blocks.size());
+    std::iota(blockOrder.begin(), blockOrder.end(), size_t(0));
+    {
+        auto const table = mappings();
+        auto       weight = [&](std::string const& name) {
+            auto const it = table->find(name);
+            size_t     n  = it == table->end() ? 0 : it->second.size();
+            if (name == "redstone_wire") n *= 81;
+            else if (name == "tripwire" || name.ends_with("_pane")) n *= 16;
+            return n;
+        };
+        std::stable_sort(blockOrder.begin(), blockOrder.end(), [&](size_t a, size_t b) {
+            return weight(blocks[a]) > weight(blocks[b]);
+        });
+    }
+    std::vector<size_t> itemOrder(items.size());
+    std::iota(itemOrder.begin(), itemOrder.end(), size_t(0));
+    // job(baker, k) for every k in order, on several threads.
+    auto runAll = [&](std::vector<size_t> const& order, size_t base, auto&& job) {
+        std::atomic<size_t> next{0};
         std::exception_ptr  failed;
         std::mutex          failedMutex;
         auto work = [&](Baker& baker) {
             try {
-                for (size_t k; (k = next++) < to;) {
+                for (size_t i; (i = next++) < order.size();) {
+                    size_t const k = base + order[i];
                     job(baker, k);
                     size_t const d = ++done;
                     if (options.progress) options.progress(d, total);
@@ -2934,10 +3063,10 @@ BakeResult bake(BakeOptions const& options) {
             } catch (...) {
                 std::lock_guard lock(failedMutex);
                 if (!failed) failed = std::current_exception();
-                next = to; // the others stop too
+                next = order.size(); // the others stop too
             }
         };
-        unsigned const n = unsigned(std::clamp<size_t>(to - from, 1, threads));
+        unsigned const n = unsigned(std::clamp<size_t>(order.size(), 1, threads));
         while (bakers.size() < n) add(); // all made before any thread starts
         std::vector<std::thread> pool;
         for (unsigned t = 1; t < n; ++t) pool.emplace_back(work, std::ref(*bakers[t]));
@@ -2945,12 +3074,12 @@ BakeResult bake(BakeOptions const& options) {
         for (auto& t : pool) t.join();
         if (failed) std::rethrow_exception(failed);
     };
-    runAll(0, blocks.size(), [&](Baker& b, size_t k) { parts[k] = b.blockUnit(blocks[k]); });
+    runAll(blockOrder, 0, [&](Baker& b, size_t k) { parts[k] = b.blockUnit(blocks[k]); });
     // The item units look at which blocks have their own shape: all of them, whoever baked them.
     std::set<std::string> shapedAll;
     for (auto const& b : bakers) shapedAll.insert(b->shaped().begin(), b->shaped().end());
     for (auto const& b : bakers) b->setShaped(shapedAll);
-    runAll(blocks.size(), total, [&](Baker& b, size_t k) {
+    runAll(itemOrder, blocks.size(), [&](Baker& b, size_t k) {
         auto const& [path, vanilla] = items[k - blocks.size()];
         parts[k]                    = b.itemUnit(path, vanilla, b.itemContext(path));
     });

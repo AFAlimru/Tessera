@@ -186,32 +186,27 @@ public:
     explicit Recorder(StackAssets const& inner) : mInner(inner) {}
     std::optional<std::string> read(std::string const& path) const override {
         auto out = mInner.read(path);
-        std::lock_guard lock(mMutex);
-        mInputs.push_back({'r', path, hashOf(out)});
+        record('r', path, [&] { return hashOf(out); });
         return out;
     }
     std::vector<std::string> list(std::string const& prefix) const override {
         auto out = mInner.list(prefix);
-        std::lock_guard lock(mMutex);
-        mInputs.push_back({'l', prefix, hashOf(out)});
+        record('l', prefix, [&] { return hashOf(out); });
         return out;
     }
     std::vector<std::string> readAll(std::string const& path) const override {
         auto out = mInner.readAll(path);
-        std::lock_guard lock(mMutex);
-        mInputs.push_back({'a', path, hashOf(out)});
+        record('a', path, [&] { return hashOf(out); });
         return out;
     }
     std::optional<java::Image> texture(std::string const& name) const {
         auto out = mInner.bedrockTexture(name);
-        std::lock_guard lock(mMutex);
-        mInputs.push_back({'t', name, hashOf(out)});
+        record('t', name, [&] { return hashOf(out); });
         return out;
     }
     std::optional<java::Image> userTexture(std::string const& name) const {
         auto out = mInner.userBedrockTexture(name);
-        std::lock_guard lock(mMutex);
-        mInputs.push_back({'u', name, hashOf(out)});
+        record('u', name, [&] { return hashOf(out); });
         return out;
     }
     std::vector<cache::Input> inputs() const {
@@ -219,9 +214,24 @@ public:
         return mInputs;
     }
 private:
+    // 同一次烘焙内资源不会变：每个输入只读哈希一次，也只在输入表里记一次。
+    template <class F>
+    uint64_t record(char kind, std::string const& key, F&& compute) const {
+        std::string id(1, kind);
+        id += key;
+        std::unique_lock lock(mMutex);
+        if (auto it = mHashes.find(id); it != mHashes.end()) return it->second;
+        lock.unlock();
+        uint64_t const h = compute();
+        lock.lock();
+        auto [it, added] = mHashes.emplace(std::move(id), h);
+        if (added) mInputs.push_back({kind, key, h});
+        return it->second;
+    }
     StackAssets const&         mInner;
     mutable std::mutex         mMutex;
     mutable std::vector<cache::Input> mInputs;
+    mutable std::unordered_map<std::string, uint64_t> mHashes;
 };
 
 struct Baked {
