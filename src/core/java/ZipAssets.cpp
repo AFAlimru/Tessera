@@ -1,3 +1,4 @@
+#include "core/Allocate.h"
 #include "core/java/ZipAssets.h"
 
 #include <zlib.h>
@@ -103,6 +104,8 @@ std::optional<std::string> ZipAssets::read(std::string const& path) const {
     }
     std::string out(e.size ? e.size : 1, '\0');
     z_stream    zs{};
+    zs.zalloc = memory::zTake;
+    zs.zfree  = memory::zGive;
     if (inflateInit2(&zs, -MAX_WBITS) != Z_OK) return std::nullopt;
     zs.next_in   = reinterpret_cast<Bytef*>(packed.data());
     zs.avail_in  = uInt(packed.size());

@@ -1,3 +1,4 @@
+#include "core/Allocate.h"
 #include "core/java/JavaPack.h"
 #include "core/java/Thumbnail.h"
 
@@ -8,11 +9,17 @@
 #define STBI_ONLY_PNG
 #define STBI_NO_STDIO
 #define STB_IMAGE_STATIC
+#define STBI_MALLOC(size) tessera::memory::take(size)
+#define STBI_REALLOC_SIZED(block, from, to) tessera::memory::resize(block, size_t(from), size_t(to))
+#define STBI_FREE(block) tessera::memory::give(block)
 #include <stb/stb_image.h>
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STBI_WRITE_NO_STDIO
 #define STB_IMAGE_WRITE_STATIC
+#define STBIW_MALLOC(size) tessera::memory::take(size_t(size))
+#define STBIW_REALLOC_SIZED(block, from, to) tessera::memory::resize(block, size_t(from), size_t(to))
+#define STBIW_FREE(block) tessera::memory::give(block)
 #include <stb/stb_image_write.h>
 
 namespace tessera::java {
