@@ -955,6 +955,39 @@ void texTessDetour(TextureTessellator* self, Tessellator& tess, uchar const* col
         }
 }
 
+// The game keeps every held mesh it built (ItemInHandRenderer::mRenderObjects) under a key of the
+// item, its icon frame and a hash of its own, not under what a pack shows for this very stack: two
+// tools told apart by name, enchantment or damage shared the first one's mesh. The look is mixed
+// into that hash, so each has its own. All seven places that look a mesh up make their key here
+// (ItemInHandRenderFrameId's constructor, unexported, found by its first 64 bytes in 1.26.60).
+constexpr std::string_view kHeldKeySig =
+    "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC C8 00 00 00 48 8D AC 24 80 00 00 00 48 C7 45 40 FE FF FF FF "
+    "45 89 CE 4C 89 C3 48 89 D7 48 89 CE 48 C7 41 10 00 00 00 00 C6 41 18 00 45 31 FF 80 7A";
+struct HeldKey {
+    uint32_t item;
+    uint32_t loaded; // a crossbow's arrow or rocket
+    bool     charged;
+    uint8_t  frame;
+    uint64_t look; // 0 for most items
+    bool     flag;
+};
+static_assert(offsetof(HeldKey, frame) == 0x9 && offsetof(HeldKey, look) == 0x10 && offsetof(HeldKey, flag) == 0x18);
+using HeldKeyFn = HeldKey* (*)(HeldKey*, ItemStack const&, Mob*, int);
+HeldKeyFn gHeldKeyOrigin = nullptr;
+void*     gHeldKeyTarget = nullptr;
+
+HeldKey* heldKeyDetour(HeldKey* key, ItemStack const& item, Mob* mob, int frame) {
+    HeldKey* const out = gHeldKeyOrigin(key, item, mob, frame);
+    try {
+        if (auto const sprite = matchSprite(item, snapshot(), nullptr, false, false, -1, key->frame); !sprite.empty()) {
+            uint64_t h = 14695981039346656037ull;
+            for (unsigned char const c : sprite) h = (h ^ c) * 1099511628211ull;
+            key->look ^= h;
+        }
+    } catch (...) {}
+    return out;
+}
+
 // Swords, tools and the mace: the game holds them as tools (Item::isHandEquipped).
 bool handEquipped(ItemStack const& item) {
     try {
@@ -1511,6 +1544,13 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& dataDir) {
         failures += GraphicsForBlockHook::hook() != 0;
     }
     if (failures) logger.error("CIT: {} hook(s) failed to install", failures);
+    if (on("heldkey")) {
+        void* const key = ll::memory::SignatureView(ll::memory::Signature::parse(kHeldKeySig)).resolve(true);
+        if (!key) logger.warn("CIT: held-item key not found; items of one kind share the look of the first one held");
+        else if (ll::memory::hook(key, reinterpret_cast<void*>(&heldKeyDetour), reinterpret_cast<void**>(&gHeldKeyOrigin), ll::memory::HookPriority::Normal) != 0)
+            ++failures;
+        else gHeldKeyTarget = key;
+    }
     if (on("handmodel")) {
         failures += FirstPersonHook::hook() != 0;
         failures += RenderObjectHook::hook() != 0;
@@ -1542,7 +1582,8 @@ void uninstall() {
     FrameCallHook::unhook();
     if (gTexTessTarget) ll::memory::unhook(gTexTessTarget, reinterpret_cast<void*>(&texTessDetour));
     if (gTexItemTarget) ll::memory::unhook(gTexItemTarget, reinterpret_cast<void*>(&texItemDetour));
-    gTexItemTarget = gTexTessTarget = nullptr;
+    if (gHeldKeyTarget) ll::memory::unhook(gHeldKeyTarget, reinterpret_cast<void*>(&heldKeyDetour));
+    gTexItemTarget = gTexTessTarget = gHeldKeyTarget = nullptr;
     uncoverColors();
     IconBlitHook::unhook();
     GraphicsForBlockHook::unhook();

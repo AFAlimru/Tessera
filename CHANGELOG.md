@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Packs are prepared several times faster the first time and after they change (Fogg05's main pack: 19 s to 2 s of baking). By Ieckseyr.
+
+### Fixed
+
+- Held, dropped and framed items of one kind all took the look of the first one drawn when a pack tells them apart by name, enchantment or damage (CIT). Each now shows its own, 3D models and flat icons alike.
+
 ## [1.4.0] - 2026-12-30
 
 ### Added
