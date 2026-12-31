@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Held, dropped and framed items of one kind all took the look of the first one drawn when a pack tells them apart by name, enchantment or damage (CIT). Each now shows its own, 3D models and flat icons alike.
+- Clocks, compasses and recovery compasses in an item frame or on a shelf were drawn four times too large when a pack makes them 3D (Squareful), and too large with pictures of more than 16 pixels.
+- Torches, lanterns, ladders, amethyst and other block items with a 3D item model (Fogg05 3D General) were held far off in the corner instead of where the pack's model says, and were not seen in the hand at all after one of them had been drawn in an item frame nearby. They are now held exactly as in Java Edition.
 
 ## [1.4.0] - 2026-12-30
 

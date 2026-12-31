@@ -113,6 +113,8 @@ struct Snapshot {
     std::map<std::string, std::shared_ptr<java::HandMesh const>> handMeshes;
     // Their icons' size (the larger side, in pixels).
     std::map<std::string, uint32_t> handIconSize;
+    // The size of every icon that is not 16 pixels.
+    std::unordered_map<std::string, uint32_t> iconSize;
     // Items (Bedrock names, no namespace) Java draws flat in the hand: every model of their
     // definition is a flat item model.
     std::set<std::string> flatInJava;
@@ -157,11 +159,16 @@ void diag(std::string const& line) {
     gDiagFile.flush();
 }
 
+// Items the game draws from an atlas of their own, a picture per direction or hour.
+bool isDial(std::string_view bedrock) {
+    return bedrock == "minecraft:clock" || bedrock == "minecraft:compass" || bedrock == "minecraft:recovery_compass";
+}
+
 // A compass's needle or a clock's hour, 0..1 as Java has them. frame: the game's picture of it, in the
 // order of its atlas (Java's compass_00..31, clock_00..63), or -1: what the player's own shows.
 std::optional<float> liveValue(std::string_view bedrock, int frame) {
+    if (!isDial(bedrock)) return std::nullopt;
     bool const clock = bedrock == "minecraft:clock", recovery = bedrock == "minecraft:recovery_compass";
-    if (!clock && !recovery && bedrock != "minecraft:compass") return std::nullopt;
     int const n = clock ? 64 : 32;
     if (frame < 0) {
         auto  client = ll::service::getClientInstance();
@@ -464,6 +471,9 @@ thread_local bool             tDropped   = false;   // inside ItemRenderer::rend
 // the call it asked for, until it is drawn.
 thread_local std::shared_ptr<java::HandMesh const> tFrameMesh;
 thread_local ItemRenderCall const*                 tFrameCall = nullptr;
+// What the game's scale for it is short of: a frame sizes a clock or a compass as 16 pixels, whatever
+// its icon is, so a 3D one (an icon of 64) came out four times too large. 1 for all other items.
+thread_local float                                 tFrameFit  = 1.f;
 
 LL_TYPE_INSTANCE_HOOK(
     DroppedHook, ll::memory::HookPriority::Normal, ItemRenderer, &ItemRenderer::$render, void,
@@ -474,6 +484,9 @@ LL_TYPE_INSTANCE_HOOK(
     origin(renderContext, entityRenderData);
     tDropped = outer;
 }
+
+std::shared_ptr<java::HandMesh const> handMeshFor(ItemStack const& item, std::shared_ptr<Snapshot const> const& snap,
+                                                  uint32_t* iconSize = nullptr, int useFrame = 0);
 
 bool heldFlat(ItemStack const& stack, Block const& block) {
     try {
@@ -499,12 +512,14 @@ LL_STATIC_HOOK(
 ) {
     BlockGraphics const* graphics = origin(block);
     // Held: a block with a 3D item shape the game would hold by its own odd shape (a lantern's:
-    // scaled up and low, mostly off screen) is held as a plain block, like a block in a slot;
-    // the item shape replaces the cube.
+    // scaled up and low, mostly off screen) is held as an item with the pack's model, in the
+    // model's own Java pose, as item frames and dropped ones have it (the game keeps one mesh for
+    // all of them: held as a block, the framed torch's mesh was drawn out of sight). Without such
+    // a model it is held as a plain block, like a block in a slot; the item shape replaces the cube.
     if (tHandStack && graphics && !tSlotBlock && graphics->mBlockShape != BlockShape::Block && heldShaped(*tHandStack, block)) {
         std::memcpy(tGraphicsCopy, static_cast<void const*>(graphics), sizeof(BlockGraphics));
         auto* copy        = reinterpret_cast<BlockGraphics*>(tGraphicsCopy);
-        copy->mBlockShape = BlockShape::Block;
+        copy->mBlockShape = handMeshFor(*tHandStack, snapshot()) ? BlockShape::CrossTexture : BlockShape::Block;
         return copy;
     }
     // Held: a block a pack reshapes whose item Java holds as a flat picture (a chain) is held
@@ -863,7 +878,7 @@ thread_local bool                  tFirstPerson = false;
 
 // The held mesh for a stack (render thread: reads the snapshot only).
 std::shared_ptr<java::HandMesh const> handMeshFor(ItemStack const& item, std::shared_ptr<Snapshot const> const& snap,
-                                                  uint32_t* iconSize = nullptr, int useFrame = 0) {
+                                                  uint32_t* iconSize, int useFrame) {
     if (!snap || snap->handMeshes.empty()) return nullptr;
     try {
         if (auto sprite = matchSprite(item, snap, nullptr, false, false, -1, useFrame); !sprite.empty())
@@ -1065,17 +1080,20 @@ LL_TYPE_INSTANCE_HOOK(
 ) {
     std::optional<glm::mat4> saved;
     Matrix*                  top = nullptr;
-    if (!tHandStack && !tDropped && tFrameMesh && tFrameCall == &renderObject) {
+    if (!tHandStack && !tDropped && tFrameCall == &renderObject) {
         // An item frame: from the mesh's place (third person) to the model's Java frame pose.
-        if (auto const built = gHandScale.find(tFrameMesh.get()); built != gHandScale.end()) {
+        auto const built = tFrameMesh ? gHandScale.find(tFrameMesh.get()) : gHandScale.end();
+        if (built != gHandScale.end() || tFrameFit != 1.f) {
             ScreenContext& screen = renderContext.mScreenContext;
             mce::Camera&   camera = screen.camera;
             MatrixStack&   stack  = camera.worldMatrixStack;
             if (!stack.stack->empty()) {
                 top   = &stack.stack->back();
                 saved = top->_m.get();
-                if (addHandPose(*top, tFrameMesh->framed, built->second)) stack._isDirty = true;
-                else saved.reset();
+                glm::mat4x4& m = top->_m.get();
+                for (int c = 0; c < 3; ++c) m[c] *= tFrameFit;
+                if (built != gHandScale.end()) addHandPose(*top, tFrameMesh->framed, built->second);
+                stack._isDirty = true;
             }
         }
         tFrameMesh.reset();
@@ -1107,8 +1125,15 @@ LL_TYPE_INSTANCE_HOOK(
 ) {
     auto const& call = origin(renderContext, item, frame);
     if (!tHandStack && !tDropped) {
-        tFrameMesh = handMeshFor(item, snapshot());
-        tFrameCall = tFrameMesh ? &call : nullptr;
+        auto const snap = snapshot();
+        tFrameMesh      = handMeshFor(item, snap);
+        tFrameFit       = 1.f;
+        try {
+            if (snap && item.mItem && isDial(item.getTypeName()))
+                if (auto const size = snap->iconSize.find(matchSprite(item, snap, nullptr, false)); size != snap->iconSize.end())
+                    tFrameFit = 16.f / float(size->second);
+        } catch (...) {}
+        tFrameCall = tFrameMesh || tFrameFit != 1.f ? &call : nullptr;
     }
     return call;
 }
@@ -1357,6 +1382,7 @@ void collectDefinitions(javapacks::ItemSession& session, Sessions& sessions, Sna
                                    std::format(R"({{"format_version":"1.16.100","minecraft:texture_set":{{"color":"{0}","normal":"{0}_normal","metalness_emissive_roughness":"{0}_mers"}}}})", name)});
             }
             snap.defSprites.emplace(sets[k], name);
+            if (d.size > 0 && d.size != 16) snap.iconSize.emplace(name, d.size);
             if (d.solid) snap.solidSprites.insert(name);
             if (d.seeThrough) snap.seeThroughSprites.insert(name);
             if (d.mesh) {
@@ -1450,6 +1476,7 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
         if (!icon.name.empty()) return;
         icon.name = std::format("tessera_cit_{:016x}", fnv(icon.source));
         sprites.push_back({icon.name, std::string(kSpriteDir) + icon.name, std::move(icon.drawn.icon)});
+        if (icon.drawn.size > 0 && icon.drawn.size != 16) snap->iconSize.emplace(icon.name, icon.drawn.size);
         if (icon.drawn.mesh) {
             snap->handMeshes.emplace(icon.name, std::move(icon.drawn.mesh));
             snap->handIconSize.emplace(icon.name, icon.drawn.size);
