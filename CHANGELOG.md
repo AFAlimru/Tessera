@@ -7,10 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.1] - 2027-01-01
+
 ### Changed
 
 - Flat items (ingots, food, swords, pickaxes, fishing rods...) whose look comes from a Java pack are held in both hands where Java Edition holds them, by their model's `firstperson_righthand` / `firstperson_lefthand` views. Items no pack changes stay as Bedrock holds them.
 - Packs are prepared several times faster the first time and after they change (Fogg05's main pack: 19 s to 2 s of baking). By Ieckseyr.
+- Faces of pack models on the edge of a block are no longer drawn when a full opaque block covers them, also when the model has no `cullface`. By Ieckseyr.
 
 ### Fixed
 
