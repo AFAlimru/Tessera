@@ -1644,6 +1644,9 @@ int refreshSkins(ClientInstance& client) {
 // A reload in the world empties the list of block entity renderers (heads, statues, chests, beds...)
 // and the game only fills it again on its way into a world: here the same routine is called.
 void refreshBlockEntityRenderers(ClientInstance& client, MinecraftGame& game) {
+    // The world is drawn behind the loading screen too: a compass built there has the new pack's place
+    // for its picture but the old pack's picture, and would be kept.
+    items::picturesChanged();
     auto* level = client.getLevel();
     if (!level || !game.hasActorResourceDefinitionGroup()) return;
     auto const& data = level->getLevelData();

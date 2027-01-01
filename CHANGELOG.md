@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- After changing packs in the game, held items and items in frames could show scrambled pieces of other items, or be far too large, until a restart.
 - A hook that cannot be installed (after a game update, say) left the others in place; now all are taken out again and the game goes on without Tessera.
 - Closing the game while packs are being prepared ends that work at once.
 - Pictures larger than 8192 x 8192 pixels, files over 128 MB and folders with more than 200,000 files in a pack are left out instead of using up the memory. Links in a pack folder to files outside it are not followed.

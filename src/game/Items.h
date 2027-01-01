@@ -26,6 +26,9 @@ void uninstall();
 // draws each rule's icon and returns the images to add to the item atlas.
 std::vector<ctm::Sprite> collect(ResourcePackManager& packs);
 
+// The packs or their pictures changed: held and framed items are built anew. Any thread.
+void picturesChanged();
+
 // The 3D model Tessera draws for a stack (held and dropped), or null when the game's own
 // look is used (no pack model with elements). Reads the snapshot only: any thread.
 std::shared_ptr<java::HandMesh const> itemModel(ItemStack const& stack);

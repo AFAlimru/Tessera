@@ -128,8 +128,7 @@ std::shared_ptr<Snapshot const> snapshot() {
     return gSnap.read(reader);
 }
 
-uint64_t fnv(std::string_view s) {
-    uint64_t h = 1469598103934665603ull;
+uint64_t fnv(std::string_view s, uint64_t h = 1469598103934665603ull) {
     for (unsigned char c : s) h = (h ^ c) * 1099511628211ull;
     return h;
 }
@@ -1044,6 +1043,10 @@ using HeldKeyFn = HeldKey* (*)(HeldKey*, ItemStack const&, Mob*, int);
 HeldKeyFn gHeldKeyOrigin = nullptr;
 void*     gHeldKeyTarget = nullptr;
 
+// The game keeps a held mesh until its key changes. Mixed into every key: the count of changes to what
+// the meshes are made of.
+std::atomic<uint64_t> gPictures{0};
+
 HeldKey* heldKeyDetour(HeldKey* key, ItemStack const& item, Mob* mob, int frame) {
     HeldKey* const out = gHeldKeyOrigin(key, item, mob, frame);
     try {
@@ -1053,6 +1056,7 @@ HeldKey* heldKeyDetour(HeldKey* key, ItemStack const& item, Mob* mob, int frame)
             key->look ^= h;
         }
     } catch (...) {}
+    key->look ^= gPictures.load(std::memory_order_relaxed) * 0x9E3779B97F4A7C15ull;
     return out;
 }
 
@@ -1199,6 +1203,8 @@ LL_TYPE_INSTANCE_HOOK(
 bool gInstalled = false;
 
 } // namespace
+
+void picturesChanged() { gPictures.fetch_add(1, std::memory_order_relaxed); }
 
 std::shared_ptr<java::HandMesh const> itemModel(ItemStack const& stack) {
     try {
@@ -1433,7 +1439,10 @@ void collectDefinitions(javapacks::ItemSession& session, Sessions& sessions, Sna
             if (snap.defSprites.contains(sets[k])) continue;
             std::string key;
             for (auto const& m : sets[k]) key += m + "|";
-            std::string const name = std::format("tessera_cit_d{:015x}", fnv(key) & 0xFFFFFFFFFFFFFFFull);
+            // The pictures are part of the name: for a name it knows, the game keeps the picture it built
+            // held items from before a reload, which then does not fit its new place in the atlas.
+            uint64_t const    hash = fnv(d.specular, fnv(d.normal, fnv(d.icon, fnv(key))));
+            std::string const name = std::format("tessera_cit_d{:015x}", hash & 0xFFFFFFFFFFFFFFFull);
             std::string const path = std::string(kSpriteDir) + name;
             sprites.push_back({name, path, std::move(d.icon)});
             if (!d.normal.empty()) {
@@ -1540,7 +1549,7 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
     });
     auto const placed = [&](Icon& icon) { // among the sprites
         if (!icon.name.empty()) return;
-        icon.name = std::format("tessera_cit_{:016x}", fnv(icon.source));
+        icon.name = std::format("tessera_cit_{:016x}", fnv(icon.drawn.icon, fnv(icon.source))); // as in collectDefinitions
         sprites.push_back({icon.name, std::string(kSpriteDir) + icon.name, std::move(icon.drawn.icon)});
         if (icon.drawn.size > 0 && icon.drawn.size != 16) snap->iconSize.emplace(icon.name, icon.drawn.size);
         if (icon.drawn.mesh) {
@@ -1603,6 +1612,7 @@ std::vector<ctm::Sprite> collect(ResourcePackManager& packs) {
         }
     gRampSprite.store(!snap->handMeshes.empty());
     gSnap.publish(snap->rules.empty() && snap->defs.empty() ? nullptr : std::move(snap));
+    picturesChanged(); // gHandScale knows the meshes of this snapshot only once they are built
     return sprites;
 }
 
