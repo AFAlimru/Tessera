@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.4.1] - 2027-01-01
 
 ### Added
 
@@ -13,11 +13,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Flat items (ingots, food, swords, pickaxes, fishing rods...) whose look comes from a Java pack are held in both hands where Java Edition holds them, by their model's `firstperson_righthand` / `firstperson_lefthand` views. Items no pack changes stay as Bedrock holds them.
+- Packs are prepared several times faster the first time and after they change (Fogg05's main pack: 19 s to 2 s of baking). By Ieckseyr.
+- Faces of pack models on the edge of a block are no longer drawn when a full opaque block covers them, also when the model has no `cullface`. By Ieckseyr.
 - The builds on GitHub run the tests that need no game and check that the mod and its block tables are in the download; tessera-tool comes in a folder of its own with the tables it needs.
 - `data/cit_diag.log` is only written with `data/debug.txt`.
 
 ### Fixed
 
+- Held, dropped and framed items of one kind all took the look of the first one drawn when a pack tells them apart by name, enchantment or damage (CIT). Each now shows its own, 3D models and flat icons alike.
+- Clocks, compasses and recovery compasses in an item frame or on a shelf were drawn four times too large when a pack makes them 3D (Squareful), and too large with pictures of more than 16 pixels.
+- Torches, lanterns, ladders, amethyst and other block items with a 3D item model (Fogg05 3D General) were held far off in the corner instead of where the pack's model says, and were not seen in the hand at all after one of them had been drawn in an item frame nearby. They are now held exactly as in Java Edition.
+- 3D item models in the off hand were tilted, misplaced or, for the mace, far too large. They are now where Java Edition's left hand has them. Tools in the off hand with pictures of more than 16 pixels were not seen at all.
+- The game could freeze for good while loading with many Java packs on, when another mod installed a hook at the same moment.
 - After changing packs in the game, held items and items in frames could show scrambled pieces of other items, or be far too large, until a restart.
 - A hook that cannot be installed (after a game update, say) left the others in place; now all are taken out again and the game goes on without Tessera.
 - Closing the game while packs are being prepared ends that work at once.
@@ -27,22 +35,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - The old form for the global packs (the pack window does this), leftover diagnostics, and the link to an outdated roadmap.
-
-## [1.4.1] - 2027-01-01
-
-### Changed
-
-- Flat items (ingots, food, swords, pickaxes, fishing rods...) whose look comes from a Java pack are held in both hands where Java Edition holds them, by their model's `firstperson_righthand` / `firstperson_lefthand` views. Items no pack changes stay as Bedrock holds them.
-- Packs are prepared several times faster the first time and after they change (Fogg05's main pack: 19 s to 2 s of baking). By Ieckseyr.
-- Faces of pack models on the edge of a block are no longer drawn when a full opaque block covers them, also when the model has no `cullface`. By Ieckseyr.
-
-### Fixed
-
-- Held, dropped and framed items of one kind all took the look of the first one drawn when a pack tells them apart by name, enchantment or damage (CIT). Each now shows its own, 3D models and flat icons alike.
-- Clocks, compasses and recovery compasses in an item frame or on a shelf were drawn four times too large when a pack makes them 3D (Squareful), and too large with pictures of more than 16 pixels.
-- Torches, lanterns, ladders, amethyst and other block items with a 3D item model (Fogg05 3D General) were held far off in the corner instead of where the pack's model says, and were not seen in the hand at all after one of them had been drawn in an item frame nearby. They are now held exactly as in Java Edition.
-- 3D item models in the off hand were tilted, misplaced or, for the mace, far too large. They are now where Java Edition's left hand has them. Tools in the off hand with pictures of more than 16 pixels were not seen at all.
-- The game could freeze for good while loading with many Java packs on, when another mod installed a hook at the same moment.
 
 ## [1.4.0] - 2026-12-30
 
