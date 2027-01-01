@@ -34,9 +34,28 @@ jobs:
       - run: xmake build -v -y Tessera
       - run: xmake build -v -y tessera_tool
 
+      # Tests without the game. One step: the first that fails ends it.
+      - run: |
+          foreach ($t in 'sg_test', 'bake_assert', 'bake_store_test', 'render_lookup_test') {
+            xmake build -y $t
+            if ($LASTEXITCODE) { throw "$t was not built" }
+            & "build/windows/x64/release/$t.exe"
+            if ($LASTEXITCODE) { throw "$t failed" }
+          }
+
+      # The tool reads the block tables beside it. What a download must hold is looked for here.
+      - run: |
+          New-Item -ItemType Directory bin/tessera-tool | Out-Null
+          Copy-Item build/windows/x64/release/tessera-tool.exe bin/tessera-tool/
+          Copy-Item -Recurse bin/Tessera/versions, bin/Tessera/licenses bin/tessera-tool/
+          foreach ($d in 'bin/Tessera', 'bin/tessera-tool') {
+            if (!(Get-ChildItem "$d/versions/blockmap" -File -Recurse)) { throw "$d has no block tables" }
+          }
+          foreach ($f in 'manifest.json', 'Tessera.dll', 'icon.png', 'licenses/StructGen/LICENSE') {
+            if (!(Test-Path "bin/Tessera/$f")) { throw "bin/Tessera/$f is missing" }
+          }
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ github.event.repository.name }}-${{ github.sha }}-client-windows-x64
-          path: |
-            bin/
-            build/windows/x64/release/tessera-tool.exe
+          path: bin/
