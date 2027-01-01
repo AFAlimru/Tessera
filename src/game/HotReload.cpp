@@ -54,6 +54,11 @@ void finishWithoutWorld() {
     loading::hide();
 }
 
+void reloadFailed() {
+    packmenu::notice("Tessera：重新載入材質包失敗，原因在記錄檔", "Tessera：重新加载资源包失败，原因在日志里",
+                     "Tessera: the packs could not be reloaded; the log tells why");
+}
+
 void startAtlas(MinecraftGame& game) {
     try {
         auto& packs = game.getResourcePackManager();
@@ -65,6 +70,7 @@ void startAtlas(MinecraftGame& game) {
         game._onActiveResourcePacksChanged(packs, true);
     } catch (std::exception const& error) {
         gLog->error("热重载：请求更新资源包失败：{}", error.what());
+        reloadFailed();
         finishWithoutWorld();
     }
 }
@@ -89,6 +95,7 @@ void pollAtlas(MinecraftGame& game, EngineOps const& ops) {
         loading::setProgress(kSkinsBegin);
     } catch (std::exception const& error) {
         gLog->error("热重载：重新加载方块贴图失败：{}", error.what());
+        reloadFailed();
         finishWithoutWorld();
     }
 }
@@ -231,10 +238,14 @@ void frame(MinecraftGame& game, EngineOps const& ops) {
 #endif
 }
 
-void stop() {
+void interrupt() {
     gBake.stop();
     gState.reset();
     gInput = {};
+}
+
+void stop() {
+    interrupt();
     loading::hide();
     gLog = nullptr;
 }

@@ -58,13 +58,6 @@ std::vector<std::string> skipped() {
     return packsource::list(gFolder, packsource::Mode::Names).skipped;
 }
 
-std::optional<std::string> readFrom(std::string const& pack, std::string const& path) {
-    auto const part = fromUtf8(pack);
-    if (gFolder.empty() || pack.empty() || part != part.filename() || part == "." || part == "..") return std::nullopt;
-    auto src = packsource::locate(gFolder / part, packsource::Mode::Game);
-    return src ? src->assets->read(path) : std::nullopt;
-}
-
 std::set<std::string> ids() { return catalog::scan({}).ids; }
 
 // Files just written may still be open in a virus scanner or the search indexer, and Windows
@@ -196,9 +189,10 @@ bool save(std::vector<Entry> const& packs) {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         out << nlohmann::json{{"packs", list}}.dump(2) << '\n';
         out.close();
-        if (!out) return false;
-        fs::rename(tmp, gListFile, ec);
-        return !ec;
+        if (out) fs::rename(tmp, gListFile, ec);
+        if (out && !ec) return true;
+        if (gLog) gLog->warn("pack folder: could not save {}: {}", toUtf8(gListFile), ec ? ec.message() : "the file could not be written");
+        return false;
     } catch (std::exception const&) {
         if (gLog) gLog->warn("pack folder: could not save {}", toUtf8(gListFile));
         return false;

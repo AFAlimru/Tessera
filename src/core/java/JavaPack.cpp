@@ -3,6 +3,7 @@
 // output matches the Python prototype.
 #include "core/java/JavaPack.h"
 #include "core/JsonDepth.h"
+#include "core/Parallel.h"
 #include "core/java/BakeJson.h"
 #include "core/java/BakeModelCache.h"
 #include "core/java/Profiles.h"
@@ -3062,30 +3063,13 @@ BakeResult bake(BakeOptions const& options) {
     std::iota(itemOrder.begin(), itemOrder.end(), size_t(0));
     // job(baker, k) for every k in order, on several threads.
     auto runAll = [&](std::vector<size_t> const& order, size_t base, auto&& job) {
-        std::atomic<size_t> next{0};
-        std::exception_ptr  failed;
-        std::mutex          failedMutex;
-        auto work = [&](Baker& baker) {
-            try {
-                for (size_t i; (i = next++) < order.size();) {
-                    size_t const k = base + order[i];
-                    job(baker, k);
-                    size_t const d = ++done;
-                    if (options.progress) options.progress(d, total);
-                }
-            } catch (...) {
-                std::lock_guard lock(failedMutex);
-                if (!failed) failed = std::current_exception();
-                next = order.size(); // the others stop too
-            }
-        };
         unsigned const n = unsigned(std::clamp<size_t>(order.size(), 1, threads));
         while (bakers.size() < n) add(); // all made before any thread starts
-        std::vector<std::thread> pool;
-        for (unsigned t = 1; t < n; ++t) pool.emplace_back(work, std::ref(*bakers[t]));
-        work(first);
-        for (auto& t : pool) t.join();
-        if (failed) std::rethrow_exception(failed);
+        core::parallelFor(order.size(), n, [&](size_t i, unsigned worker) {
+            job(*bakers[worker], base + order[i]);
+            size_t const d = ++done;
+            if (options.progress) options.progress(d, total);
+        });
     };
     runAll(blockOrder, 0, [&](Baker& b, size_t k) { parts[k] = b.blockUnit(blocks[k]); });
     // The item units look at which blocks have their own shape: all of them, whoever baked them.

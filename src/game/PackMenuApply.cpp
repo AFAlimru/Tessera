@@ -72,6 +72,11 @@ void compose(ResourcePackManager& mgr, RepoPtr const& repo) {
     if (mgr.mFullStack) mgr.mFullStack->mStack->swap(*stack->mStack);
 }
 
+void orderNotSaved() {
+    chat(tr("Tessera：全域資源的順序存不起來，重開遊戲後會變回原本的", "Tessera：全局资源的顺序存不起来，重开游戏后会变回原来的",
+            "Tessera: the order of the global packs could not be saved; it is the old one again after a restart"));
+}
+
 bool setGlobal(IMinecraftGame& game, StackData const& data, Ids const& order) {
     std::string json;
     try {
@@ -111,9 +116,15 @@ bool setGlobal(IMinecraftGame& game, StackData const& data, Ids const& order) {
     out.close();
     if (!out) {
         ui::log::warn("保存全局包顺序失败，保留原配置");
+        orderNotSaved();
         return set;
     }
-    std::filesystem::rename(tmp, data.file);
+    std::error_code ec;
+    std::filesystem::rename(tmp, data.file, ec);
+    if (ec) {
+        ui::log::warn("保存全局包顺序失败，保留原配置：{}", ec.message());
+        orderNotSaved();
+    }
     return set;
 }
 

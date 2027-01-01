@@ -37,6 +37,7 @@ unsigned saves{}, reloads{}, live{}, allocations{}, lastFrame{}, generation{};
 // feat/pack-window 的 70% 最小缩放比旧尺寸大 5%，1280x720 下可见图标由 10 变为 9。
 constexpr unsigned kVisibleIcons = 9;
 bool failUpload{};
+bool failSave{};
 bool failSlotFullOnce{};
 unsigned slotFullSeen{};
 std::string measurement;
@@ -65,7 +66,7 @@ fs::path folder() {
     return root / "resourcepacks";
 }
 std::uint64_t generation() { return ::generation; }
-bool save(std::vector<Entry> const& list) { ++saves; return !list.empty(); }
+bool save(std::vector<Entry> const& list) { ++saves; return !failSave && !list.empty(); }
 }
 namespace loading {
 bool enabled() { return true; }
@@ -381,6 +382,30 @@ void checkOlder() {
 }
 
 // The window looks through each pack in the background; only one with errors is marked and asked about.
+// Files of a pack in a folder: none too large to hold, none that lies elsewhere.
+void checkFolderFiles() {
+    namespace ps   = game::packsource;
+    auto const pack = root / "files/pack", outside = root / "files/secret.txt";
+    write(pack / "assets/a.json", "{}");
+    write(pack / "assets/empty.json", "");
+    write(outside, "secret");
+    write(pack / "assets/big.json", "x");
+    fs::resize_file(pack / "assets/big.json", (128u << 20) + 1);
+    std::error_code ec, inner;
+    fs::create_symlink(outside, pack / "assets/out.txt", ec);
+    fs::create_symlink(pack / "assets/a.json", pack / "assets/in.json", inner);
+    fs::create_directory_symlink(pack, root / "files/linked", inner);
+    auto const files = ps::directory(pack, ps::Mode::Game);
+    check(files->read("assets/a.json") == "{}" && files->read("assets/empty.json") == "", "files of a folder");
+    check(!files->read("assets/big.json"), "a file over 128 MB is not read");
+    if (ec || inner) std::clog << "links not checked: " << (ec ? ec : inner).message() << '\n';
+    else {
+        check(!files->read("assets/out.txt") && files->list("assets/out").empty(), "a link out of the pack");
+        check(files->read("assets/in.json") == "{}", "a link inside the pack");
+        check(ps::directory(root / "files/linked", ps::Mode::Game)->read("assets/a.json") == "{}", "a pack that is a link itself");
+    }
+}
+
 void checkFaults() {
     using ui::menu::view;
     auto const folder = game::folderpacks::folder();
@@ -428,6 +453,27 @@ void checkFaults() {
     cancel();
     game::catalog::setChecker({});
     std::clog << "PASS: pack check\n";
+}
+
+// A list that cannot be written down: the window stays open and says so, and nothing is reloaded.
+void checkNotSaved() {
+    using ui::menu::view;
+    auto const before = reloads;
+    begin(); tick();
+    until([] { return view.editable(); });
+    view.local.on.push_back(std::move(view.local.off.back()));
+    view.local.off.pop_back();
+    failSave = true;
+    ui::menu::finish(true);
+    tick(); tick();
+    check(ui::blocksGameInput() && view.notSaved && view.tab == 0 && reloads == before, "failed save not told");
+    failSave = false;
+    cancel();
+    begin(); tick();
+    check(!view.notSaved, "told only once");
+    until([] { return view.editable(); });
+    cancel();
+    std::clog << "PASS: a list that cannot be saved\n";
 }
 
 // A reload waits by the clock, not by frames, and still finishes when the atlas comes late.
@@ -529,7 +575,7 @@ int main(int argc, char** argv) {
         }
         begin(); tick(); until([] { return ui::menu::view.editable(); }); cancel();
         fixture(); checkCatalog(); checkVisible(2, true); checkSlotFullRetry(); checkScrolling();
-        checkGlobalBeforeFolder(); checkDiscardedDraft(); checkChangedFolder(); checkGlobal(); checkClose(); checkOlder(); checkFaults(); checkSubpacks(); checkReloadWait();
+        checkGlobalBeforeFolder(); checkDiscardedDraft(); checkChangedFolder(); checkGlobal(); checkClose(); checkOlder(); checkFolderFiles(); checkFaults(); checkNotSaved(); checkSubpacks(); checkReloadWait();
         write(root / "data/settings.json", R"({"packScreenLanguage":"ja"})");
         screen::init(root / "data/settings.json");
         check(screen::language() == 3, "Japanese saved");

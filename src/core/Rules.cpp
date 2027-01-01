@@ -73,12 +73,6 @@ bool Condition::matches(StateMap const& states) const {
     return false;
 }
 
-bool Rule::matchesBlock(std::string_view name) const {
-    for (auto const& b : blocks)
-        if (b == name) return true;
-    return false;
-}
-
 std::span<uint32_t const> RuleSet::rulesFor(std::string_view name) const {
     auto it = byBlock.find(std::string(name));
     return it == byBlock.end() ? std::span<uint32_t const>{} : std::span<uint32_t const>{it->second};

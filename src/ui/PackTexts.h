@@ -49,6 +49,7 @@ struct Texts {
     char const* badYes;
     char const* options;     // the gear of a pack with several forms (subpacks)
     char const* pick;
+    char const* notSaved;    // after a press of done that could not be written down
 };
 Texts const& T();
 std::array<char const*, 4> titles();

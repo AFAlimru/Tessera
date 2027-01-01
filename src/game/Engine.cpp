@@ -12,6 +12,7 @@
 #include "game/HotReload.h"
 #include "game/RenderSnapshot.h"
 #include "game/WorldStates.h"
+#include "ui/UiCommon.h"
 
 #include "core/Remap.h"
 #include "core/Rules.h"
@@ -150,32 +151,6 @@ std::weak_ptr<mce::TextureGroup> gTerrainGroup;
 std::shared_ptr<TerrainAtlas>    gTerrainAtlas;
 thread_local bool                tQuickPatching = false; // the upload is quickPatch's own
 std::atomic<bool>               gRebuildQuiet{false};    // e.g. connected textures changed a block's render layer
-
-// Textures the game uploads from memory (player skins, capes, maps) rather than
-// reads from packs. A reload drops them and has no file to bring them back from,
-// so a copy is kept and uploaded again afterwards.
-struct Uploaded {
-    ResourceLocation location;
-    cg::ImageBuffer  image;
-    size_t           bytes;
-    void const*      data = nullptr; // the texture object the upload produced (identity only)
-    Uploaded(ResourceLocation const& l, cg::ImageBuffer const& i, size_t b) : location(l), image(i), bytes(b) {}
-};
-using TextureData = std::shared_ptr<BedrockTextureData>;
-// The colour layer's shared pointer inside a BedrockTexture (same layout as the member).
-TextureData& colourOf(BedrockTexture& texture) {
-    return *reinterpret_cast<TextureData*>(std::addressof(texture.mBedrockTextureData));
-}
-std::mutex                                              gUploadMutex;
-std::unordered_map<uint64_t, std::unique_ptr<Uploaded>> gUploaded; // by ResourceLocation full hash
-// Copies of uploaded textures, for F3+R to put back (experimental). Off: the SDK's
-// ImageBuffer has no destructor, so the copies could never be freed (each reload leaked
-// up to the limit), and freeing them through mce::Blob aborts the game.
-constexpr bool kRecordUploads = false;
-size_t                                                  gUploadedBytes = 0;
-constexpr size_t                                        kUploadedLimit = 96u << 20;
-thread_local bool                                       tReplayingUploads = false;
-std::atomic<int>                                        gUploadDiag{40};
 
 std::shared_ptr<RuleSet const> rulesSnapshot() {
     thread_local RenderSnapshot<RuleSet>::Reader reader;
@@ -1128,10 +1103,8 @@ void applyGeometry(Tessellator& tess, size_t begin, size_t end, BlockEntry const
 
     glm::vec3 const firstOwn = end > begin ? positions[begin] : glm::vec3{};
     // The block's own faces are not drawn.
-    static bool const noFold = std::filesystem::exists(gDataDir / "p5_nofold.txt");
-    if (!noFold)
-        for (size_t q = begin; q + 4 <= end; q += 4)
-            for (size_t k = 1; k < 4; ++k) positions[q + k] = positions[q];
+    for (size_t q = begin; q + 4 <= end; q += 4)
+        for (size_t k = 1; k < 4; ++k) positions[q + k] = positions[q];
 
     ushort const pbrIdx = pbr.size() > begin ? pbr[begin] : ushort(0);
     // Tints for faces the model marks with a tintindex.
@@ -1645,122 +1618,6 @@ LL_TYPE_INSTANCE_HOOK(
     return origin(location, std::move(container), identifier);
 }
 
-LL_TYPE_INSTANCE_HOOK(
-    UploadTextureHook, ll::memory::HookPriority::Normal, mce::TextureGroup,
-    static_cast<BedrockTexture& (mce::TextureGroup::*)(ResourceLocation const&, cg::ImageBuffer)>(
-        &mce::TextureGroup::uploadTexture
-    ),
-    BedrockTexture&, ResourceLocation const& location, cg::ImageBuffer image
-) {
-    if (kRecordUploads && !tReplayingUploads) {
-        try {
-            auto const&  desc  = *image.mImageDescription;
-            size_t const bytes = size_t(desc.mWidth) * desc.mHeight * 4;
-            if (gLog && gUploadDiag.fetch_sub(1) > 0)
-                gLog->info("texture upload: '{}' {}x{}", location.mPath->value, uint32_t(desc.mWidth), uint32_t(desc.mHeight));
-            std::lock_guard lock(gUploadMutex);
-            uint64_t const  key = location.mFullHash;
-            if (auto it = gUploaded.find(key); it != gUploaded.end()) {
-                gUploadedBytes -= it->second->bytes;
-                gUploaded.erase(it);
-            }
-            if (bytes && bytes <= (4u << 20) && gUploadedBytes + bytes <= kUploadedLimit) {
-                gUploaded.emplace(key, std::make_unique<Uploaded>(location, image, bytes));
-                gUploadedBytes += bytes;
-            }
-        } catch (...) {}
-    }
-    BedrockTexture& result = origin(location, std::move(image));
-    if (kRecordUploads && !tReplayingUploads) {
-        std::lock_guard lock(gUploadMutex);
-        if (auto it = gUploaded.find(location.mFullHash); it != gUploaded.end()) it->second->data = colourOf(result).get();
-    }
-    return result;
-}
-
-LL_TYPE_INSTANCE_HOOK(
-    UnloadTextureHook, ll::memory::HookPriority::Normal, mce::TextureGroup, &mce::TextureGroup::unloadTexture, bool,
-    ResourceLocation const& location, bool assertOnFailure
-) {
-    {
-        std::lock_guard lock(gUploadMutex);
-        if (auto it = gUploaded.find(location.mFullHash); it != gUploaded.end()) {
-            gUploadedBytes -= it->second->bytes;
-            gUploaded.erase(it);
-        }
-    }
-    return origin(location, assertOnFailure);
-}
-
-// Put the remembered textures back after a reload. In place where the texture
-// object survived; otherwise as a new upload, and then whoever still holds the old,
-// emptied object (a player's skin) is pointed at the new one.
-void replayUploads(mce::TextureGroup& group, ClientInstance* client) {
-    std::vector<Uploaded*> items;
-    {
-        std::lock_guard lock(gUploadMutex);
-        for (auto const& [key, item] : gUploaded) items.push_back(item.get());
-    }
-    std::unordered_map<void const*, TextureData> renewed; // old object -> its replacement
-    int                                          inPlace = 0;
-    tReplayingUploads                                    = true;
-    for (auto* item : items) {
-        try {
-            if (group.updateTextureInPlace(item->location, cg::ImageBuffer(item->image))) {
-                ++inPlace;
-                continue;
-            }
-            TextureData const& fresh = colourOf(group.uploadTexture(item->location, cg::ImageBuffer(item->image)));
-            if (item->data) renewed.emplace(item->data, fresh);
-            if (gLog) gLog->info("hot reload: re-uploaded '{}' ({} -> {})", item->location.mPath->value, item->data, (void const*)fresh.get());
-            item->data = fresh.get();
-        } catch (...) {}
-    }
-    tReplayingUploads = false;
-
-    int skins = 0, repointed = 0;
-    try {
-        // Nothing re-uploaded (the copies are off): no skin holds a replaced texture.
-        auto* player = client && !renewed.empty() ? client->getLocalPlayer() : nullptr;
-        // Type-erased access: a typed view would need ClientSkin's constructors,
-        // which the game does not export.
-        auto* set = player ? player->getEntityContext().getRegistry().storage(entt::type_hash<ClientSkin>::value()) : nullptr;
-        if (set) {
-            for (auto const entity : *set) {
-                if (!set->contains(entity)) continue; // a removed entity's slot (tombstone): value() would crash
-                auto* skin = static_cast<ClientSkin*>(set->value(entity));
-                if (!skin) continue;
-                ++skins;
-                auto& info = *reinterpret_cast<ClientSkinInfoData*>(std::addressof(skin->mSkinInfoData));
-                if (gLog)
-                    gLog->info("hot reload: skin {} initialized={} loadingGeometry={} refs={} dirty={} valid={}", skins,
-                               bool(skin->mInitialized), bool(skin->mIsLoadingGeometry), int(skin->mReferenceCount),
-                               bool(info.mIsDirty), bool(info.mValid));
-                auto  fix  = [&](BedrockTexture& texture, char const* what) {
-                    TextureData& held  = colourOf(texture);
-                    auto const   it    = renewed.find(held.get());
-                    int const    state = held ? int(uchar(*reinterpret_cast<TextureLoadState*>(std::addressof(held->mTextureLoadState)))) : -1;
-                    if (gLog)
-                        gLog->info("hot reload: skin {} {} texture {} state {}{}", skins, what, (void const*)held.get(), state,
-                                   it != renewed.end() ? " -> repointed" : "");
-                    if (it != renewed.end()) {
-                        held = it->second;
-                        ++repointed;
-                    }
-                };
-                fix(*reinterpret_cast<BedrockTexture*>(std::addressof(info.mSkinTexture)), "skin");
-                fix(*reinterpret_cast<BedrockTexture*>(std::addressof(info.mCapeTexture)), "cape");
-                fix(*reinterpret_cast<BedrockTexture*>(std::addressof(info.mLodSkinTexture)), "lod");
-            }
-        }
-    } catch (...) {
-        if (gLog) gLog->error("hot reload: repointing skins threw");
-    }
-    if (gLog)
-        gLog->info("hot reload: uploaded textures restored: {} in place, {} as new; {} skin(s), {} texture(s) repointed",
-                   inPlace, renewed.size(), skins, repointed);
-}
-
 // Player skins survive a reload as textures, but the reload re-reads the entity
 // definitions and the skin's geometry and render setup go with the old ones, so the
 // player turns invisible. The game sets a skin up again when it finds it marked
@@ -2131,7 +1988,6 @@ bool reloadTextures(MinecraftGame& game) {
     if (!level) return false;
     auto const& experiments = static_cast<Experiments const&>(*level->getLevelData().mExperiments);
     BlockGraphics::reloadBlockTextures(game.getResourcePackManager(), experiments);
-    if (auto group = game.getTextureGroup()) replayUploads(*group, &*client);
     packmenu::logStacks("after reload");
     return true;
 }
@@ -2229,15 +2085,12 @@ void chat(std::string const& text) { say(text); }
 bool install(ll::io::Logger& logger, std::filesystem::path const& dataDir) {
     if (gInstalled) return true;
     gLog = &logger;
+    ui::setLogger(&logger);
     studiolink::init(logger, dataDir);
     reload::init(logger, dataDir);
     folderpacks::init(logger, dataDir.parent_path());
-    // For the packs that are on, so the first bake finds the right table (built meanwhile).
-    if (java::profiles::load(dataDir, java::profiles::newest(folderpacks::current()->readEach("pack.mcmeta")))) logger.info("{}", java::profiles::report());
-    else logger.error("{}", java::profiles::report());
     world::setLogger(&logger);
     ctm::setLogger(&logger);
-    ctm::setDiagFile(dataDir / "ctm_diag.log");
     gDataDir = dataDir;
     {
         std::error_code ec;
@@ -2264,36 +2117,46 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& dataDir) {
     listenForCarts(true);
     failures += PacksChangedHook::hook() != 0;
     failures += CreateAtlasHook::hook() != 0;
-    failures += UploadTextureHook::hook() != 0;
     failures += UploadAtlasHook::hook() != 0;
-    failures += UnloadTextureHook::hook() != 0;
     entities::init(logger, dataDir.parent_path());
     loading::init(logger, dataDir);
     ui::packscreen::init(dataDir / "settings.json");
 
-    // The in-world pack menu (F3+P): the Java packs of Tessera's folder; the global packs too
-    // only with data/pack_menu.txt (switching those in a world is not reliable yet).
-    {
-        std::error_code ec;
-        failures += !packmenu::install(logger, std::filesystem::exists(dataDir / "pack_menu.txt", ec));
-    }
+    failures += !packmenu::install(logger); // the in-world pack menu (F3+P)
     failures += !javapacks::install(logger, dataDir);
     failures += !items::install(logger, dataDir);
-    if (failures) logger.error("{} hook(s) failed to install", failures);
     gInstalled = true;
-    return failures == 0;
+    if (failures) {
+        logger.error("Tessera does not run: {} hook(s) failed to install", failures);
+        uninstall(); // LeviLamina may let go of the mod's file then: no hook may still lead into it
+        return false;
+    }
+    // For the packs that are on, so the first bake finds the right table (built meanwhile).
+    // Last: a thread started here cannot end before Windows is done loading the mods, so uninstall() above
+    // must not find one to wait for.
+    if (java::profiles::load(dataDir, java::profiles::newest(folderpacks::current()->readEach("pack.mcmeta")))) logger.info("{}", java::profiles::report());
+    else logger.error("{}", java::profiles::report());
+    return true;
 }
+
+void pause() {
+    if (!gInstalled) return;
+    javapacks::cancelBakes();
+    reload::interrupt();
+    java::profiles::settle();
+}
+
+void resume() { javapacks::cancelBakes(false); }
 
 void uninstall() {
     if (!gInstalled) return;
     EndFrameHook::unhook();
+    javapacks::cancelBakes();
     reload::stop();
     items::uninstall();
     javapacks::uninstall();
     packmenu::uninstall();
-    UnloadTextureHook::unhook();
     UploadAtlasHook::unhook();
-    UploadTextureHook::unhook();
     CreateAtlasHook::unhook();
     LocalPlayerTickHook::unhook();
     listenForCarts(false);

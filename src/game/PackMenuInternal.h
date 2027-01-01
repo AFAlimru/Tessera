@@ -34,11 +34,10 @@ std::filesystem::path stackFile(IMinecraftGame& game);
 void followGameLanguage(); // main thread, before Tessera shows text
 char const* tr(char const* hant, char const* hans, char const* en);
 
-// 图形窗口与旧表单共用按需收集器。表单仅在实验开关启用时需要全局包。
+// 图形窗口的全局包按需收集器；窗口打不开时改用只列 Tessera 文件夹的表单。
 void pollGlobal();
 void resetGlobal();
-void requestForm(bool global);
-bool formPending();
+void requestForm();
 void noticeJavaFiles();
 
 void apply(StackData const& data, Ids const& order, bool changed, Ids const& copy, bool move = false);
@@ -49,6 +48,6 @@ void stopCopy();
 int installForms();
 void uninstallForms();
 bool formShown();
-void showForm(std::vector<GlobalPack> const& packs, StackData data = {});
+void showForm();
 
 } // namespace tessera::game::packmenu::detail

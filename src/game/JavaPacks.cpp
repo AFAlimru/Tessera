@@ -306,6 +306,13 @@ uint64_t vanillaHash() {
     return fnv(p.data(), p.size(), gVanillaStamp) | 1;
 }
 
+std::atomic<bool> gCancelled{false}; // cancelBakes()
+std::atomic<bool> gBakeFailed{false};
+
+void stopIfCancelled() {
+    if (gCancelled.load(std::memory_order_relaxed)) throw std::runtime_error("the mod is being switched off");
+}
+
 // Bakes the stack's Java assets: units whose inputs are as an earlier bake saw them are taken
 // from the store, the rest baked now. Empty rules: nothing to bake. Call with gStoreMutex held.
 Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(float)> const& progress = {}) {
@@ -391,8 +398,10 @@ Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(fl
     options.threads    = gBakeThreads;
     options.trackUnits = true;
     options.maxScale   = 8;
-    if (progress)
-        options.progress = [&](size_t done, size_t total) { progress(0.9f * (total ? float(done) / float(total) : 0.f)); }; // images last
+    options.progress   = [&](size_t done, size_t total) {
+        stopIfCancelled();
+        if (progress) progress(0.9f * (total ? float(done) / float(total) : 0.f)); // images last
+    };
     if (useStore)
         options.reuse = [&](std::string const& name, std::string const& context) -> std::optional<java::BakeUnit> {
             // The store does not change while the bake runs, and each unit is asked for once.
@@ -439,7 +448,10 @@ Baked bakeLocked(StackAssets const& assets, bool useStore, std::function<void(fl
             }
         }
         std::vector<std::string> encoded(todo.size());
-        core::parallelFor(todo.size(), bakeThreads(), [&](size_t k, unsigned) { encoded[k] = java::encodePng(*todo[k].second); });
+        core::parallelFor(todo.size(), bakeThreads(), [&](size_t k, unsigned) {
+            stopIfCancelled();
+            encoded[k] = java::encodePng(*todo[k].second);
+        });
         for (size_t k = 0; k < todo.size(); ++k) {
             pngs[todo[k].first] = std::move(encoded[k]);
         }
@@ -672,8 +684,6 @@ std::vector<std::pair<std::string, std::string>> bakeStack(ResourcePackManager& 
         return {};
     }
 
-    if (source::dumping()) // diagnostics: Bedrock's own textures of interest
-        for (char const* n : {"block/grass_side", "block/grass_carried", "block/grass_top"}) (void)assets.bedrockTexture(n);
     std::optional<Baked> baked = takePrebaked(assets.key());
     if (!baked) baked = bakeWithStore(assets);
     gTilePixels = taken;
@@ -883,9 +893,11 @@ LL_TYPE_INSTANCE_HOOK(
         prepareMaps();
     } catch (std::exception const& e) {
         if (gLog) gLog->error("Java packs: baking failed: {}", e.what());
+        gBakeFailed.store(true);
         copy = root;
     } catch (...) {
         if (gLog) gLog->error("Java packs: baking failed");
+        gBakeFailed.store(true);
         copy = root;
     }
     return origin(copy, std::move(status), finished, std::move(group), mip, packs, std::move(outFinal), std::move(outSources));
@@ -1212,6 +1224,10 @@ std::string texturePng(std::string const& name) {
     return it == gPng.end() ? std::string{} : it->second;
 }
 
+void cancelBakes(bool on) { gCancelled.store(on); }
+
+bool takeBakeFailure() { return gBakeFailed.exchange(false); }
+
 void prebake(ResourcePackManager& packs, std::function<void(float)> const& progress) {
     StackAssets       assets(packs);
     std::string const key = assets.key();
@@ -1247,6 +1263,7 @@ void adoptPixels(std::unordered_map<std::string, std::string> const& byOldName) 
 bool install(ll::io::Logger& logger, std::filesystem::path const& cacheDir) {
     if (gInstalled) return true;
     gLog         = &logger;
+    gCancelled.store(false);
     source::setLog(&logger);
     fluid::setLog(&logger);
     plain::setLog(&logger);
@@ -1273,9 +1290,6 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& cacheDir) {
         } catch (...) {}
         if (!gBakeThreads) gBakeThreads = bakeThreadsFor(std::thread::hardware_concurrency(), physicalMemoryMB());
         if (gLog) gLog->info("Java packs: baking on {} thread(s) ({} core(s), {} MB of memory)", gBakeThreads, std::thread::hardware_concurrency(), physicalMemoryMB());
-    }
-    if (!cacheDir.empty() && std::filesystem::exists(cacheDir / "dump_fallback.txt")) {
-        source::enableDump(cacheDir / "fallback");
     }
     // Vanilla Java assets: data/java_vanilla.txt names a jar ("off" for none); otherwise the
     // newest Java client under %APPDATA%\.minecraft\versions.
@@ -1310,10 +1324,12 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& cacheDir) {
     failures += LoadHook::hook() != 0;
     failures += ManagerLoadHook::hook() != 0;
     failures += SetStackHook::hook() != 0;
-    if (failures) logger.error("Java packs: {} hook(s) failed to install", failures);
     catalog::setChecker(checkPack);
     gInstalled = true;
-    return failures == 0;
+    if (!failures) return true;
+    logger.error("Java packs: {} hook(s) failed to install", failures);
+    uninstall();
+    return false;
 }
 
 void uninstall() {

@@ -89,8 +89,4 @@ bool onlyJavaFiles(std::filesystem::path const& source);
 // (assets/minecraft/): left out.
 std::vector<std::string> skipped();
 
-// A file of one pack in the folder (manifest.json, pack_icon.png...), switched on or not. A pack
-// without a manifest.json is a plain Java pack.
-std::optional<std::string> readFrom(std::string const& pack, std::string const& path);
-
 } // namespace tessera::game::folderpacks

@@ -54,6 +54,7 @@ int body(ImDrawList* dl, ImVec2 min, ImVec2 max) {
     std::string        noteText  = gTab == 0 ? (gSkippedText.empty() ? "" : T().skipped + gSkippedText) : std::string(offerCopy ? T().copyNote : "");
     if (gTab == 0 && !gShowHelp && view.local.hasJava)
         noteText = T().javaNote + (noteText.empty() ? "" : "\n" + noteText);
+    if (gTab == 0 && !gShowHelp && view.notSaved) noteText = T().notSaved + (noteText.empty() ? "" : "\n" + noteText);
     float const        noteWrap  = max.x - pad - bodyMin.x;
     float const        btnW      = s(132);
     float const        copyWrap  = noteWrap - btnW * 2 - s(28); // the note beside the two buttons: two lines where it is long

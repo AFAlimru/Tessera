@@ -55,7 +55,6 @@ constexpr int kNoticeNames = 3;
 
 struct Scan {
     Session session{};
-    bool form{};
     bool started{};
     std::uint64_t generation{};
     StackData data;
@@ -276,35 +275,28 @@ void collect(Scan& scan, IMinecraftGame& game, std::shared_ptr<ResourcePack> con
     auto& row = active ? scan.rows[on->second] : scan.rows.emplace_back();
     row.id = std::move(id);
     row.name = entry.name;
-    if (!scan.form) {
-        row.description = m->mDescription->starts_with("pack.") ? std::string{} : *m->mDescription;
-        auto const info = javaInfoCached(pack, *m, row.id, scan.generation, true);
-        row.java = info.found;
-        row.onlyJava = info.onlyJava;
-        row.subpacks = subpacksOf(*pack);
-        row.subpack = entry.subpack;
-        if (row.subpack.empty() && active)
-            if (int const at = subpackInUse(game, *pack); at >= 0 && size_t(at) < row.subpacks.size()) row.subpack = row.subpacks[size_t(at)].folder;
-    }
+    row.description = m->mDescription->starts_with("pack.") ? std::string{} : *m->mDescription;
+    auto const info = javaInfoCached(pack, *m, row.id, scan.generation, true);
+    row.java = info.found;
+    row.onlyJava = info.onlyJava;
+    row.subpacks = subpacksOf(*pack);
+    row.subpack = entry.subpack;
+    if (row.subpack.empty() && active)
+        if (int const at = subpackInUse(game, *pack); at >= 0 && size_t(at) < row.subpacks.size()) row.subpack = row.subpacks[size_t(at)].folder;
 }
 
 void finish(bool ok) {
     Scan scan = std::move(*gScan);
     gScan.reset();
-    if (!scan.form && !bridge::active(scan.session)) return;
+    if (!bridge::active(scan.session)) return;
     if (!ok) {
         ui::log::warn("读取全局包列表失败");
-        if (!scan.form) bridge::publishGlobal(scan.session, {}, false);
-        else {
-            chat("Tessera: could not read the resource pack list");
-            showForm({});
-        }
+        bridge::publishGlobal(scan.session, {}, false);
         return;
     }
     std::sort(scan.rows.begin() + scan.active.size(), scan.rows.end(), [](GlobalPack const& a, GlobalPack const& b) {
         return a.name == b.name ? a.id < b.id : a.name < b.name;
     });
-    if (scan.form) return showForm(scan.rows, std::move(scan.data));
     gPublished = std::move(scan.data);
     gPublishedSession = scan.session;
     bridge::publishGlobal(scan.session, std::move(scan.rows), true);
@@ -418,7 +410,7 @@ void pollGlobal() {
         return;
     }
     if (auto const session = bridge::takeGlobalRequest()) gScan.emplace().session = session;
-    if (gScan && !gScan->form && !bridge::active(gScan->session)) gScan.reset();
+    if (gScan && !bridge::active(gScan->session)) gScan.reset();
     if (!gScan) return icons();
     try {
         batch();
@@ -428,13 +420,9 @@ void pollGlobal() {
     }
 }
 
-void requestForm(bool global) {
-    if (copying() || formPending()) return;
-    if (global) gScan.emplace().form = true;
-    else showForm({});
+void requestForm() {
+    if (!copying() && !formShown()) showForm();
 }
-
-bool formPending() { return (gScan && gScan->form) || formShown(); }
 
 void resetGlobal() {
     gScan.reset();

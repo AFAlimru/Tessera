@@ -25,8 +25,6 @@ namespace tessera::game::javapacks::source {
 inline constexpr std::string_view kBlockstates = "assets/minecraft/blockstates/";
 
 void setLog(ll::io::Logger* logger);
-void enableDump(std::filesystem::path const& directory);
-bool dumping();
 
 // Tessera 自有包目录里的 Java 文件，按一个 Java 包来读（高优先级包胜出）。
 // 游戏资源包只提供可替代的 Bedrock 贴图，不作为 Java 来源。

@@ -649,33 +649,10 @@ bool heightOk(core::Rule const& r, int y) {
 }
 
 std::atomic<int> gDiag{0};
-std::atomic<int> gPaneDiag{0}; // per-quad lines for panes (set by resolve)
-
-// Pane diagnostics go to their own file, flushed per line: the game log can lose its
-// tail when the game crashes on exit.
-std::mutex            gDiagFileMutex;
-std::filesystem::path gDiagPath;
-std::ofstream         gDiagFile;
-
-template <class... Args>
-void paneLog(std::format_string<Args...> fmt, Args&&... args) {
-    std::lock_guard lock(gDiagFileMutex);
-    if (!gDiagFile.is_open()) {
-        if (gDiagPath.empty()) return;
-        gDiagFile.open(gDiagPath, std::ios::out | std::ios::trunc);
-    }
-    gDiagFile << std::format(fmt, std::forward<Args>(args)...) << "\n";
-    gDiagFile.flush();
-}
 
 } // namespace
 
 void setLogger(ll::io::Logger* logger) { gLog = logger; }
-
-void setDiagFile(std::filesystem::path const& path) {
-    std::lock_guard lock(gDiagFileMutex);
-    gDiagPath = path;
-}
 
 std::vector<Sprite> collect() {
     std::set<std::string> files;
@@ -841,7 +818,6 @@ void resolve() {
     gActive.store(enabled);
     gDiag.store(debugLogging() ? 40 : 0);
     gBiomeDiag.store(debugLogging());
-    gPaneDiag.store(0); // per-quad pane lines: raise to debug panes again
 }
 
 bool active() { return gActive.load(std::memory_order_relaxed); }
@@ -905,16 +881,6 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
         // Panes and bars stacked on the same kind: Java hides the edge strips between
         // them (so a seamless wall has a frame only at its top); Bedrock draws them.
         // Collapse those quads to a point.
-        bool const paneDiag = paneLike && gPaneDiag.load(std::memory_order_relaxed) > 0;
-        if (paneDiag && gPaneDiag.fetch_sub(1) > 0) {
-            V3 mn{INFINITY, INFINITY, INFINITY}, mx{-INFINITY, -INFINITY, -INFINITY};
-            for (auto const& v : p)
-                mn = {std::min(mn.x, v.x), std::min(mn.y, v.y), std::min(mn.z, v.z)},
-                mx = {std::max(mx.x, v.x), std::max(mx.y, v.y), std::max(mx.z, v.z)};
-            paneLog("pane {} @({},{},{}) q{} face {} local [{:.3f},{:.3f},{:.3f}]-[{:.3f},{:.3f},{:.3f}] uv [{:.5f},{:.5f}]", name,
-                       pos.x, pos.y, pos.z, q - begin, int(face), (mn.x - origin.x) / sc.x, (mn.y - origin.y) / sc.y,
-                       (mn.z - origin.z) / sc.z, (mx.x - origin.x) / sc.x, (mx.y - origin.y) / sc.y, (mx.z - origin.z) / sc.z, cu, cv);
-        }
         if ((face == core::Dir::Up || face == core::Dir::Down) && paneLike) {
             float const ly = (p[0].y - origin.y) / sc.y;
             bool const  up = face == core::Dir::Up;
@@ -922,7 +888,6 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
                 BlockPos const other{pos.x, pos.y + (up ? 1 : -1), pos.z};
                 if (nameOf(region.getBlock(other)) == name) {
                     for (size_t k = 1; k < 4; ++k) positions[q + k] = positions[q];
-                    if (paneDiag) paneLog("  -> edge hidden");
                     continue;
                 }
             }
@@ -1001,8 +966,6 @@ void apply(Tessellator& tess, size_t begin, size_t end, Block const& block, Bloc
         case core::Method::Compact: {
             uint8_t const nb       = neighbours(*best, block, source, around);
             auto const    quarters = core::compactQuarters(nb);
-            if (paneDiag)
-                paneLog("  -> compact neighbours {:08b} quarters {} {} {} {}", nb, quarters[0], quarters[1], quarters[2], quarters[3]);
             bool const uniform  = std::all_of(quarters.begin(), quarters.end(), [&](int t) { return t == quarters[0]; });
             if (uniform) whole(quarters[0]);
             else

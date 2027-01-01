@@ -35,7 +35,7 @@ Needs Windows, Minecraft Bedrock 1.26.60 and [LeviLamina](https://github.com/Lit
 
 - **Guide** (features, making packs, tool, API): [English](docs/guide/en.md) · [简体中文](docs/guide/zh-Hans.md) · [繁體中文](docs/guide/zh-Hant.md)
 - **[Tessera Studio](https://github.com/AFAlimru/Tessera-Studio)**: a Windows editor for making Tessera packs, with a live 3D preview.
-- **Reference:** [rules and states](docs/api.md) · [C API for mods](docs/reference/abi.en.md) ([中文](docs/reference/abi.md)) · [roadmap](docs/roadmap.md) · [research notes](docs/research-report.md)
+- **Reference:** [rules and states](docs/api.md) · [C API for mods](docs/reference/abi.en.md) ([中文](docs/reference/abi.md)) · [research notes](docs/research-report.md)
 
 ## Build
 

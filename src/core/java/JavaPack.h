@@ -132,7 +132,7 @@ struct BakeOptions {
     // pixels) have names ending in kLargeFace: the first to be halved when the atlas has no room.
     int maxScale = 4;
     // Called as the bake goes: units done of all (reused ones count too). May be called on the
-    // baking thread; keep it cheap.
+    // baking thread; keep it cheap. What it throws ends the bake (bake() throws it on).
     std::function<void(size_t done, size_t total)> progress;
     // Threads to bake blocks on (0: as many as the machine has, up to 6; 1: this one only).
     // Each thread keeps its own memos, so more threads need more memory.

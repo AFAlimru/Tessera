@@ -21,6 +21,10 @@ namespace tessera::game {
 // dataDir: the mod's data folder (caches).
 bool install(ll::io::Logger& logger, std::filesystem::path const& dataDir);
 void uninstall();
+// Switched off, as LeviLamina does first thing when the game closes: ends the work on other threads and waits
+// for it (milliseconds), since a bake reads what the game takes down next. The hooks stay.
+void pause();
+void resume();
 
 // Reload resource packs without leaving the world (what F3+R does). Main thread.
 void requestHotReload();

@@ -67,6 +67,7 @@ constexpr Texts kTexts[] = {
         "啟用",
         "選擇版本",
         "確定",
+        "材質包清單存不起來，沒有套用。原因在記錄檔。",
     },
     {
         "资源包",
@@ -119,6 +120,7 @@ constexpr Texts kTexts[] = {
         "启用",
         "选择版本",
         "确定",
+        "资源包列表存不起来，没有应用。原因在日志里。",
     },
     {
         "Resource Packs",
@@ -171,6 +173,7 @@ constexpr Texts kTexts[] = {
         "Enable",
         "Choose a version",
         "OK",
+        "The pack list could not be saved, so nothing was changed. The log tells why.",
     },
     {
         "リソースパック",
@@ -223,6 +226,7 @@ constexpr Texts kTexts[] = {
         "有効にする",
         "種類を選ぶ",
         "OK",
+        "パックの一覧を保存できなかったため、適用していません。原因はログにあります。",
     },
 };
 std::atomic<int> gLang{0};
@@ -349,7 +353,7 @@ std::vector<std::string> allStrings() {
         for (char const* s : {t.title, t.available, t.selected, t.emptyFolder, t.skipped, t.noneOn, t.allOn, t.openFolder, t.cancel,
                               t.done, t.note, t.noDesc, t.tabFolder, t.tabGlobal, t.globalOff, t.globalOn, t.globalNone,
                               t.globalRest, t.globalNote, t.badge, t.badgeIn, t.badgeJava, t.javaNote, t.copyNote, t.copy, t.move, t.copyTip, t.moveTip, t.moveWarn, t.helpTitle, t.help, t.loading, t.loadingTip, t.zoomTip, t.badRow, t.badLayoutRow, t.badLayout, t.badTextures, t.badModels,
-                              t.badFiles, t.badOld, t.badTitle, t.badBody, t.badYes, t.options, t.pick})
+                              t.badFiles, t.badOld, t.badTitle, t.badBody, t.badYes, t.options, t.pick, t.notSaved})
             out.emplace_back(s);
     return out;
 }

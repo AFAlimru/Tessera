@@ -27,6 +27,7 @@ struct EngineOps {
 void init(ll::io::Logger& logger, std::filesystem::path const& dataDir);
 void frame(MinecraftGame& game, EngineOps const& ops);
 void stop();
+void interrupt(); // ends a reload under way, if there is one; the next may start as usual
 void request();
 ReloadState::Ticket atlasTicket();
 void atlasFinished(ReloadState::Ticket ticket);

@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- One line on the screen when the packs could not be reloaded, and in the pack window when the list could not be saved (the window then stays open). Nothing is shown otherwise.
+
+### Changed
+
+- The builds on GitHub run the tests that need no game and check that the mod and its block tables are in the download; tessera-tool comes in a folder of its own with the tables it needs.
+- `data/cit_diag.log` is only written with `data/debug.txt`.
+
+### Fixed
+
+- A hook that cannot be installed (after a game update, say) left the others in place; now all are taken out again and the game goes on without Tessera.
+- Closing the game while packs are being prepared ends that work at once.
+- Pictures larger than 8192 x 8192 pixels, files over 128 MB and folders with more than 200,000 files in a pack are left out instead of using up the memory. Links in a pack folder to files outside it are not followed.
+- A zip whose list of files breaks off is refused whole instead of being read in part, and one whose comment looks like the end of a zip is read correctly.
+
+### Removed
+
+- The old form for the global packs (the pack window does this), leftover diagnostics, and the link to an outdated roadmap.
+
 ## [1.4.1] - 2027-01-01
 
 ### Changed

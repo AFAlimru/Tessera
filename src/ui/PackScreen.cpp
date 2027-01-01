@@ -156,7 +156,13 @@ bool commit(bool copy, bool move) {
             std::vector<game::folderpacks::Entry> entries;
             for (auto const& name : order) entries.push_back({name, true});
             for (auto const& p : view.local.off) entries.push_back({p.name, false});
-            if (!game::folderpacks::save(entries)) { log::warn("材质包顺序保存失败，保留编辑"); return false; }
+            if (!game::folderpacks::save(entries)) {
+                log::warn("材质包顺序保存失败，保留编辑");
+                view.notSaved = true;
+                view.help = false;
+                view.tab = 0; // where the window says so
+                return false;
+            }
             reloadLocal = true;
         }
     }
@@ -208,7 +214,7 @@ bool previewable(Page const& page) {
 
 void openView() {
     auto const generation = game::folderpacks::generation();
-    view.help = view.requestedGlobal = false;
+    view.help = view.requestedGlobal = view.notSaved = false;
     view.confirm = {};
     view.options = {};
     view.global = {};

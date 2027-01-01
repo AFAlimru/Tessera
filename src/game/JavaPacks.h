@@ -44,6 +44,10 @@ std::optional<FreshBake> bakeFresh(ResourcePackManager& packs);
 // a reload, with the packs as the reload will see them (Tessera's folder refreshed).
 // progress: 0..1 as the bake goes, called on the baking thread.
 void prebake(ResourcePackManager& packs, std::function<void(float)> const& progress);
+// From now on a bake under way ends soon, by an exception. Any thread.
+void cancelBakes(bool on = true); // false: bakes may run again
+// Whether the packs could not be baked for the atlas since the last call.
+bool takeBakeFailure();
 // Serves these images under the old names (the atlas slots they were written into).
 void adoptPixels(std::unordered_map<std::string, std::string> const& byOldName);
 

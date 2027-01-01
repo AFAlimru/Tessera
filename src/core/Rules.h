@@ -91,7 +91,6 @@ struct Rule {
     uint16_t                                    pickLo{0}, pickHi{0}, pickTotal{0};
     // Item form: Java's display.gui (rotation xyz, translation xyz in pixels, scale xyz).
     std::optional<std::array<float, 9>>         gui;
-    [[nodiscard]] bool matchesBlock(std::string_view name) const;
 };
 
 struct RuleSet {
@@ -120,7 +119,6 @@ struct RuleSet {
 // world around the block or its block entity ("tessera:extended", "tessera:note"), or
 // from other mods through the API ("mymod:foo"). Any namespaced key other than
 // "minecraft:" (which Bedrock uses for some real states) is one.
-inline constexpr std::string_view kVirtualPrefix = "tessera:";
 inline bool isVirtualKey(std::string_view key) {
     return key.find(':') != std::string_view::npos && !key.starts_with("minecraft:");
 }

@@ -21,8 +21,6 @@ class Logger;
 namespace tessera::game::ctm {
 
 void setLogger(ll::io::Logger* logger);
-// Detailed per-quad diagnostics (glass panes) go here, flushed per line.
-void setDiagFile(std::filesystem::path const& path);
 
 struct Sprite {
     std::string name; // terrain atlas texture name

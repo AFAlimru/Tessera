@@ -2,6 +2,7 @@
 #include "game/PackMenuInternal.h"
 #include "game/Engine.h"
 #include "game/FolderPacks.h"
+#include "game/JavaPacks.h"
 #include "game/LoadingScreen.h"
 #include "ui/MenuBridge.h"
 #include "ui/MenuMetrics.h"
@@ -62,7 +63,6 @@ void detail::followGameLanguage() {
 namespace {
 
 bool gInstalled = false;
-bool gGlobalPacks = false; // data/pack_menu.txt 控制实验性表单全局包入口
 std::atomic<bool> gButtonPressed{false};
 std::atomic<bool> gModsPressed{false};
 constexpr char kOpenEvent[] = "button.tessera_open_packs";
@@ -184,14 +184,14 @@ bool inWorld() {
 }
 
 void openMenu(ui::menumetrics::Entry entry) {
-    if (ui::packscreen::isOpen() || detail::formPending() || !inWorld()) return;
+    if (ui::packscreen::isOpen() || detail::formShown() || !inWorld()) return;
     detail::followGameLanguage();
     if (detail::copying()) {
         chat(detail::tr("Tessera：還在處理材質包，請稍等…", "Tessera：还在处理资源包，请稍等…", "Tessera: still busy with the packs, please wait..."));
         return;
     }
     ui::menumetrics::begin(entry);
-    if (!ui::packscreen::open()) detail::requestForm(gGlobalPacks);
+    if (!ui::packscreen::open()) detail::requestForm();
 }
 
 bool pressedHotkey() {
@@ -233,7 +233,7 @@ void pollEntries() {
     bool const modMenu = ui::packscreen::takeOpenRequest();
     bool const hotkey = pressedHotkey();
     bool const failure = ui::menubridge::takeGraphicsFailure();
-    if (failure && inWorld()) detail::requestForm(gGlobalPacks);
+    if (failure && inWorld()) detail::requestForm();
     else if (hotkey && ui::packscreen::isOpen()) ui::packscreen::close();
     else if (hotkey) openMenu(ui::menumetrics::Entry::Hotkey);
     else if (pause) openMenu(ui::menumetrics::Entry::Pause);
@@ -243,6 +243,11 @@ void pollEntries() {
 
 } // namespace
 
+void notice(char const* hant, char const* hans, char const* en) {
+    detail::followGameLanguage();
+    chat(detail::tr(hant, hans, en));
+}
+
 void frame() {
     if (!gInstalled) return;
     try {
@@ -251,23 +256,27 @@ void frame() {
         detail::pollGlobal();
         pollEntries();
         detail::noticeJavaFiles();
+        if (inWorld() && javapacks::takeBakeFailure())
+            notice("Tessera：讀取 Java 材質包失敗，先照原版顯示，原因在記錄檔", "Tessera：读取 Java 资源包失败，先按原版显示，原因在日志里",
+                   "Tessera: the Java packs could not be read and are not shown; the log tells why");
     } catch (std::exception const& e) {
         ui::log::error("处理材质包菜单失败：{}", e.what());
     }
 }
 
-bool install(ll::io::Logger& logger, bool globalPacks) {
+bool install(ll::io::Logger& logger) {
     if (gInstalled) return true;
-    gGlobalPacks = globalPacks;
     ui::setLogger(&logger);
     auto const path = (folderpacks::folder().parent_path() / "data" / "pack_screen.log").u8string();
     ui::setTraceFile(std::string(path.begin(), path.end()));
     int failures = detail::installForms();
     failures += PackFileHook::hook() != 0;
     failures += ButtonEventHook::hook() != 0;
-    if (failures) logger.error("材质包菜单：{} 个钩子安装失败", failures);
     gInstalled = true;
-    return failures == 0;
+    if (!failures) return true;
+    logger.error("材质包菜单：{} 个钩子安装失败", failures);
+    uninstall();
+    return false;
 }
 
 void uninstall() {

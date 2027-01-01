@@ -34,6 +34,7 @@ struct View {
     std::string skipped;
     int tab{};
     bool help{}, requestedGlobal{};
+    bool notSaved{}; // the last press of done could not write the list down
     // The global pack whose form is being picked.
     struct {
         std::string id; // empty: none

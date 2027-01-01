@@ -27,7 +27,6 @@ namespace {
 namespace fs = std::filesystem;
 
 ll::io::Logger*       gLog          = nullptr;
-fs::path              gDumpDir;
 std::mutex            gTextureLoadMutex; // bakes run on several threads; the game's loader one at a time
 
 ResourceLocation userPath(std::string const& path) {
@@ -37,14 +36,6 @@ ResourceLocation userPath(std::string const& path) {
 } // namespace
 
 void setLog(ll::io::Logger* logger) { gLog = logger; }
-
-void enableDump(fs::path const& directory) {
-    gDumpDir = directory;
-    std::error_code ec;
-    fs::create_directories(gDumpDir, ec);
-}
-
-bool dumping() { return !gDumpDir.empty(); }
 
 StackAssets::StackAssets(ResourcePackManager& packs) : mPacks(packs), mFolder(folderpacks::current()) {}
 
@@ -186,13 +177,6 @@ std::optional<java::Image> StackAssets::bedrockTexture(std::string const& javaNa
             out.height = int(image.mHeight);
             out.pixels.resize(n);
             std::memcpy(out.pixels.data(), image.mImageBytes.data(), n * 4);
-            if (!gDumpDir.empty()) {
-                std::string file = javaName;
-                std::replace(file.begin(), file.end(), '/', '_');
-                file += "__" + name;
-                std::replace(file.begin(), file.end(), '/', '_');
-                std::ofstream(gDumpDir / (file + ".png"), std::ios::binary) << java::encodePng(out);
-            }
             return out;
         } catch (...) {}
         return std::nullopt;

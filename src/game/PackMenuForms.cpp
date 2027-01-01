@@ -50,46 +50,40 @@ struct Row {
     bool wasOn;
     int shownAt;
     int count;
-    bool folder;
 };
 
 struct Form {
     Folder before;
-    Ids originalOrder;
     std::vector<Row> rows;
-    StackData stack;
 } gForm;
 
 void appendRow(J& controls, Row row, std::string const& name) {
     controls.push_back({{"type", "toggle"}, {"text", "§l" + name + "§r"}, {"default", row.wasOn}});
     if (row.count > 1) {
-        controls.push_back({{"type", "slider"}, {"text", "顺序"}, {"min", 1}, {"max", row.count},
+        controls.push_back({{"type", "slider"}, {"text", tr("順序", "顺序", "Order")}, {"min", 1}, {"max", row.count},
                             {"step", 1}, {"default", row.wasOn ? row.shownAt + 1 : 1}});
     }
     gForm.rows.push_back(std::move(row));
 }
 
-std::string buildForm(std::vector<GlobalPack> const& packs) {
+std::string buildForm() {
     gForm = {};
     gForm.before = folderpacks::all();
     auto const folder = folderpacks::folder().u8string();
     auto controls = J::array();
     auto label = [&](std::string text) { controls.push_back({{"type", "label"}, {"text", std::move(text)}}); };
-    label("打开开关即可启用。顺序 1 的优先级最高，数字相同时，新启用的包排在前面。\n"
-          "提交后应用并重新加载，关闭窗口不保存更改。");
-    label(std::format("§lTessera 文件夹§r：把 .mcpack 或 Java 版 .zip 放进 {}。{}",
-                      std::string(folder.begin(), folder.end()), gForm.before.empty() ? "\n（文件夹里还没有材质包）" : ""));
+    label(tr("打開開關即可啟用。順序 1 最優先，數字相同時，新啟用的排在前面。\n提交後套用並重新載入，關閉視窗不儲存變更。",
+             "打开开关即可启用。顺序 1 最优先，数字相同时，新启用的排在前面。\n提交后应用并重新加载，关闭窗口不保存更改。",
+             "Switch a pack on to use it. Order 1 comes first; of the same number, the one just switched on.\n"
+             "Submit to apply and reload; closing the window changes nothing."));
+    label(tr("把 .mcpack 或 Java 版 .zip 放進：", "把 .mcpack 或 Java 版 .zip 放进：", "Put .mcpack files or Java .zip packs in: ")
+          + std::string(folder.begin(), folder.end())
+          + (gForm.before.empty() ? tr("\n（資料夾裡還沒有材質包）", "\n（文件夹里还没有资源包）", "\n(no packs there yet)") : ""));
     int pos = 0;
     for (auto const& e : gForm.before) {
-        appendRow(controls, {e.name, e.on, pos++, static_cast<int>(gForm.before.size()), true}, e.name);
+        appendRow(controls, {e.name, e.on, pos++, static_cast<int>(gForm.before.size())}, e.name);
     }
-    if (!packs.empty()) label("§l全局资源§r（基岩版材质包）");
-    pos = 0;
-    for (auto const& e : packs) {
-        if (e.on) gForm.originalOrder.push_back(e.id);
-        appendRow(controls, {e.id, e.on, pos++, static_cast<int>(packs.size()), false}, e.name);
-    }
-    return J{{"type", "custom_form"}, {"title", "Tessera 材质包"}, {"content", std::move(controls)}}.dump();
+    return J{{"type", "custom_form"}, {"title", tr("Tessera 材質包", "Tessera 资源包", "Tessera packs")}, {"content", std::move(controls)}}.dump();
 }
 
 struct Pick {
@@ -113,7 +107,7 @@ bool readPicks(J const& values, std::vector<Pick>& on, Ids& off) {
             order = static_cast<int>(std::lround(number));
         }
         if (enabled) on.push_back({&row, order});
-        else if (row.folder) off.push_back(row.id);
+        else off.push_back(row.id);
     }
     return true;
 }
@@ -124,28 +118,24 @@ void answer(Json::Value const& response) {
     std::vector<Pick> on;
     Ids off;
     if (!readPicks(values, on, off)) {
-        chat("Tessera: could not read the menu answer");
+        chat(tr("Tessera：讀不出表單的內容，沒有變更", "Tessera：读不出表单的内容，没有更改", "Tessera: could not read the menu answer"));
         return;
     }
-    // 同序时刚启用的排在前面；两个分区分别按排序结果取出。
+    // 同序时刚启用的排在前面。
     std::stable_sort(on.begin(), on.end(), [](Pick const& a, Pick const& b) {
         if (a.order != b.order) return a.order < b.order;
         if (a.row->wasOn != b.row->wasOn) return !a.row->wasOn;
         return a.row->shownAt < b.row->shownAt;
     });
     Folder folder;
-    Ids order;
-    for (auto const& p : on) {
-        if (p.row->folder) folder.push_back({p.row->id, true});
-        else order.push_back(p.row->id);
-    }
+    for (auto const& p : on) folder.push_back({p.row->id, true});
     for (auto const& name : off) folder.push_back({name, false});
     auto same = [](auto const& a, auto const& b) { return a.name == b.name && a.on == b.on; };
     bool const changed = !std::equal(folder.begin(), folder.end(), gForm.before.begin(), gForm.before.end(), same);
-    if (changed && !folderpacks::save(folder)) return chat("Tessera: could not save the Java pack list");
-    if (order != gForm.originalOrder) apply(gForm.stack, order, true, {});
-    else if (changed) requestHotReload();
-    else chat("Tessera: no changes");
+    if (!changed) return chat(tr("Tessera：沒有變更", "Tessera：没有更改", "Tessera: no changes"));
+    if (!folderpacks::save(folder))
+        return chat(tr("Tessera：存不了材質包清單，原因在記錄檔", "Tessera：存不了资源包列表，原因在日志里", "Tessera: could not save the pack list; the log tells why"));
+    requestHotReload();
 }
 
 // 本地表单的回复不能被发到未请求该表单的服务器，包括解析失败的回复。
@@ -215,15 +205,14 @@ LL_TYPE_INSTANCE_HOOK(
 
 bool formShown() { return gShownForm != 0; }
 
-void showForm(std::vector<GlobalPack> const& packs, StackData data) {
+void showForm() {
     auto client = ll::service::getClientInstance();
     auto* handler = gHandler.load();
     if (!handler || !client || !client->getLevel()) {
-        chat("Tessera: the pack menu works inside a world");
+        chat(tr("Tessera：進入世界後才能打開材質包選單", "Tessera：进入世界后才能打开资源包菜单", "Tessera: the pack menu works inside a world"));
         return;
     }
-    auto const json = buildForm(packs);
-    gForm.stack = std::move(data);
+    auto const json = buildForm();
     gShownForm = ++gNextFormId;
     ModalFormRequestPacket packet(gShownForm, json);
     handler->handle(*reinterpret_cast<NetworkIdentifier const*>(gSource), packet);

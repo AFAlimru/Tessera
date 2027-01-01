@@ -167,6 +167,4 @@ void hide() {
     gScene.reset();
 }
 
-bool showing() { return static_cast<bool>(gScene); }
-
 } // namespace tessera::game::loading

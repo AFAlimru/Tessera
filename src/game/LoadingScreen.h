@@ -26,6 +26,5 @@ bool drawn();
 void setProgress(float progress);
 // Main thread. Takes the screen down (nothing when it is not up).
 void hide();
-bool showing();
 
 } // namespace tessera::game::loading

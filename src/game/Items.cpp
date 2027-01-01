@@ -140,11 +140,11 @@ std::string javaId(ItemStackBase const& stack) {
     return itemids::toJava(stack.getTypeName(), stack.getAuxValue()).value_or(std::string{});
 }
 
-// Diagnostics: which icon calls arrive, flushed per line (data/cit_diag.log).
+// Diagnostics, with data/debug.txt: which icon calls arrive, flushed per line (data/cit_diag.log).
 std::mutex            gDiagMutex;
 std::filesystem::path gDiagPath;
 std::ofstream         gDiagFile;
-std::atomic<int>      gDiagBudget{600};
+std::atomic<int>      gDiagBudget{0};
 
 std::set<std::string> gDiagSeen;
 
@@ -720,7 +720,27 @@ void* follow(void* p) {
     return p;
 }
 
+// The slot is checked once against the exported base implementation, as colorSlotChecked() does.
+bool iconSlotChecked() {
+    static bool const ok = [] {
+        try {
+            void* const base = follow(ll::memory::resolveIdentifier(&Item::$getIconInfo));
+            for (char const* name : {"minecraft:diamond", "minecraft:stick", "minecraft:iron_ingot", "minecraft:flint"}) {
+                ItemStack probe;
+                probe.reinit(name, 1, 0);
+                if (probe.isNull() || !probe.mItem) continue;
+                void* const* vt = *reinterpret_cast<void* const* const*>(probe.mItem.get());
+                if (follow(vt[kIconSlot]) == base) return true;
+            }
+        } catch (...) {}
+        if (gLog) gLog->warn("CIT: Item::getIconInfo slot not confirmed; items with an icon function of their own keep the game's icons");
+        return false;
+    }();
+    return ok;
+}
+
 void coverItem(Item const& item, std::string const& name) {
+    if (!iconSlotChecked()) return;
     void* const* vt = *reinterpret_cast<void* const* const*>(&item);
     void*        fn = vt[kIconSlot];
     std::lock_guard lock(gIconMutex);
@@ -1590,6 +1610,7 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& dataDir) {
     if (gInstalled) return true;
     gLog         = &logger;
     gDiagPath    = dataDir / "cit_diag.log";
+    gDiagBudget.store(debugLogging() ? 600 : 0);
     std::error_code ec;
     std::filesystem::create_directories(dataDir, ec);
     int failures = 0;
@@ -1616,7 +1637,6 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& dataDir) {
         failures += SlotItemHook::hook() != 0;
         failures += GraphicsForBlockHook::hook() != 0;
     }
-    if (failures) logger.error("CIT: {} hook(s) failed to install", failures);
     if (on("heldkey")) {
         void* const key = ll::memory::SignatureView(ll::memory::Signature::parse(kHeldKeySig)).resolve(true);
         if (!key) logger.warn("CIT: held-item key not found; items of one kind share the look of the first one held");
@@ -1641,7 +1661,10 @@ bool install(ll::io::Logger& logger, std::filesystem::path const& dataDir) {
     }
 
     gInstalled = true;
-    return failures == 0;
+    if (!failures) return true;
+    logger.error("CIT: {} hook(s) failed to install", failures);
+    uninstall(); // those that are in: none may stay behind in a mod that does not load
+    return false;
 }
 
 void uninstall() {
