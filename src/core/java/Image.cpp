@@ -31,10 +31,16 @@ bool Image::anyOpaque() const {
 }
 
 std::optional<Image> decodePng(std::string const& bytes) {
-    int  w = 0, h = 0, channels = 0;
-    auto data = stbi_load_from_memory(
-        reinterpret_cast<stbi_uc const*>(bytes.data()), int(bytes.size()), &w, &h, &channels, 4
-    );
+    // A small file can hold a picture that takes gigabytes: its size is looked at before it is read.
+    // The limit is as much as Tessera's whole block atlas, 256 MB of memory.
+    constexpr size_t  kMaxBytes  = 128u << 20;
+    constexpr int64_t kMaxPixels = 8192ll * 8192ll;
+    if (bytes.empty() || bytes.size() > kMaxBytes) return std::nullopt;
+    auto const* const raw = reinterpret_cast<stbi_uc const*>(bytes.data());
+    int               w = 0, h = 0, channels = 0;
+    if (!stbi_info_from_memory(raw, int(bytes.size()), &w, &h, &channels) || w <= 0 || h <= 0 || int64_t(w) * h > kMaxPixels)
+        return std::nullopt;
+    auto data = stbi_load_from_memory(raw, int(bytes.size()), &w, &h, &channels, 4);
     if (!data) return std::nullopt;
     Image image;
     image.width  = w;

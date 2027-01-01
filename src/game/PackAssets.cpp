@@ -2,7 +2,7 @@
 
 #include "core/java/PackVersion.h"
 #include "core/java/ZipAssets.h"
-
+#include "ui/UiCommon.h"
 
 #include <nlohmann/json.hpp>
 
@@ -13,7 +13,6 @@
 #include <map>
 #include <mutex>
 #include <set>
-#include <sstream>
 #include <unordered_map>
 
 namespace tessera::game::packsource {
@@ -31,11 +30,13 @@ public:
         index();
         auto const it = mByLower.find(lowerAscii(path)); // Windows file names ignore case
         if (it == mByLower.end()) return std::nullopt;
-        std::ifstream in(mRoot / fromUtf8(mFiles[it->second]), std::ios::binary);
-        if (!in) return std::nullopt;
-        std::stringstream s;
-        s << in.rdbuf();
-        return s.str();
+        std::ifstream in(mRoot / fromUtf8(mFiles[it->second]), std::ios::binary | std::ios::ate);
+        std::streamoff const n = in ? std::streamoff(in.tellg()) : -1;
+        constexpr std::streamoff kMaxBytes = 128u << 20; // as for a file in a zip (ZipAssets)
+        if (n < 0 || n > kMaxBytes) return std::nullopt;
+        std::string out(size_t(n), '\0');
+        if (n && !in.seekg(0).read(out.data(), std::streamsize(n))) return std::nullopt;
+        return out;
     }
 
     // The file's path, size and time, as the folder was listed. A file written in the last few
@@ -65,16 +66,33 @@ public:
     }
 
 private:
+    static constexpr size_t kMaxFiles = 200'000; // the largest packs seen hold some 10 000
+
+    // A link to a file outside the pack is not read (Java refuses such packs). Linked folders in a
+    // pack are not walked anyway; the pack's own folder may be a link.
+    static bool within(fs::path const& file, fs::path const& root) {
+        std::error_code ec;
+        fs::path const  at = fs::canonical(file, ec);
+        return !ec && !root.empty() && std::mismatch(root.begin(), root.end(), at.begin(), at.end()).first == root.end();
+    }
+
     void index() const {
         std::call_once(mIndexed, [this] {
             // Each file with its size and time, for stamp(): the listing has them (no file is opened).
             mListedAt = fs::file_time_type::clock::now().time_since_epoch().count();
             std::vector<std::pair<std::string, Meta>> found;
             std::error_code ec;
+            fs::path const  root = fs::canonical(mRoot, ec);
+            ec.clear();
             for (auto it = fs::recursive_directory_iterator(mRoot, fs::directory_options::skip_permission_denied, ec);
                  !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
                 std::error_code e2;
                 if (!it->is_regular_file(e2)) continue;
+                if (it->is_symlink(e2) && !within(it->path(), root)) continue;
+                if (found.size() == kMaxFiles) {
+                    ui::log::warn("pack folder: {} holds more than {} files; left out", toUtf8(mRoot), kMaxFiles);
+                    return;
+                }
                 Meta       m;
                 auto const size = it->file_size(e2);
                 auto const time = e2 ? fs::file_time_type{} : it->last_write_time(e2);

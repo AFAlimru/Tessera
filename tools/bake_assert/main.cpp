@@ -12,6 +12,7 @@
 #include "core/java/ZipAssets.h"
 
 #include <nlohmann/json.hpp>
+#include <zlib.h>
 
 #include <array>
 #include <cmath>
@@ -523,6 +524,65 @@ void checkHalved() {
           "the smaller levels of an atlas around a changed picture");
 }
 
+// What a damaged or hostile pack may hold: pictures of gigabytes, and zips that break off.
+void checkInputs(fs::path const& root) {
+    auto const big  = [](uint32_t v) { return std::string{char(v >> 24), char(v >> 16), char(v >> 8), char(v)}; };
+    auto const sum  = [](std::string const& s) { return uint32_t(crc32(0, reinterpret_cast<Bytef const*>(s.data()), uInt(s.size()))); };
+    auto const grey = [&](uint32_t w, uint32_t h) { // one bit a pixel: a small file whatever its size
+        std::string const raw((w + 7) / 8 * size_t(h) + h, '\0');
+        uLongf            n = compressBound(uLong(raw.size()));
+        std::string       packed(n, '\0');
+        compress2(reinterpret_cast<Bytef*>(packed.data()), &n, reinterpret_cast<Bytef const*>(raw.data()), uLong(raw.size()), 1);
+        packed.resize(n);
+        auto const chunk = [&](std::string const& body) { return big(uint32_t(body.size() - 4)) + body + big(sum(body)); };
+        return std::string("\x89PNG\r\n\x1a\n") + chunk("IHDR" + big(w) + big(h) + std::string("\1\0\0\0\0", 5)) + chunk("IDAT" + packed) + chunk("IEND");
+    };
+    auto const small = decodePng(grey(64, 32));
+    check(small && small->width == 64 && small->height == 32, "a grey picture");
+    auto const tall = decodePng(grey(128, 128 * 256));
+    check(tall && tall->height == 128 * 256, "a long strip of frames");
+    check(!decodePng(grey(12000, 9000)), "a picture of 108 million pixels is not read");
+    check(!decodePng(grey(16, 16).substr(0, 20)) && !decodePng(""), "a picture that breaks off");
+
+    auto const le = [](uint32_t v, int bytes) {
+        std::string s;
+        for (int i = 0; i < bytes; ++i) s += char(v >> (8 * i));
+        return s;
+    };
+    struct Zip {
+        std::string files, list, end;
+    };
+    auto const zip = [&](std::initializer_list<std::pair<std::string, std::string>> entries, std::string const& comment = {}) {
+        Zip z;
+        for (auto const& [name, body] : entries) {
+            std::string const same = le(0, 8) + le(sum(body), 4) + le(uint32_t(body.size()), 4) + le(uint32_t(body.size()), 4) + le(uint32_t(name.size()), 2);
+            z.list += le(0x02014b50, 4) + le(20, 2) + le(20, 2) + same + le(0, 12) + le(uint32_t(z.files.size()), 4) + name;
+            z.files += le(0x04034b50, 4) + le(20, 2) + same + le(0, 2) + name + body;
+        }
+        z.end = le(0x06054b50, 4) + le(0, 4) + le(uint32_t(entries.size()), 2) + le(uint32_t(entries.size()), 2) + le(uint32_t(z.list.size()), 4)
+              + le(uint32_t(z.files.size()), 4) + le(uint32_t(comment.size()), 2) + comment;
+        return z;
+    };
+    auto       open = [&, n = 0](std::string const& bytes) mutable {
+        fs::path const file = root / ("z" + std::to_string(n++) + ".zip");
+        write(file, bytes);
+        return std::make_unique<ZipAssets>(file, "");
+    };
+    Zip const  two  = zip({{"a.txt", "one"}, {"b.txt", "two"}});
+    auto const good = open(two.files + two.list + two.end);
+    check(good->ok() && good->read("a.txt") == "one" && good->read("b.txt") == "two", "a zip");
+    Zip const note = zip({{"a.txt", "one"}}, "see " + le(0x06054b50, 4) + std::string(30, 'x'));
+    check(open(note.files + note.list + note.end)->read("a.txt") == "one", "a zip whose comment holds the end mark");
+    check(open(two.files + two.list + two.end + "tail")->read("a.txt") == "one", "a zip with something after its end");
+    std::string torn = two.list;
+    torn[torn.size() / 2] = 'X'; // the second entry's mark
+    check(!open(two.files + torn + two.end)->ok(), "a zip whose list of files is damaged");
+    std::string wrong = two.files;
+    wrong[wrong.size() - 1] = 'X';
+    check(!open(wrong + two.list + two.end)->read("b.txt"), "a file whose checksum is wrong");
+    check(!open((two.files + two.list + two.end).substr(0, 60))->ok(), "a zip that breaks off");
+}
+
 int main(int argc, char** argv) {
     if (argc >= 4 && std::string(argv[1]) == "--mobs") return compareMobs(argv[2], argv[3], argc > 4 ? std::optional<fs::path>(argv[4]) : std::nullopt);
     fs::path const root = argc > 1 ? fs::path(argv[1]) : fs::temp_directory_path() / "tessera-bake-assert";
@@ -538,6 +598,7 @@ int main(int argc, char** argv) {
     checkMobPictures(root / "mobs");
     checkItemsInUse();
     checkHalved();
+    checkInputs(root / "inputs");
     if (failures) {
         std::cerr << "FAIL: " << failures << " check(s)\n";
         return 1;

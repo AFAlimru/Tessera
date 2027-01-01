@@ -27,23 +27,28 @@ ZipAssets::ZipAssets(std::filesystem::path const& file, std::string prefix) {
     std::vector<unsigned char> buf(tail);
     mIn.seekg(std::streamoff(total - tail));
     mIn.read(reinterpret_cast<char*>(buf.data()), std::streamsize(tail));
-    int64_t eocd = -1;
-    for (int64_t i = int64_t(tail) - 22; i >= 0; --i)
-        if (u32(&buf[size_t(i)]) == 0x06054b50) {
-            eocd = i;
-            break;
-        }
-    if (eocd < 0) return;
-    uint32_t const cdSize = u32(&buf[size_t(eocd) + 12]);
-    uint32_t const cdOff  = u32(&buf[size_t(eocd) + 16]);
+    if (!mIn) return;
+    // The last mark that has a list of files right before it: a comment may hold the mark's bytes too.
+    uint32_t cdSize = 0, cdOff = 0;
+    for (int64_t i = int64_t(tail) - 22; i >= 0 && !cdSize; --i) {
+        if (u32(&buf[size_t(i)]) != 0x06054b50) continue;
+        uint32_t const size = u32(&buf[size_t(i) + 12]), off = u32(&buf[size_t(i) + 16]);
+        if (size < 46 || uint64_t(off) + size > total - tail + uint64_t(i)) continue;
+        unsigned char first[4]{};
+        mIn.seekg(std::streamoff(off));
+        mIn.read(reinterpret_cast<char*>(first), 4);
+        if (!mIn) return;
+        if (u32(first) == 0x02014b50) cdSize = size, cdOff = off;
+    }
     constexpr uint64_t kCentralDirectoryBudget = 64ull << 20; // 索引预算 64 MiB
-    if (uint64_t(cdOff) + cdSize > total || cdSize > kCentralDirectoryBudget) return;
+    if (!cdSize || cdSize > kCentralDirectoryBudget) return;
     std::vector<unsigned char> cd(cdSize);
     mIn.seekg(std::streamoff(cdOff));
     mIn.read(reinterpret_cast<char*>(cd.data()), std::streamsize(cdSize));
     if (!mIn) return;
-    for (size_t at = 0; at + 46 <= cd.size();) {
-        if (u32(&cd[at]) != 0x02014b50) break;
+    // A list that breaks off is a damaged file: refused whole, as Java does, not read in part.
+    for (size_t at = 0; at < cd.size();) {
+        if (at + 46 > cd.size() || u32(&cd[at]) != 0x02014b50) return;
         uint16_t const method = u16(&cd[at + 10]);
         uint32_t const crc    = u32(&cd[at + 16]);
         uint32_t const csize  = u32(&cd[at + 20]);
